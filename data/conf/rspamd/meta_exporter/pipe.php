@@ -90,6 +90,8 @@ $rcpt_final_mailboxes = array();
 
 // Loop through all rcpts
 foreach ($rcpts as $rcpt) {
+  $rcpt_resolved = false;
+
   // Remove tag
   $rcpt = preg_replace('/^(.*?)\+.*(@.*)$/', '$1$2', $rcpt);
 
@@ -163,6 +165,7 @@ foreach ($rcpts as $rcpt) {
         $username = $stmt->fetch(PDO::FETCH_ASSOC)['username'];
         if (!empty($username)) {
           error_log("RCPT RESOLVER: http pipe: mailbox found: " . $username . PHP_EOL);
+          $rcpt_resolved = true;
           // Current goto is a mailbox, save to rcpt_final_mailboxes if not a duplicate
           if (!in_array($username, $rcpt_final_mailboxes)) {
             $rcpt_final_mailboxes[] = $username;
@@ -214,6 +217,25 @@ foreach ($rcpts as $rcpt) {
     error_log("RCPT RESOLVER: " . $e->getMessage() . PHP_EOL);
     http_response_code(502);
     exit;
+  }
+
+  // relay-quarantine: if no mailbox resolved for this recipient, quarantine for relay-all domains
+  if (!$rcpt_resolved) {
+    try {
+      $stmt = $pdo->prepare("SELECT `relay_all_recipients` FROM `domain` WHERE `domain` = :domain AND `relay_all_recipients` = '1'");
+      $stmt->execute(array(':domain' => $parsed_rcpt['domain']));
+      $relay_domain = $stmt->fetch(PDO::FETCH_ASSOC);
+      if (!empty($relay_domain['relay_all_recipients'])) {
+        if (!in_array($rcpt, $rcpt_final_mailboxes)) {
+          $rcpt_final_mailboxes[] = $rcpt;
+        }
+      }
+    }
+    catch (PDOException $e) {
+      error_log("DOMAIN CHECK: " . $e->getMessage() . PHP_EOL);
+      http_response_code(502);
+      exit;
+    }
   }
 }
 
