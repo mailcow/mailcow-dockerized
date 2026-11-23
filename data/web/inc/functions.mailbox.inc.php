@@ -668,7 +668,7 @@ function mailbox($_action, $_type, $_data = null, $_extra = null) {
               );
               continue;
             }
-            if ((!filter_var($address, FILTER_VALIDATE_EMAIL) === true) && !empty($local_part)) {
+            if ((!filter_var($address, FILTER_VALIDATE_EMAIL) === true || !is_valid_local_part($local_part)) && !empty($local_part)) {
               $_SESSION['return'][] = array(
                 'type' => 'danger',
                 'log' => array(__FUNCTION__, $_action, $_type, $_data_log, $_attr),
@@ -865,7 +865,7 @@ function mailbox($_action, $_type, $_data = null, $_extra = null) {
           $domain       = idn_to_ascii(strtolower(trim($_data['domain'])), 0, INTL_IDNA_VARIANT_UTS46);
           $username     = $local_part . '@' . $domain;
           $authsource   = 'mailcow';
-          if (!filter_var($username, FILTER_VALIDATE_EMAIL)) {
+          if (!filter_var($username, FILTER_VALIDATE_EMAIL) || !is_valid_local_part($local_part)) {
             $_SESSION['return'][] = array(
               'type' => 'danger',
               'log' => array(__FUNCTION__, $_action, $_type, $_data_log, $_attr),
@@ -2290,7 +2290,7 @@ function mailbox($_action, $_type, $_data = null, $_extra = null) {
                 );
                 continue;
               }
-              if ((!filter_var($address, FILTER_VALIDATE_EMAIL) === true) && !empty($local_part)) {
+              if ((!filter_var($address, FILTER_VALIDATE_EMAIL) === true || !is_valid_local_part($local_part)) && !empty($local_part)) {
                 $_SESSION['return'][] = array(
                   'type' => 'danger',
                   'log' => array(__FUNCTION__, $_action, $_type, $_data_log, $_attr),
@@ -3203,7 +3203,7 @@ function mailbox($_action, $_type, $_data = null, $_extra = null) {
             );
             return false;
           }
-          if (!filter_var($new_username, FILTER_VALIDATE_EMAIL)) {
+          if (!filter_var($new_username, FILTER_VALIDATE_EMAIL) || !is_valid_local_part($new_local_part)) {
             $_SESSION['return'][] = array(
               'type' => 'danger',
               'log' => array(__FUNCTION__, $_action, $_type, $_data_log, $_attr),
@@ -6038,4 +6038,7 @@ function mailbox($_action, $_type, $_data = null, $_extra = null) {
   }
 
   return true;
+}
+function is_valid_local_part($local_part) {
+  return is_string($local_part) && preg_match('/^[a-z0-9.!#$%&\'*+\/=?^_`{|}~-]+$/i', $local_part) === 1;
 }
