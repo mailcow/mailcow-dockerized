@@ -1107,8 +1107,6 @@
         "tfa": "二要素認証",
         "tfa_token_invalid": "TFAトークンが無効です",
         "totp": "時間ベースOTP（Google Authenticator、Authyなど）",
-        "u2f_deprecated": "キーが非推奨のU2F方式で登録されているようです。二要素認証を無効化し、キーを削除します。",
-        "u2f_deprecated_important": "管理パネルで新しいWebAuthn方式を使用してキーを登録してください。",
         "webauthn": "WebAuthn認証",
         "waiting_usb_auth": "<i>USBデバイスを待っています...</i><br><br>USBデバイスのボタンを押してください。",
         "waiting_usb_register": "<i>USBデバイスを待っています...</i><br><br>上記にパスワードを入力し、USBデバイスのボタンを押して登録を確認してください。",

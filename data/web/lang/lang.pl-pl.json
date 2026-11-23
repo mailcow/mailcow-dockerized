@@ -991,9 +991,7 @@
         "init_webauthn": "Inicjalizacja, proszę czekać...",
         "reload_retry": "- (przeładuj przeglądarkę, jeśli błąd nadal występuje)",
         "start_webauthn_validation": "Rozpocznij walidację",
-        "tfa_token_invalid": "Token TFA nieprawidłowy",
-        "u2f_deprecated": "Wygląda na to, że Twój klucz został zarejestrowany przy użyciu przestarzałej metody U2F. Dezaktywujemy dla Ciebie uwierzytelnianie dwuskładnikowe i usuniemy Twój klucz.",
-        "u2f_deprecated_important": "Zarejestruj swój klucz w panelu administracyjnym za pomocą nowej metody WebAuthn."
+        "tfa_token_invalid": "Token TFA nieprawidłowy"
     },
     "syncjobs": {
         "sync_jobs": "Zadania synchronizacji",

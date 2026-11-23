@@ -348,7 +348,6 @@
         "no_active_admin": "Não é possível desactivar o último administrador activo"
     },
     "tfa": {
-        "u2f_deprecated": "Parece que a sua chave foi registada usando o método U2F depreciado. Desactivaremos dois factores-autenticação para si e apagaremos a sua Chave.",
         "none": "Desativar"
     },
     "datatables": {

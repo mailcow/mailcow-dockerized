@@ -143,30 +143,27 @@
       
       <div class="modal-body p-0 pt-4">
         <ul class="nav nav-tabs px-1" id="tabContent">
-            {% if pending_tfa_authmechs["webauthn"] is defined and pending_tfa_authmechs["u2f"] is not defined %}
+            {% if pending_tfa_authmechs["webauthn"] is defined %}
               <li class="nav-item"><a class="nav-link active" href="#tfa_tab_webauthn" data-bs-toggle="tab" id="pending_tfa_tab_webauthn"><i class="bi bi-fingerprint"></i> WebAuthn</a></li>
             {% endif %}
 
-            {% if pending_tfa_authmechs["yubi_otp"] is defined and pending_tfa_authmechs["u2f"] is not defined %}
+            {% if pending_tfa_authmechs["yubi_otp"] is defined %}
               <li class="nav-item">
                 <a class="nav-link {% if pending_tfa_authmechs["yubi_otp"] %}active{% endif %}" href="#tfa_tab_yubi_otp" data-bs-toggle="tab" id="pending_tfa_tab_yubi_otp"><i class="bi bi-usb-drive"></i> Yubi OTP</a>
               </li>
             {% endif %}
 
-            {% if pending_tfa_authmechs["totp"] is defined and pending_tfa_authmechs["u2f"] is not defined %}
+            {% if pending_tfa_authmechs["totp"] is defined %}
               <li class="nav-item">
                 <a class="nav-link {% if pending_tfa_authmechs["totp"] %}active{% endif %}" href="#tfa_tab_totp" data-bs-toggle="tab" id="pending_tfa_tab_totp"><i class="bi bi-clock-history"></i> Time-based OTP</a>
               </li>
             {% endif %}
 
             <!-- <li class="nav-item"><a class="nav-link" href="#tfa_tab_hotp" data-bs-toggle="tab">HOTP</a></li> -->
-            {% if pending_tfa_authmechs["u2f"] is defined %}
-              <li class="nav-item"><a class="nav-link active" href="#tfa_tab_u2f" data-bs-toggle="tab"><i class="bi bi-x-octagon"></i> U2F</a></li>
-            {% endif %}
         </ul>
 
         <div class="tab-content">
-          {% if pending_tfa_authmechs["webauthn"] is defined and pending_tfa_authmechs["u2f"] is not defined %}
+          {% if pending_tfa_authmechs["webauthn"] is defined %}
             <div role="tabpanel" class="tab-pane active" id="tfa_tab_webauthn">
               <div class="card border-0" style="margin-bottom: 0px;">
                   <div class="card-body">
@@ -209,7 +206,7 @@
               </div>
             </div>
           {% endif %}
-          {% if pending_tfa_authmechs["yubi_otp"] is defined and pending_tfa_authmechs["u2f"] is not defined %}
+          {% if pending_tfa_authmechs["yubi_otp"] is defined %}
             <div role="tabpanel" class="tab-pane {% if pending_tfa_authmechs["yubi_otp"] %}active{% endif %}" id="tfa_tab_yubi_otp">
               <div class="card border-0" style="margin-bottom: 0px;">
                   <div class="card-body">
@@ -237,7 +234,7 @@
               </div>
             </div>
           {% endif %}
-          {% if pending_tfa_authmechs["totp"] is defined and pending_tfa_authmechs["u2f"] is not defined %}
+          {% if pending_tfa_authmechs["totp"] is defined %}
             <div role="tabpanel" class="tab-pane {% if pending_tfa_authmechs["totp"] %}active{% endif %}" id="tfa_tab_totp">
               <div class="card border-0" style="margin-bottom: 0px;">
                   <div class="card-body">
@@ -285,25 +282,6 @@
               </div>
             </div>
             -->
-          {% if pending_tfa_authmechs["u2f"] is defined %}
-            <div role="tabpanel" class="tab-pane active" id="tfa_tab_u2f">
-              <div class="card border-0" style="margin-bottom: 0px;">
-                  <div class="card-body">
-                    {# leave this here to inform users that u2f is deprecated #}
-                    <form role="form" method="post" id="u2f_auth_form">
-                      <div>
-                        <p>{{ lang.tfa.u2f_deprecated }}</p>
-                        <p><b>{{ lang.tfa.u2f_deprecated_important }}</b></p>
-                        <input type="hidden" name="token" value="destroy" />
-                        <input type="hidden" name="tfa_method" value="u2f">
-                        <input type="hidden" name="verify_tfa_login"/><br/>
-                        <button type="submit" class="btn btn-xs-lg btn-success" value="Login">{{ lang.login.login }}</button>
-                      </div>
-                    </form>
-                  </div>
-              </div>
-            </div>
-          {% endif %}
         </div>
 
       </div>
