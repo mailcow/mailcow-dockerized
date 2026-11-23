@@ -1644,6 +1644,9 @@ function fido2($_data) {
         );
         return false;
       }
+      if (!empty($role) && !fido2_login_allowed($process_fido2['username'], $role)) {
+        $role = "";
+      }
       if (empty($role)) {
         session_unset();
         session_destroy();
