@@ -217,6 +217,10 @@ location ^~ /Microsoft-Server-ActiveSync {
 }
 
 location ^~ /SOGo {
+    error_page 403 = @sogo_mailcow_login;
+    location ~* ^/SOGo(\.woa)?/(so/)?connect {
+        return 403;
+    }
     location ~* ^/SOGo/so/.*\.(xml|js|html|xhtml)$ {
         auth_request /sogo-auth-verify;
         auth_request_set $user $upstream_http_x_user;
@@ -266,6 +270,13 @@ location ^~ /SOGo {
     client_body_buffer_size 128k;
     client_max_body_size {{ NGINX_MAX_BODY_SIZE }};
     break;
+}
+
+location @sogo_mailcow_login {
+    if ($http_accept ~* "text/html") {
+        return 302 $client_req_scheme://$http_host/user;
+    }
+    return 401;
 }
 
 location ~* /sogo$ {
