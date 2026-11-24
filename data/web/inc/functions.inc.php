@@ -1016,7 +1016,7 @@ function update_sogo_static_view($mailbox = null) {
         mailbox.multiple_bookings
       FROM
         mailbox
-        LEFT OUTER JOIN grouped_mail_aliases ga ON ga.username REGEXP CONCAT('(^|,)', mailbox.username, '($|,)')
+        LEFT OUTER JOIN grouped_mail_aliases ga ON FIND_IN_SET(mailbox.username, ga.username)
         LEFT OUTER JOIN grouped_domain_alias_address gda ON gda.username = mailbox.username
         LEFT OUTER JOIN grouped_sender_acl_external external_acl ON external_acl.username = mailbox.username
       WHERE
