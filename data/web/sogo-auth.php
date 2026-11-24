@@ -23,10 +23,17 @@ if ($is_internal_auth && isset($_SERVER['PHP_AUTH_USER'])) {
   // Determine service type for protocol access check
   $service = 'NONE';
   $original_uri = isset($_SERVER['HTTP_X_ORIGINAL_URI']) ? $_SERVER['HTTP_X_ORIGINAL_URI'] : '';
-  if (preg_match('/^(\/SOGo|)\/dav.*/', $original_uri) === 1) {
+  // match the path nginx routes on
+  $route_path = preg_replace('#/{2,}#', '/', rawurldecode(explode('?', $original_uri, 2)[0]));
+  if (preg_match('#(^|/)\.\.?(/|$)#', $route_path) === 1) {
+    header('HTTP/1.0 401 Unauthorized');
+    echo 'Invalid login';
+    exit;
+  }
+  if (preg_match('/^(\/SOGo|)\/dav.*/i', $route_path) === 1) {
     $service = 'DAV';
   }
-  elseif (preg_match('/^(\/SOGo|)\/Microsoft-Server-ActiveSync.*/', $original_uri) === 1) {
+  elseif (preg_match('/^(\/SOGo|)\/Microsoft-Server-ActiveSync.*/i', $route_path) === 1) {
     $service = 'EAS';
   }
 
