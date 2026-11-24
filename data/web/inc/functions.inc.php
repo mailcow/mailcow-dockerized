@@ -995,7 +995,7 @@ function update_sogo_static_view($mailbox = null) {
   // generate random password for sogo to deny direct login
   $random_password = base64_encode(openssl_random_pseudo_bytes(24));
   $random_salt = base64_encode(openssl_random_pseudo_bytes(16));
-  $random_hash = '{SSHA256}' . base64_encode(hash('sha256', base64_decode($password) . $salt, true) . $salt);
+  $random_hash = '{SSHA256}' . base64_encode(hash('sha256', base64_decode($random_password) . $random_salt, true) . $random_salt);
 
   $subquery = "GROUP BY mailbox.username";
   if ($mailbox_exists) {
