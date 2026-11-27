@@ -24,8 +24,18 @@ spam: "|/usr/local/bin/rspamd-pipe-spam"
 EOF
 newaliases;
 
+# The server certificate is a copy from a certificate folder of the ACME client. With an own certificate of the admin
+# the folders are left out (SNI), the ACME client does not renew them anymore.
+acme_cert_dir(){
+  local dir
+  for dir in /etc/ssl/mail/*/; do
+    [[ -f ${dir}domains ]] && cmp -s "${dir}cert.pem" /etc/ssl/mail/cert.pem && { echo "${dir}"; return 0; }
+  done
+  return 1
+}
+
 # create sni configuration
-if [[ "${SKIP_LETS_ENCRYPT}" =~ ^([yY][eE][sS]|[yY])+$ ]]; then
+if [[ "${SKIP_LETS_ENCRYPT}" =~ ^([yY][eE][sS]|[yY])+$ ]] || ! acme_cert_dir > /dev/null; then
   echo -n "" > /opt/postfix/conf/sni.map
 else
   echo -n "" > /opt/postfix/conf/sni.map;

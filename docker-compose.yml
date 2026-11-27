@@ -259,7 +259,7 @@ services:
             - sogo
 
     dovecot-mailcow:
-      image: ghcr.io/mailcow/dovecot:2.3.21.1-5
+      image: ghcr.io/mailcow/dovecot:2.3.21.1-6
       depends_on:
         - mysql-mailcow
         - netfilter-mailcow
@@ -348,7 +348,7 @@ services:
             - dovecot
 
     postfix-mailcow:
-      image: ghcr.io/mailcow/postfix:3.10.13-1
+      image: ghcr.io/mailcow/postfix:3.10.13-2
       depends_on:
         mysql-mailcow:
           condition: service_started
@@ -428,7 +428,7 @@ services:
         - php-fpm-mailcow
         - sogo-mailcow
         - rspamd-mailcow
-      image: ghcr.io/mailcow/nginx:1.30.7-1
+      image: ghcr.io/mailcow/nginx:1.30.7-2
       dns:
         - ${IPV4_NETWORK:-172.22.1}.254
       environment:
