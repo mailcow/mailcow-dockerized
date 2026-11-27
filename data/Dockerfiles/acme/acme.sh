@@ -186,6 +186,7 @@ obtain_certificate(){
   DOVECOT_CERT_SERIAL="$(get_cert_serial dovecot:143 imap)"
   POSTFIX_CERT_SERIAL_NEW="${POSTFIX_CERT_SERIAL}"
   DOVECOT_CERT_SERIAL_NEW="${DOVECOT_CERT_SERIAL}"
+  SERVER_CERT_SERIAL="$(openssl x509 -in ${ACME_BASE}/cert.pem -noout -serial 2> /dev/null)"
   # Re-using previous acme-mailcow account and domain keys
   if [[ ! -f ${ACME_BASE}/acme/key.pem ]]; then
     log_f "Generating missing domain private rsa key..."
@@ -472,6 +473,7 @@ obtain_certificate(){
       log_f "Reloading or restarting services... (${RELOAD_LOOP_C})"
       RELOAD_LOOP_C=$((RELOAD_LOOP_C + 1))
       CERT_AMOUNT_CHANGED=${CERT_AMOUNT_CHANGED} /srv/reload-configurations.sh
+      [[ "$(openssl x509 -in ${ACME_BASE}/cert.pem -noout -serial 2> /dev/null)" == "${SERVER_CERT_SERIAL}" ]] && break
       log_f "Waiting for containers to settle..."
       sleep 10
       until nc -z dovecot 143; do
