@@ -1,0 +1,32 @@
+{
+  "service": "acme",
+  "settings": [
+    "ADDITIONAL_SAN",
+    "AUTODISCOVER_SAN",
+    "ONLY_MAILCOW_HOSTNAME",
+    "ENABLE_SSL_SNI",
+    "ACME_KEY_TYPE",
+    "SKIP_IP_CHECK",
+    "SKIP_HTTP_VERIFICATION",
+    "LE_STAGING",
+    "DIRECTORY_URL",
+    "ACME_DNS_CHALLENGE",
+    "ACME_DNS_PROVIDER",
+    "ACME_ACCOUNT_EMAIL",
+    "ACME_EAB_KID",
+    "ACME_EAB_HMAC_KEY",
+    "ACME_CA_CERT",
+    "ACME_DNS_CREDENTIALS"
+  ],
+  "secrets": ["ACME_EAB_HMAC_KEY", "ACME_DNS_CREDENTIALS"],
+  "jobs": [
+    {
+      "name": "acme",
+      "command": ["/srv/acme.sh"],
+      "next_run": {"0": 86400, "2": 60, "3": 3600, "4": null},
+      "next_run_default": 1800,
+      "next_run_file": "/tmp/acme-next-run"
+    }
+  ],
+  "status_command": ["/srv/acme-status.py"]
+}

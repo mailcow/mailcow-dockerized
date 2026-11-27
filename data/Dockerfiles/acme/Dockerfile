@@ -11,9 +11,9 @@ RUN apk upgrade --no-cache \
   jq \
   mariadb-client \
   redis \
-  tini \
   tzdata \
   python3 \
+  py3-pymysql \
   acme-tiny \
   git \
   socat \
@@ -32,7 +32,12 @@ COPY obtain-certificate-dns.sh /srv/obtain-certificate-dns.sh
 COPY load-dns-config.sh /srv/load-dns-config.sh
 COPY reload-configurations.sh /srv/reload-configurations.sh
 COPY expand6.sh /srv/expand6.sh
+COPY acme-status.py /srv/acme-status.py
+COPY mailcow-pm.json /etc/mailcow-pm/manifest.json
+COPY --from=pm mailcow-pm /opt/mailcow-pm/mailcow-pm
+COPY --from=pm mailcow_pm /opt/mailcow-pm/mailcow_pm
 
-RUN chmod +x /srv/*.sh
+RUN chmod +x /srv/*.sh /srv/acme-status.py /opt/mailcow-pm/mailcow-pm \
+  && ln -s /opt/mailcow-pm/mailcow-pm /usr/local/bin/mailcow-pm
 
-CMD ["/sbin/tini", "-g", "--", "/srv/acme.sh"]
+CMD ["mailcow-pm", "start"]
