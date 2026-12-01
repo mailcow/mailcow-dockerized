@@ -161,10 +161,6 @@ log_f "OK" no_date
 log_f "Initializing, please wait..."
 
 while true; do
-  POSTFIX_CERT_SERIAL="$(echo | openssl s_client -connect postfix:25 -starttls smtp 2>/dev/null | openssl x509 -inform pem -noout -serial | cut -d "=" -f 2)"
-  DOVECOT_CERT_SERIAL="$(echo | openssl s_client -connect dovecot:143 -starttls imap 2>/dev/null | openssl x509 -inform pem -noout -serial | cut -d "=" -f 2)"
-  POSTFIX_CERT_SERIAL_NEW="$(echo | openssl s_client -connect postfix:25 -starttls smtp 2>/dev/null | openssl x509 -inform pem -noout -serial | cut -d "=" -f 2)"
-  DOVECOT_CERT_SERIAL_NEW="$(echo | openssl s_client -connect dovecot:143 -starttls imap 2>/dev/null | openssl x509 -inform pem -noout -serial | cut -d "=" -f 2)"
   # Re-using previous acme-mailcow account and domain keys
   if [[ ! -f ${ACME_BASE}/acme/key.pem ]]; then
     log_f "Generating missing domain private rsa key..."
@@ -199,6 +195,7 @@ while true; do
   unset ADDITIONAL_SAN_ARR
   unset CERT_ERRORS
   unset CERT_CHANGED
+  unset CHANGED_CERTS
   unset CERT_AMOUNT_CHANGED
   unset VALIDATED_CERTIFICATES
   CERT_ERRORS=0
@@ -210,6 +207,7 @@ while true; do
   declare -a ADDITIONAL_WC_ARR
   declare -a ADDITIONAL_SAN_ARR
   declare -a VALIDATED_CERTIFICATES
+  declare -a CHANGED_CERTS
   IFS=',' read -r -a TMP_ARR <<< "${ADDITIONAL_SAN}"
   for i in "${TMP_ARR[@]}" ; do
     if [[ "$i" =~ \.\*$ ]]; then
@@ -378,8 +376,10 @@ while true; do
     if [[ "$RETURN" == "0" ]]; then # 0 = cert created successfully
       CERT_AMOUNT_CHANGED=1
       CERT_CHANGED=1
+      CHANGED_CERTS+=("${CERT_NAME}")
     elif [[ "$RETURN" == "1" ]]; then # 1 = cert renewed successfully
       CERT_CHANGED=1
+      CHANGED_CERTS+=("${CERT_NAME}")
     elif [[ "$RETURN" == "2" ]]; then # 2 = cert not due for renewal
       :
     else
@@ -420,8 +420,10 @@ while true; do
       if [[ "$RETURN" == "0" ]]; then # 0 = cert created successfully
         CERT_AMOUNT_CHANGED=1
         CERT_CHANGED=1
+        CHANGED_CERTS+=("${CERT_NAME}")
       elif [[ "$RETURN" == "1" ]]; then # 1 = cert renewed successfully
         CERT_CHANGED=1
+        CHANGED_CERTS+=("${CERT_NAME}")
       elif [[ "$RETURN" == "2" ]]; then # 2 = cert not due for renewal
         :
       else
@@ -459,26 +461,40 @@ while true; do
   if [[ "${CERT_CHANGED}" == "1" ]]; then
     rm -f "${ACME_BASE}/force_renew" 2> /dev/null
     RELOAD_LOOP_C=1
-    while [[ "${POSTFIX_CERT_SERIAL}" == "${POSTFIX_CERT_SERIAL_NEW}" ]] || [[ "${DOVECOT_CERT_SERIAL}" == "${DOVECOT_CERT_SERIAL_NEW}" ]] || [[ ${#POSTFIX_CERT_SERIAL_NEW} -ne 36 ]] || [[ ${#DOVECOT_CERT_SERIAL_NEW} -ne 36 ]]; do
+    if [[ ${#CHANGED_CERTS[@]} -eq 0 ]]; then
+      # Only an orphaned certificate was archived; nothing new is served under SNI.
       log_f "Reloading or restarting services... (${RELOAD_LOOP_C})"
-      RELOAD_LOOP_C=$((RELOAD_LOOP_C + 1))
       CERT_AMOUNT_CHANGED=${CERT_AMOUNT_CHANGED} /srv/reload-configurations.sh
-      log_f "Waiting for containers to settle..."
-      sleep 10
-      until nc -z dovecot 143; do
-        sleep 1
+    else
+      SERVICES_MATCH=0
+      while [[ "${SERVICES_MATCH}" != "1" ]]; do
+        log_f "Reloading or restarting services... (${RELOAD_LOOP_C})"
+        RELOAD_LOOP_C=$((RELOAD_LOOP_C + 1))
+        CERT_AMOUNT_CHANGED=${CERT_AMOUNT_CHANGED} /srv/reload-configurations.sh
+        log_f "Waiting for containers to settle..."
+        sleep 10
+        until nc -z dovecot 143; do
+          sleep 1
+        done
+        until nc -z postfix 25; do
+          sleep 1
+        done
+        SERVICES_MATCH=1
+        for name in "${CHANGED_CERTS[@]}"; do
+          CERT_SERIAL_WANT="$(openssl x509 -in "${ACME_BASE}/${name}/cert.pem" -noout -serial | cut -d "=" -f 2)"
+          POSTFIX_CERT_SERIAL_NEW="$(echo | openssl s_client -connect postfix:25 -starttls smtp -servername "${name}" 2>/dev/null | openssl x509 -inform pem -noout -serial | cut -d "=" -f 2)"
+          DOVECOT_CERT_SERIAL_NEW="$(echo | openssl s_client -connect dovecot:143 -starttls imap -servername "${name}" 2>/dev/null | openssl x509 -inform pem -noout -serial | cut -d "=" -f 2)"
+          if [[ "${POSTFIX_CERT_SERIAL_NEW}" != "${CERT_SERIAL_WANT}" ]] || [[ "${DOVECOT_CERT_SERIAL_NEW}" != "${CERT_SERIAL_WANT}" ]] || [[ ${#POSTFIX_CERT_SERIAL_NEW} -ne 36 ]] || [[ ${#DOVECOT_CERT_SERIAL_NEW} -ne 36 ]]; then
+            SERVICES_MATCH=0
+          fi
+        done
+        if [[ ${RELOAD_LOOP_C} -gt 3 ]]; then
+          log_f "Some services do return old end dates, something went wrong!"
+          ${REDIS_CMDLINE} SET ACME_FAIL_TIME "$(date +%s)"
+          break;
+        fi
       done
-      until nc -z postfix 25; do
-        sleep 1
-      done
-      POSTFIX_CERT_SERIAL_NEW="$(echo | openssl s_client -connect postfix:25 -starttls smtp 2>/dev/null | openssl x509 -inform pem -noout -serial | cut -d "=" -f 2)"
-      DOVECOT_CERT_SERIAL_NEW="$(echo | openssl s_client -connect dovecot:143 -starttls imap 2>/dev/null | openssl x509 -inform pem -noout -serial | cut -d "=" -f 2)"
-      if [[ ${RELOAD_LOOP_C} -gt 3 ]]; then
-        log_f "Some services do return old end dates, something went wrong!"
-        ${REDIS_CMDLINE} SET ACME_FAIL_TIME "$(date +%s)"
-        break;
-      fi
-    done
+    fi
   fi
 
   case "$CERT_ERRORS" in
