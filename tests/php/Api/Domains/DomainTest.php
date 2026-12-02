@@ -105,6 +105,20 @@ class DomainTest extends ApiTestCase
         $this->assertCalled($result, 'mailbox', ['edit', 'domain', ['domain' => ['example.org'], 'active' => '0']]);
     }
 
+    public function testAdminsCanConfigureTheSpamAliasDomainFlags(): void
+    {
+        $result = $this->post('edit/domain', ['items' => 'example.org', 'attr' => ['spam_domain' => '1', 'own_spam_domain_disabled' => '1']]);
+
+        $this->assertCalled($result, 'mailbox', ['edit', 'domain', ['domain' => ['example.org'], 'spam_domain' => '1', 'own_spam_domain_disabled' => '1']]);
+    }
+
+    public function testDomainAdminsCanConfigureTheirOwnSpamAliasDomain(): void
+    {
+        $result = $this->post('edit/domain', ['session' => self::DOMAIN_ADMIN, 'items' => 'example.org', 'attr' => ['own_spam_domain_disabled' => '1']]);
+
+        $this->assertCalled($result, 'mailbox', ['edit', 'domain', ['domain' => ['example.org'], 'own_spam_domain_disabled' => '1']]);
+    }
+
     public function testAnAttributeNamedLikeTheItemsWins(): void
     {
         $result = $this->post('edit/domain', ['items' => ['example.org'], 'attr' => ['domain' => 'example.com']]);
