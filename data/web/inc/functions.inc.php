@@ -24,6 +24,261 @@ function readable_random_string($length = 8) {
   }
   return $string;
 }
+// --- Temporary-alias (spam alias) domain selection ------------------------
+// A domain can be opted in as a target for temporary aliases in two ways:
+//   * anonym  - every user may create temporary aliases on it   (admin only)
+//   * eigene  - a user may create temporary aliases on their own domain plus
+//               its attached alias domains (the original mailcow behavior).
+//               This can be disabled per domain (opt-out).
+// Both are stored as Redis sets so membership changes are atomic and per-
+// domain (no read-modify-write race on a single key).
+function spam_alias_is_regular_domain($pdo, $domain) {
+  $stmt = $pdo->prepare("SELECT `domain` FROM `domain` WHERE `domain` = :domain");
+  $stmt->execute(array(':domain' => $domain));
+  return $stmt->fetchColumn() !== false;
+}
+// A domain is usable as a temporary-alias target when it is active. An alias
+// domain is usable only when it is active AND its target domain is active.
+function spam_alias_domain_usable($pdo, $domain) {
+  $stmt = $pdo->prepare("SELECT `active` FROM `domain` WHERE `domain` = :domain");
+  $stmt->execute(array(':domain' => $domain));
+  $row = $stmt->fetch(PDO::FETCH_ASSOC);
+  if (!empty($row)) {
+    return $row['active'] == 1;
+  }
+  $stmt = $pdo->prepare("SELECT `active`, `target_domain` FROM `alias_domain` WHERE `alias_domain` = :domain");
+  $stmt->execute(array(':domain' => $domain));
+  $row = $stmt->fetch(PDO::FETCH_ASSOC);
+  if (empty($row) || $row['active'] != 1) {
+    return false;
+  }
+  $stmt = $pdo->prepare("SELECT `active` FROM `domain` WHERE `domain` = :target");
+  $stmt->execute(array(':target' => $row['target_domain']));
+  $row = $stmt->fetch(PDO::FETCH_ASSOC);
+  return !empty($row) && $row['active'] == 1;
+}
+// The target domain plus, when it is an alias domain, its main domain. A
+// mailbox reachable through an alias domain is stored under the main domain,
+// so a collision check must cover both.
+function spam_alias_effective_domains($pdo, $domain) {
+  $domains = array($domain);
+  $stmt = $pdo->prepare("SELECT `target_domain` FROM `alias_domain` WHERE `alias_domain` = :domain");
+  $stmt->execute(array(':domain' => $domain));
+  $target = $stmt->fetchColumn();
+  if ($target !== false && $target !== null && $target !== '') {
+    $domains[] = $target;
+  }
+  return array_values(array_unique($domains));
+}
+// A mailbox at local@domain is reachable through every attached alias domain,
+// even an inactive one that could be re-enabled later. If a temporary alias
+// or a regular alias already claims this local part on the domain or on one
+// of its alias domains, Postfix resolves that alias before forwarding, so
+// mail meant for the mailbox would be diverted. Returns the colliding full
+// address, or null when the name is free.
+function spam_alias_mailbox_collision($pdo, $local, $domain) {
+  $stmt = $pdo->prepare("SELECT `alias_domain` FROM `alias_domain` WHERE `target_domain` = :domain");
+  $stmt->execute(array(':domain' => $domain));
+  $domains = array($domain);
+  while ($row = $stmt->fetch(PDO::FETCH_ASSOC)) {
+    $domains[] = $row['alias_domain'];
+  }
+  foreach ($domains as $check_domain) {
+    $addr = $local . '@' . $check_domain;
+    $c = $pdo->prepare("SELECT 1 FROM `spamalias` WHERE LOWER(`address`) = LOWER(:addr)");
+    $c->execute(array(':addr' => $addr));
+    if ($c->fetchColumn() !== false) {
+      return $addr;
+    }
+    $c = $pdo->prepare("SELECT 1 FROM `alias` WHERE LOWER(`address`) = LOWER(:addr)");
+    $c->execute(array(':addr' => $addr));
+    if ($c->fetchColumn() !== false) {
+      return $addr;
+    }
+  }
+  return null;
+}
+// A temporary alias occupies exactly one full address, local@domain. Only an
+// identical temporary alias on that same domain blocks it. A mailbox or a
+// regular alias is reachable on its main domain and on its alias domains, so
+// it blocks the name there too (a mailbox stored under the main domain is
+// reachable through its alias domains). Returns an array with 'type' of
+// 'exists' (identical temporary alias) or 'conflict' (mailbox/regular alias),
+// plus the colliding 'address', or null when the name is free.
+function spam_alias_create_collision($pdo, $local, $domain) {
+  $c = $pdo->prepare("SELECT 1 FROM `spamalias` WHERE LOWER(`address`) = LOWER(:addr)");
+  $c->execute(array(':addr' => $local . '@' . $domain));
+  if ($c->fetchColumn() !== false) {
+    return array('type' => 'exists', 'address' => $local . '@' . $domain);
+  }
+  foreach (spam_alias_effective_domains($pdo, $domain) as $check_domain) {
+    $addr = $local . '@' . $check_domain;
+    $c = $pdo->prepare("SELECT 1 FROM `mailbox` WHERE LOWER(`username`) = LOWER(:addr)");
+    $c->execute(array(':addr' => $addr));
+    if ($c->fetchColumn() !== false) {
+      return array('type' => 'conflict', 'address' => $addr);
+    }
+    $c = $pdo->prepare("SELECT 1 FROM `alias` WHERE LOWER(`address`) = LOWER(:addr)");
+    $c->execute(array(':addr' => $addr));
+    if ($c->fetchColumn() !== false) {
+      return array('type' => 'conflict', 'address' => $addr);
+    }
+  }
+  return null;
+}
+// Domains the user $username has a mailbox on (own domain + attached alias domains).
+function spam_alias_user_domains($pdo, $username) {
+  $domains = array();
+  $mailbox_details = mailbox('get', 'mailbox_details', $username);
+  if (!empty($mailbox_details['domain'])) {
+    $domains[] = $mailbox_details['domain'];
+  }
+  $alias_details = user_get_alias_details($username);
+  if (!empty($alias_details['alias_domains'])) {
+    $domains = array_merge($domains, (array)$alias_details['alias_domains']);
+  }
+  return array_values(array_unique($domains));
+}
+// The domains a user may create a temporary alias on.
+//   * anonym  - every usable domain in SPAM_ALIAS_DOMAINS (any user)
+//   * eigene  - the user's own domain plus their attached alias domains. This
+//               is the default (original mailcow behavior) unless the user's
+//               own domain is disabled via OWN_SPAM_ALIAS_DISABLED_DOMAINS.
+// When Redis is unavailable we fall back to the default (own domain + attached
+// alias domains) and no anonym domains. When $strict is set (creation path) a
+// Redis read error is propagated instead, so a blocked domain is not allowed.
+function get_temporary_alias_domains($pdo, $redis, $username, $strict = false) {
+  $anonym = array();
+  $disabled = array();
+  try {
+    $anonym_raw = $redis->SMembers('SPAM_ALIAS_DOMAINS');
+    if ($anonym_raw === false) {
+      throw new RedisException('Failed to read temporary alias settings');
+    }
+    $anonym = array_values((array)$anonym_raw);
+    $disabled_raw = $redis->SMembers('OWN_SPAM_ALIAS_DISABLED_DOMAINS');
+    if ($disabled_raw === false) {
+      throw new RedisException('Failed to read temporary alias settings');
+    }
+    $disabled = array_values((array)$disabled_raw);
+  }
+  catch (RedisException $e) {
+    if ($strict) {
+      // A creation must not guess the opt-out state; let the caller abort.
+      throw $e;
+    }
+    // Redis unavailable: fall back to the default (own domain, no anonym).
+    $anonym = array();
+    $disabled = array();
+  }
+  $result = array();
+  foreach ($anonym as $domain) {
+    if (spam_alias_domain_usable($pdo, $domain)) {
+      $result[] = $domain;
+    }
+  }
+  $user_domains = spam_alias_user_domains($pdo, $username);
+  // "eigene": allowed by default, unless the user's own (main) domain is
+  // disabled. The first entry of $user_domains is the user's main domain.
+  $main_domain = (count($user_domains) > 0) ? $user_domains[0] : '';
+  if ($main_domain !== '' && !in_array($main_domain, $disabled, true)) {
+    foreach ($user_domains as $domain) {
+      if (spam_alias_domain_usable($pdo, $domain)) {
+        $result[] = $domain;
+      }
+    }
+  }
+  return array_values(array_unique($result));
+}
+// Validate the temporary-alias domain flags before the domain row is saved.
+// Only the flags the caller's role is allowed to change may be present; any
+// flag outside that scope is rejected. Returns null when valid or an array
+// ['type' => 'danger', 'msg' => ...].
+function spam_alias_validate_flags($pdo, $domain, $data, $username, $role) {
+  $can_anonym = ($role == 'admin');
+  $can_own = ($role == 'admin') || ($role == 'domainadmin' && hasDomainAccess($username, 'domainadmin', $domain));
+  if (array_key_exists('spam_domain', $data)) {
+    if (!$can_anonym) {
+      return array('type' => 'danger', 'msg' => 'access_denied');
+    }
+    if (intval($data['spam_domain']) === 1 && !spam_alias_is_regular_domain($pdo, $domain)) {
+      return array('type' => 'danger', 'msg' => array('spam_alias_domain_not_regular', htmlspecialchars($domain)));
+    }
+  }
+  if (array_key_exists('own_spam_domain_disabled', $data)) {
+    if (!$can_own) {
+      return array('type' => 'danger', 'msg' => 'access_denied');
+    }
+    if (intval($data['own_spam_domain_disabled']) === 1 && !spam_alias_is_regular_domain($pdo, $domain)) {
+      return array('type' => 'danger', 'msg' => array('spam_alias_domain_not_regular', htmlspecialchars($domain)));
+    }
+  }
+  return null;
+}
+// Add $domain to a Redis set, but only if its `domain` row still exists. The
+// row lock serializes against a concurrent domain deletion so a delayed SADD
+// cannot resurrect a domain that was just removed. Throws RedisException on
+// failure; returns false when the domain row does not (no longer) exist.
+function spam_alias_add_domain_if_exists($pdo, $redis, $set, $domain) {
+  $had_txn = $pdo->inTransaction();
+  if (!$had_txn) {
+    $pdo->beginTransaction();
+  }
+  try {
+    $stmt = $pdo->prepare("SELECT `domain` FROM `domain` WHERE `domain` = :domain FOR UPDATE");
+    $stmt->execute(array(':domain' => $domain));
+    if ($stmt->fetchColumn() === false) {
+      return false;
+    }
+    $redis->SAdd($set, $domain);
+    return true;
+  }
+  finally {
+    if (!$had_txn) {
+      $pdo->rollBack();
+    }
+  }
+}
+// Apply the temporary-alias domain flags after the domain row is saved.
+// Membership changes are per-domain (SADD/SREM) so a concurrent change for
+// another domain is never wiped. SADDs are guarded by a row lock so they
+// cannot re-add a domain that is being deleted. Throws RedisException on
+// failure.
+function spam_alias_apply_flags($pdo, $redis, $domain, $data) {
+  if (array_key_exists('spam_domain', $data)) {
+    if (intval($data['spam_domain']) === 1) {
+      spam_alias_add_domain_if_exists($pdo, $redis, 'SPAM_ALIAS_DOMAINS', $domain);
+    }
+    else {
+      $redis->SRem('SPAM_ALIAS_DOMAINS', $domain);
+    }
+  }
+  if (array_key_exists('own_spam_domain_disabled', $data)) {
+    if (intval($data['own_spam_domain_disabled']) === 1) {
+      spam_alias_add_domain_if_exists($pdo, $redis, 'OWN_SPAM_ALIAS_DISABLED_DOMAINS', $domain);
+    }
+    else {
+      $redis->SRem('OWN_SPAM_ALIAS_DISABLED_DOMAINS', $domain);
+    }
+  }
+}
+// Remove a domain from both temporary-alias sets (idempotent). Existing
+// temporary aliases are removed separately by the domain delete handler.
+function spam_alias_remove_domain($redis, $domain) {
+  $redis->SRem('SPAM_ALIAS_DOMAINS', $domain);
+  $redis->SRem('OWN_SPAM_ALIAS_DISABLED_DOMAINS', $domain);
+}
+// Validate a temporary-alias local-part (the part before the @).
+function spam_alias_local_part_valid($name) {
+  if (!is_string($name)) {
+    return false;
+  }
+  $length = strlen($name);
+  if ($length < 1 || $length > 64) {
+    return false;
+  }
+  return (bool)preg_match('/^[a-zA-Z0-9]([a-zA-Z0-9._-]*[a-zA-Z0-9])?$/', $name);
+}
 // Validates ips and cidrs
 function valid_network($network) {
   if (filter_var($network, FILTER_VALIDATE_IP)) {

@@ -357,9 +357,16 @@
       <div class="modal-body">
         <form class="form-horizontal" data-cached-form="false" data-id="tempaliascreate" role="form" method="post" autocomplete="off">
           <div class="row mb-4">
-            <label class="control-label col-sm-3" for="description">{{ lang.user.description }}</label>
+            <label class="control-label col-sm-3" for="temp_alias_name">{{ lang.user.spam_alias_name }}</label>
             <div class="col-sm-5">
               <input type="hidden" id="temp_alias_domain" name="domain">
+              <input type="text" id="temp_alias_name" class="form-control" name="name" autocomplete="off" maxlength="64">
+              <small class="text-muted d-block">{{ lang.user.spam_alias_name_hint }}</small>
+            </div>
+          </div>
+          <div class="row mb-4">
+            <label class="control-label col-sm-3" for="description">{{ lang.user.description }}</label>
+            <div class="col-sm-5">
               <input type="description" id="temp_alias_description" class="form-control" name="description" autocomplete="off">
             </div>
           </div>

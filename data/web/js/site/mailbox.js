@@ -488,6 +488,9 @@ jQuery(function($){
           return JSON.stringify(d);
         },
         dataSrc: function(json){
+          // Remember the anonymous temporary-alias domains so the bulk-action
+          // warnings work across pagination and filtering.
+          window.spam_alias_domains = window.spam_alias_domains || {};
           $.each(json.data, function(i, item) {
             item.domain_name = escapeHtml(item.domain_name);
             item.domain_h_name = escapeHtml(item.domain_h_name);
@@ -509,11 +512,17 @@ jQuery(function($){
 
             item.def_quota_for_mbox = humanFileSize(item.def_quota_for_mbox);
             item.max_quota_for_mbox = humanFileSize(item.max_quota_for_mbox);
+            // Keep the flag in sync for every loaded row so disabling the
+            // anonymous free-for-all clears the entry; a stale `true` would
+            // otherwise keep triggering the bulk-action warning.
+            window.spam_alias_domains[item.domain_name] = !!item.spam_domain;
             item.chkbox = '<input type="checkbox" class="form-check-input" data-id="domain" name="multi_select" value="' + encodeURIComponent(item.domain_name) + '" />';
             item.action = '<div class="btn-group">';
             if (role == "admin") {
               item.action += '<a href="/edit/domain/' + encodeURIComponent(item.domain_name) + '" class="btn btn-sm btn-xs-lg btn-xs-half btn-secondary"><i class="bi bi-pencil-fill"></i> ' + lang.edit + '</a>' +
-                '<a href="#" data-action="delete_selected" data-id="single-domain" data-api-url="delete/domain" data-item="' + encodeURIComponent(item.domain_name) + '" class="btn btn-sm btn-xs-lg btn-xs-half btn-danger"><i class="bi bi-trash"></i> ' + lang.remove + '</a>' +
+                '<a href="#" data-action="delete_selected" data-id="single-domain" data-api-url="delete/domain" data-item="' + encodeURIComponent(item.domain_name) + '"' +
+                  ((item.spam_domain) ? ' data-text="' + escapeHtml(lang.temporary_alias_domain_delete_warning) + '"' : '') +
+                  ' class="btn btn-sm btn-xs-lg btn-xs-half btn-danger"><i class="bi bi-trash"></i> ' + lang.remove + '</a>' +
                   '<a href="#dnsInfoModal" class="btn btn-sm btn-xs-lg btn-info" data-bs-toggle="modal" data-domain="' + encodeURIComponent(item.domain_name) + '"><i class="bi bi-globe2"></i> DNS</a></div>';
             }
             else {

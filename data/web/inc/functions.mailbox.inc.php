@@ -64,12 +64,23 @@ function mailbox($_action, $_type, $_data = null, $_extra = null) {
           $domain = $_data['domain'];
           // spamalias.description is NOT NULL, an absent description must not become a null insert
           $description = $_data['description'] ?? '';
-          $valid_domains[] = mailbox('get', 'mailbox_details', $username)['domain'];
-          $valid_alias_domains = user_get_alias_details($username)['alias_domains'];
-          if (!empty($valid_alias_domains)) {
-            $valid_domains = array_merge($valid_domains, $valid_alias_domains);
+
+          // Allowed target domains: opted-in domains (anonym + own), or the
+          // original mailcow behavior (own + attached alias domains) when no
+          // domain is opted in anywhere (backward compatibility). A creation
+          // must not guess the opt-out state, so a Redis read error aborts it.
+          try {
+            $valid_domains = get_temporary_alias_domains($pdo, $redis, $username, true);
           }
-          if (!in_array($domain, $valid_domains)) {
+          catch (RedisException $e) {
+            $_SESSION['return'][] = array(
+              'type' => 'danger',
+              'log' => array(__FUNCTION__, $_action, $_type, $_data_log, $_attr),
+              'msg' => 'temporary_alias_storage_unavailable'
+            );
+            return false;
+          }
+          if (!in_array($domain, $valid_domains, true)) {
             $_SESSION['return'][] = array(
               'type' => 'danger',
               'log' => array(__FUNCTION__, $_action, $_type, $_data_log, $_attr),
@@ -77,11 +88,52 @@ function mailbox($_action, $_type, $_data = null, $_extra = null) {
             );
             return false;
           }
+
+          // Local-part: a user-chosen name (validated) or a random fallback for
+          // API clients that do not supply one.
+          if (isset($_data['name']) && $_data['name'] !== '') {
+            $local = (string)$_data['name'];
+            if (!spam_alias_local_part_valid($local)) {
+              $_SESSION['return'][] = array(
+                'type' => 'danger',
+                'log' => array(__FUNCTION__, $_action, $_type, $_data_log, $_attr),
+                'msg' => 'spam_alias_name_invalid'
+              );
+              return false;
+            }
+          }
+          else {
+            $local = readable_random_string(rand(4, 8)) . '.' . readable_random_string(rand(4, 8));
+          }
+          $address = $local . '@' . $domain;
+          if (strlen($address) > 254) {
+            $_SESSION['return'][] = array(
+              'type' => 'danger',
+              'log' => array(__FUNCTION__, $_action, $_type, $_data_log, $_attr),
+              'msg' => 'spam_alias_name_invalid'
+            );
+            return false;
+          }
+
+          // The chosen name must be unique. A temporary alias occupies exactly
+          // one full address, so only an identical temporary alias on the same
+          // domain blocks it. A mailbox or a regular alias is reachable on its
+          // main domain and its alias domains, so it blocks the name there too.
+          $collision = spam_alias_create_collision($pdo, $local, $domain);
+          if ($collision !== null) {
+            $_SESSION['return'][] = array(
+              'type' => 'danger',
+              'log' => array(__FUNCTION__, $_action, $_type, $_data_log, $_attr),
+              'msg' => ($collision['type'] === 'exists') ? 'spam_alias_exists' : 'spam_alias_conflict'
+            );
+            return false;
+          }
+
           $validity = strtotime("+" . $_data["validity"] . " hour");
           $stmt = $pdo->prepare("INSERT INTO `spamalias` (`address`, `description`, `goto`, `validity`, `permanent`) VALUES
             (:address, :description, :goto, :validity, :permanent)");
           $stmt->execute(array(
-            ':address' => readable_random_string(rand(rand(3, 9), rand(3, 9))) . '.' . readable_random_string(rand(rand(3, 9), rand(3, 9))) . '@' . $domain,
+            ':address' => $address,
             ':description' => $description,
             ':goto' => $username,
             ':validity' => $validity,
@@ -1039,6 +1091,19 @@ function mailbox($_action, $_type, $_data = null, $_extra = null) {
               'type' => 'danger',
               'log' => array(__FUNCTION__, $_action, $_type, $_data_log, $_attr),
               'msg' => array('is_spam_alias', htmlspecialchars($username))
+            );
+            return false;
+          }
+          // The new mailbox is reachable through its attached alias domains. A
+          // temporary alias already claiming this local part on one of them
+          // would divert that mail (Postfix resolves temporary aliases before
+          // alias-domain forwarding), so reject the name here as well.
+          $collision = spam_alias_mailbox_collision($pdo, $local_part, $domain);
+          if ($collision !== null) {
+            $_SESSION['return'][] = array(
+              'type' => 'danger',
+              'log' => array(__FUNCTION__, $_action, $_type, $_data_log, $_attr),
+              'msg' => array('spam_alias_collision_mailbox', htmlspecialchars($collision))
             );
             return false;
           }
@@ -2499,6 +2564,19 @@ function mailbox($_action, $_type, $_data = null, $_extra = null) {
                 continue;
               }
 
+              // Temporary-alias "own" flag: a domain-admin may mark their own
+              // domain so their users can create temporary aliases on it.
+              if (array_key_exists('spam_domain', $_data) || array_key_exists('own_spam_domain_disabled', $_data)) {
+                $spam_alias_validation = spam_alias_validate_flags($pdo, $domain, $_data, $_SESSION['mailcow_cc_username'], $_SESSION['mailcow_cc_role']);
+                if ($spam_alias_validation !== null) {
+                  $_SESSION['return'][] = array(
+                    'type' => $spam_alias_validation['type'],
+                    'log' => array(__FUNCTION__, $_action, $_type, $_data_log, $_attr),
+                    'msg' => $spam_alias_validation['msg']
+                  );
+                  continue;
+                }
+              }
               $stmt = $pdo->prepare("UPDATE `domain` SET
               `description` = :description,
               `gal` = :gal
@@ -2508,6 +2586,18 @@ function mailbox($_action, $_type, $_data = null, $_extra = null) {
                 ':gal' => $gal,
                 ':domain' => $domain
               ));
+              if (array_key_exists('spam_domain', $_data) || array_key_exists('own_spam_domain_disabled', $_data)) {
+                try {
+                  spam_alias_apply_flags($pdo, $redis, $domain, $_data);
+                }
+                catch (RedisException $e) {
+                  $_SESSION['return'][] = array(
+                    'type' => 'warning',
+                    'log' => array(__FUNCTION__, $_action, $_type, $_data_log, $_attr),
+                    'msg' => array('redis_error', $e)
+                  );
+                }
+              }
               // save tags
               foreach($tags as $index => $tag){
                 if (empty($tag)) continue;
@@ -2651,6 +2741,20 @@ function mailbox($_action, $_type, $_data = null, $_extra = null) {
                 continue;
               }
 
+              // Temporary-alias domain flags (anonym + own). Validate before
+              // saving the row so an invalid flag aborts the whole update.
+              if (array_key_exists('spam_domain', $_data) || array_key_exists('own_spam_domain_disabled', $_data)) {
+                $spam_alias_validation = spam_alias_validate_flags($pdo, $domain, $_data, $_SESSION['mailcow_cc_username'], $_SESSION['mailcow_cc_role']);
+                if ($spam_alias_validation !== null) {
+                  $_SESSION['return'][] = array(
+                    'type' => $spam_alias_validation['type'],
+                    'log' => array(__FUNCTION__, $_action, $_type, $_data_log, $_attr),
+                    'msg' => $spam_alias_validation['msg']
+                  );
+                  continue;
+                }
+              }
+
               $stmt = $pdo->prepare("UPDATE `domain` SET
               `relay_all_recipients` = :relay_all_recipients,
               `relay_unknown_only` = :relay_unknown_only,
@@ -2680,6 +2784,23 @@ function mailbox($_action, $_type, $_data = null, $_extra = null) {
                 ':description' => $description,
                 ':domain' => $domain
               ));
+
+              if (array_key_exists('spam_domain', $_data) || array_key_exists('own_spam_domain_disabled', $_data)) {
+                try {
+                  spam_alias_apply_flags($pdo, $redis, $domain, $_data);
+                }
+                catch (RedisException $e) {
+                  // The domain row is already saved at this point. Report the
+                  // Redis failure as a warning instead of claiming the complete
+                  // domain update failed.
+                  $_SESSION['return'][] = array(
+                    'type' => 'warning',
+                    'log' => array(__FUNCTION__, $_action, $_type, $_data_log, $_attr),
+                    'msg' => array('redis_error', $e)
+                  );
+                }
+              }
+
               // save tags
               foreach($tags as $index => $tag){
                 if (empty($tag)) continue;
@@ -3236,6 +3357,28 @@ function mailbox($_action, $_type, $_data = null, $_extra = null) {
               'type' => 'danger',
               'log' => array(__FUNCTION__, $_action, $_type, $_data_log, $_attr),
               'msg' => 'access_denied'
+            );
+            return false;
+          }
+
+          // Renaming a mailbox to the same address (for example only the
+          // letter case changes) is a no-op: skip the collision check and any
+          // IMAP/database work.
+          if (strcasecmp($old_username, $new_username) === 0) {
+            return true;
+          }
+
+          // The renamed mailbox is reachable through its attached alias
+          // domains. A temporary alias already claiming the new local part on
+          // one of them would divert mail meant for the renamed mailbox
+          // (Postfix resolves temporary aliases before alias-domain forwarding),
+          // so reject the new name here as well.
+          $collision = spam_alias_mailbox_collision($pdo, $new_local_part, $domain);
+          if ($collision !== null) {
+            $_SESSION['return'][] = array(
+              'type' => 'danger',
+              'log' => array(__FUNCTION__, $_action, $_type, $_data_log, $_attr),
+              'msg' => array('spam_alias_collision_mailbox', htmlspecialchars($collision))
             );
             return false;
           }
@@ -4704,6 +4847,19 @@ function mailbox($_action, $_type, $_data = null, $_extra = null) {
           if (empty($row)) {
             return false;
           }
+
+          // Temporary-alias domain flags for this domain (Redis set membership).
+          $spam_domain_flag = false;
+          $own_spam_domain_disabled_flag = false;
+          try {
+            $spam_domain_flag = (bool)$redis->SIsMember('SPAM_ALIAS_DOMAINS', $row['domain']);
+            $own_spam_domain_disabled_flag = (bool)$redis->SIsMember('OWN_SPAM_ALIAS_DISABLED_DOMAINS', $row['domain']);
+          }
+          catch (RedisException $e) {
+            $spam_domain_flag = false;
+            $own_spam_domain_disabled_flag = false;
+          }
+
           $stmt = $pdo->prepare("SELECT COUNT(`username`) AS `count`,
             COALESCE(SUM(`quota`), 0) AS `in_use`
               FROM `mailbox`
@@ -4757,6 +4913,13 @@ function mailbox($_action, $_type, $_data = null, $_extra = null) {
           $domaindata['gal_int'] = $row['gal'];
           $domaindata['rl'] = $rl;
           $domaindata['active'] = $row['active'];
+          // Temporary-alias flags. The "own" flag is visible to everyone who
+          // may view the domain; the "anonym" flag is a server-wide admin
+          // setting that domain admins must not learn.
+          $domaindata['own_spam_domain_disabled'] = $own_spam_domain_disabled_flag;
+          if ($_SESSION['mailcow_cc_role'] == 'admin') {
+            $domaindata['spam_domain'] = $spam_domain_flag;
+          }
           $domaindata['active_int'] = $row['active'];
           $domaindata['relay_all_recipients'] = $row['relay_all_recipients'];
           $domaindata['relay_all_recipients_int'] = $row['relay_all_recipients'];
@@ -5434,6 +5597,9 @@ function mailbox($_action, $_type, $_data = null, $_extra = null) {
             try {
               $redis->hDel('DOMAIN_MAP', $domain);
               $redis->hDel('RL_VALUE', $domain);
+              // Remove the domain from both temporary-alias sets (idempotent).
+              // Existing temporary aliases on this domain were deleted above.
+              spam_alias_remove_domain($redis, $domain);
             }
             catch (RedisException $e) {
               $_SESSION['return'][] = array(
