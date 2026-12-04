@@ -663,7 +663,9 @@ function recursiveBase64StrToArrayBuffer(obj) {
 
   {% if mailcow_cc_username %}
   // Reload after session timeout
-  var session_lifetime = {{ (session_lifetime * 1000) + 15000 }};
+  // setTimeout() delays are signed 32-bit integers: a longer delay (a session lifetime
+  // above ~24.8 days) overflows and fires at once, reloading the page in a loop.
+  var session_lifetime = Math.min({{ (session_lifetime * 1000) + 15000 }}, 2147483647);
   setTimeout(function() {
     location.reload();
   }, session_lifetime);
