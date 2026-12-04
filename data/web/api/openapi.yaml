@@ -781,6 +781,10 @@ components:
         dav_access:
           type: [integer, string]
           enum: [0, 1, "0", "1"]
+        save_sent_copy:
+          type: [integer, string]
+          enum: [0, 1, "0", "1"]
+          description: Store a copy of eligible authenticated SMTP mail in Sent
         sogo_access:
           type: [integer, string]
           enum: [0, 1, "0", "1"]
@@ -991,6 +995,10 @@ components:
         force_tfa:
           type: [integer, string]
           enum: [0, 1, "0", "1"]
+        save_sent_copy:
+          type: [integer, string]
+          enum: [0, 1, "0", "1"]
+          description: Store a copy of eligible authenticated SMTP mail in Sent
         sogo_access:
           type: [integer, string]
           enum: [0, 1, "0", "1"]
@@ -7847,6 +7855,47 @@ paths:
               attr:
                 tls_enforce_in: 1
                 tls_enforce_out: 1
+      responses:
+        "200":
+          $ref: "#/components/responses/WriteResult"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+  /api/v1/edit/save_sent_copy:
+    post:
+      tags:
+        - Mailbox user settings
+      summary: Set whether mailboxes keep a copy of sent mail
+      operationId: editSaveSentCopy
+      description: >-
+        Stores a copy of eligible mail sent through authenticated SMTP in the
+        authenticated mailbox's Sent folder. SOGo submissions are skipped.
+        Needs the user ACL `save_sent_copy`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - items
+                - attr
+              properties:
+                items:
+                  $ref: "#/components/schemas/MailboxItems"
+                attr:
+                  type: object
+                  properties:
+                    save_sent_copy:
+                      type: [integer, string]
+                      enum: [0, 1, "0", "1"]
+                      description: 1 enables the setting, 0 disables it
+            example:
+              items:
+                - john.doe@example.org
+              attr:
+                save_sent_copy: 1
       responses:
         "200":
           $ref: "#/components/responses/WriteResult"
