@@ -57,6 +57,21 @@ $(document).ready(function() {
     }
   });
 
+  // Check the stored selection, including domains on other table pages, for an
+  // anonymous temporary-alias domain.
+  function selection_contains_temporary_alias_domain(items) {
+    var map = window.spam_alias_domains;
+    if (!items || !map) {
+      return false;
+    }
+    for (var i = 0; i < items.length; i++) {
+      if (map[decodeURIComponent(items[i])]) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   // Select checkbox by click on parent tr
   $(document).on('click', 'tbody>tr', function(e) {
     if(e.target.tagName.toLowerCase() === 'button') {
@@ -89,6 +104,47 @@ $(document).ready(function() {
     var id = $(this).data('id');
     var api_url = $(this).data('api-url');
     var api_attr = $(this).data('api-attr');
+
+    // Domain-specific confirmation for the configured temporary-alias domain.
+    if (api_url == 'edit/domain') {
+      if (id == 'editdomain') {
+        var form = $(this).closest("form");
+        var edited_domain = $(this).data('domain');
+        var current_temporary_alias_domain = $(this).data('temporary-alias-domain-current') || '';
+        var original_domain_active = String($(this).data('domain-active'));
+        // The domain is the anonymous temporary-alias target while the flag is set.
+        var now_temporary_alias_domain =
+          form.find("input[type='checkbox'][name='spam_domain']").prop('checked');
+        var domain_active_checked = form.find("input[type='checkbox'][name='active']").prop('checked');
+        var was_temporary_alias_domain = (current_temporary_alias_domain == edited_domain);
+
+        if (was_temporary_alias_domain && !now_temporary_alias_domain) {
+          var disable_warning = String($(this).data('temporary-alias-domain-disable-warning') || '')
+            .replace('%DOMAIN%', edited_domain);
+          if (!window.confirm(disable_warning)) {
+            return false;
+          }
+        }
+
+        if (was_temporary_alias_domain &&
+            original_domain_active == '1' &&
+            !domain_active_checked) {
+          var deactivate_warning = String($(this).data('temporary-alias-domain-deactivate-warning') || '');
+          if (!window.confirm(deactivate_warning)) {
+            return false;
+          }
+        }
+      }
+      else if (id == 'domain' && api_attr && String(api_attr.active) == '0') {
+        if (selection_contains_temporary_alias_domain(multi_data[id])) {
+          var deactivate_selected_warning = String($(this).data('temporary-alias-domain-deactivate-warning') || '');
+          if (!window.confirm(deactivate_selected_warning)) {
+            return false;
+          }
+        }
+      }
+    }
+
     if (typeof $(this).data('api-reload-window') !== 'undefined') {
       api_reload_window = $(this).data('api-reload-window');
     } else {
@@ -336,9 +392,9 @@ $(document).ready(function() {
   $(document).on('click', "[data-action='delete_selected']", function(e) {
     e.preventDefault();
     var id = $(this).data('id');
+
     // If clicked element #delete_selected has data-item attribute, it is added to "items"
     if (typeof $(this).data('item') !== 'undefined') {
-      var id = $(this).data('id');
       if (typeof multi_data[id] == "undefined") {
         multi_data[id] = [];
       }
@@ -346,14 +402,27 @@ $(document).ready(function() {
       multi_data[id].push($(this).data('item'));
     }
 
-    if (typeof $(this).data('text') !== 'undefined') {
-      $("#DeleteText").empty();
-      $("#DeleteText").text($(this).data('text'));
-    }
     if (typeof multi_data[id] == "undefined" || multi_data[id] == "") return;
     data_array = multi_data[id];
     api_url = $(this).data('api-url');
+
+    // Derive the delete dialog text from the stored selection (multi_data),
+    // not from the currently visible checkboxes, so the warning still appears
+    // after pagination or filtering. A per-button text (data-text) takes
+    // priority over the default, and the temporary-alias-domain warning takes
+    // priority for bulk deletes that include the configured domain.
+    var delete_text = String(lang_footer.delete_these_items || '');
+    if (typeof $(this).data('text') !== 'undefined') {
+      delete_text = String($(this).data('text'));
+    }
+    if (id == 'domain' && selection_contains_temporary_alias_domain(data_array)) {
+      delete_text = String($(this).data('temporary-alias-domain-delete-warning') || '');
+    }
+
     $(document).on('show.bs.modal', '#ConfirmDeleteModal', function() {
+      // Reset the dialog text on every open so a cancelled warning does not linger.
+      $("#DeleteText").empty();
+      $("#DeleteText").text(delete_text);
       $("#ItemsToDelete").empty();
       for (var i in data_array) {
         data_array[i] = decodeURIComponent(data_array[i]);

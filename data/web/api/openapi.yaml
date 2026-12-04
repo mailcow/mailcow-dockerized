@@ -219,6 +219,12 @@ components:
           items:
             type: string
           description: Tags; missing when the domain has none
+        spam_domain:
+          type: boolean
+          description: Whether any user may create temporary aliases on this domain (anonymous); admins only
+        own_spam_domain_disabled:
+          type: boolean
+          description: Whether users with a mailbox on this domain are prevented from creating temporary aliases on it (opt-out); default is allowed
     DomainRatelimit:
       type: object
       description: Rate limit of a domain or alias domain
@@ -4119,13 +4125,15 @@ paths:
       summary: Create a time-limited alias
       operationId: addTimeLimitedAlias
       description: >-
-        Creates a random alias that delivers to the mailbox until it expires.
-        Needs the user ACL `spam_alias`. `domain` must be the domain of the
-        mailbox or one of its alias domains.
+        Creates an alias that delivers to the mailbox until it expires.
+        Needs the user ACL `spam_alias`. `domain` must be a domain the user
+        may use for temporary aliases; without `name` a random local part is
+        chosen.
 
 
-        Messages: `mailbox_modified`; errors `domain_invalid`,
-        `validity_missing`.
+        Messages: `mailbox_modified`; errors `validity_missing`,
+        `domain_invalid`, `spam_alias_name_invalid`, `spam_alias_exists`,
+        `spam_alias_conflict`.
       requestBody:
         required: true
         content:
@@ -4141,6 +4149,14 @@ paths:
                 domain:
                   type: string
                   description: Domain of the alias
+                name:
+                  type: string
+                  maxLength: 64
+                  description: >-
+                    Local part of the alias (part before the @). Optional;
+                    when omitted a random name is generated. Must be unique
+                    on the domain and must not collide with a mailbox or a
+                    regular alias.
                 description:
                   type: string
                   default: ""
@@ -4158,6 +4174,7 @@ paths:
             example:
               username: john.doe@example.org
               domain: example.org
+              name: shop-order
               description: Online shop registration
               validity: 720
       responses:
@@ -6437,12 +6454,17 @@ paths:
         Changes domains. Quotas are in MiB. Fields not sent keep their value,
         so do `aliases`, `maxquota` and `quota` sent as 0 or empty. `tags` are
         added; a tag the domain has already ends the call without an answer
-        after saving the rest. Domain admins can change only `description`,
-        `gal` and `tags`.
+        after saving the rest. `spam_domain` 1 lets any user create temporary
+        aliases on the domain (anonymous), 0 removes it again; admins only.
+        `own_spam_domain_disabled` 1 stops users with a mailbox on the domain
+        creating temporary aliases on it, 0 restores the default; admins and
+        domain admins of that domain. Domain admins may change `description`,
+        `gal`, `tags` and `own_spam_domain_disabled`.
 
 
         Messages: `domain_modified`; errors `domain_invalid`,
-        `max_quota_in_use`, `mailboxes_in_use`, `aliases_in_use`.
+        `access_denied`, `spam_alias_domain_not_regular`, `max_quota_in_use`,
+        `mailboxes_in_use`, `aliases_in_use`.
       operationId: editDomain
       tags:
         - Domains
@@ -6516,6 +6538,19 @@ paths:
                       items:
                         type: string
                       description: Tags to add
+                    spam_domain:
+                      type: [integer, string]
+                      enum: [0, 1, "0", "1"]
+                      description: >-
+                        1 lets any user create temporary aliases on the
+                        domain (anonymous), 0 removes it again; admins only
+                    own_spam_domain_disabled:
+                      type: [integer, string]
+                      enum: [0, 1, "0", "1"]
+                      description: >-
+                        1 stops users with a mailbox on the domain creating
+                        temporary aliases on it, 0 restores the default; admins
+                        and domain admins of that domain
             example:
               items:
                 - example.org
