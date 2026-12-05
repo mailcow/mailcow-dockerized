@@ -11,7 +11,7 @@ fi
 
 # Is replication active?
 # grep on file is less expensive than doveconf
-if [ -n ${MAILCOW_REPLICA_IP} ]; then
+if [[ -z ${MAILCOW_REPLICA_IP} || -z ${DOVEADM_REPLICA_PORT} ]]; then
   ${REDIS_CMDLINE} SET DOVECOT_REPL_HEALTH 1 > /dev/null
   exit
 fi
