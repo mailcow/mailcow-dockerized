@@ -152,7 +152,7 @@ echo '<?xml version="1.0" encoding="UTF-8"?>' . "\n";
         <key>CalDAVHostName</key>
         <string><?=$autodiscover_config['caldav']['server']?></string>
         <key>CalDAVPort</key>
-        <real><?=$autodiscover_config['caldav']['port']?></real>
+        <integer><?=$autodiscover_config['caldav']['port']?></integer>
         <key>CalDAVPrincipalURL</key>
         <string>/SOGo/dav/<?=$email?></string>
         <key>CalDAVUseSSL</key>
