@@ -187,15 +187,37 @@ function notify_error() {
       return 1
     fi
 
-    # Escape subject and body (https://stackoverflow.com/a/2705678)
-    ESCAPED_SUBJECT=$(echo ${SUBJECT} | sed -e 's/[\/&]/\\&/g')
-    ESCAPED_BODY=$(echo ${BODY} | sed -e 's/[\/&]/\\&/g')
+    # smtp-cli accepts a filename, but webhooks need the actual text.
+    local WEBHOOK_BODY_ARGS=(--arg subject "${SUBJECT}" --arg url "${WATCHDOG_NOTIFY_WEBHOOK}")
+    if [[ -f "/tmp/${1}" ]]; then
+      WEBHOOK_BODY_ARGS+=(--rawfile body "/tmp/${1}")
+    else
+      WEBHOOK_BODY_ARGS+=(--arg body "${BODY}")
+    fi
 
-    # Replace subject and body placeholders
-    WEBHOOK_BODY=$(echo ${WATCHDOG_NOTIFY_WEBHOOK_BODY} | sed -e "s/\$SUBJECT\|\${SUBJECT}/$ESCAPED_SUBJECT/g" -e "s/\$BODY\|\${BODY}/$ESCAPED_BODY/g")
+    # Replace placeholders in JSON strings in one pass so message text stays literal.
+    if ! WEBHOOK_BODY=$(printf '%s' "${WATCHDOG_NOTIFY_WEBHOOK_BODY}" | jq -c "${WEBHOOK_BODY_ARGS[@]}" '
+      walk(if type == "string" then
+        gsub("\\$(?<name>SUBJECT|BODY)|\\$\\{(?<braced>SUBJECT|BODY)\\}";
+          if (.name // .braced) == "SUBJECT" then $subject else $body end)
+      else . end)
+      | if ($url | test("^https://((canary|ptb)\\.)?discord(app)?\\.com/api(/v[0-9]+)?/webhooks/"))
+          and (.content | type == "string") then
+          # Stay within the Discord limit, also for characters encoded as UTF-16 pairs.
+          def units: explode | map(if . > 65535 then 2 else 1 end) | add // 0;
+          .content |= (if units > 2000 then
+            [foreach explode[] as $cp (0;
+              . + (if $cp > 65535 then 2 else 1 end);
+              if . <= 1997 then $cp else empty end)] | implode + "..."
+          else . end)
+        else . end
+    '); then
+      log_msg "Invalid webhook body, skipping webhook notification..."
+      return 1
+    fi
 
     # POST to webhook
-    curl -X POST -H "Content-Type: application/json" ${CURL_VERBOSE} -d "${WEBHOOK_BODY}" ${WATCHDOG_NOTIFY_WEBHOOK}
+    curl -X POST -H "Content-Type: application/json" ${CURL_VERBOSE} -d "${WEBHOOK_BODY}" "${WATCHDOG_NOTIFY_WEBHOOK}"
 
     log_msg "Sent notification using webhook"
   fi
