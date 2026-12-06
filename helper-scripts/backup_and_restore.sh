@@ -2,12 +2,45 @@
 
 DEBIAN_DOCKER_IMAGE="ghcr.io/mailcow/backup:latest"
 
+if [[ ${1} == "help" || ${1} == "--help" ]]; then
+  cat <<'HELP'
+Usage: backup_and_restore.sh backup <dataset...> [--delete-days <days>]
+       backup_and_restore.sh restore
+
+Datasets: vmail, crypt, redis, rspamd, postfix, mysql, all
+Environment variables:
+  MAILCOW_BACKUP_LOCATION  Absolute backup directory (prompted if unset).
+  THREADS                 Compression/decompression threads (1-99; default: 1).
+  NODATE                  Any non-empty value stores backups directly in the
+                          backup directory, without a timestamped subdirectory.
+                          Set this for restore too to read that directory directly.
+
+NODATE overwrites selected datasets; unselected datasets remain unchanged.
+Use a dedicated directory and external versioning to retain previous backups.
+NODATE cannot be combined with --delete-days (timestamped backups only).
+
+Example:
+  MAILCOW_BACKUP_LOCATION=/backup NODATE=1 ./helper-scripts/backup_and_restore.sh backup all
+  MAILCOW_BACKUP_LOCATION=/backup NODATE=1 ./helper-scripts/backup_and_restore.sh restore
+HELP
+  exit 0
+fi
+
+if [[ -n ${NODATE} && ${1} == "backup" ]]; then
+  for arg in "$@"; do
+    if [[ ${arg,,} == "--delete-days" ]]; then
+      echo "NODATE cannot be combined with --delete-days."
+      exit 1
+    fi
+  done
+fi
+
 if [[ ! -z ${MAILCOW_BACKUP_LOCATION} ]]; then
   BACKUP_LOCATION="${MAILCOW_BACKUP_LOCATION}"
 fi
 
 if [[ ! ${1} =~ (backup|restore) ]]; then
-  echo "First parameter needs to be 'backup' or 'restore'"
+  echo "First parameter needs to be 'backup', 'restore' or 'help'"
   exit 1
 fi
 
@@ -131,11 +164,15 @@ function prefetch_image() {
 prefetch_image
 
 function backup() {
-  DATE=$(date +"%Y-%m-%d-%H-%M-%S")
-  mkdir -p "${BACKUP_LOCATION}/mailcow-${DATE}"
-  chmod 755 "${BACKUP_LOCATION}/mailcow-${DATE}"
-  cp "${SCRIPT_DIR}/../mailcow.conf" "${BACKUP_LOCATION}/mailcow-${DATE}"
-  touch "${BACKUP_LOCATION}/mailcow-${DATE}/.$ARCH"
+  local FINAL_BACKUP_LOCATION="${BACKUP_LOCATION}"
+  if [[ -z ${NODATE} ]]; then
+    DATE=$(date +"%Y-%m-%d-%H-%M-%S")
+    FINAL_BACKUP_LOCATION="${BACKUP_LOCATION}/mailcow-${DATE}"
+  fi
+  mkdir -p "${FINAL_BACKUP_LOCATION}"
+  chmod 755 "${FINAL_BACKUP_LOCATION}"
+  cp "${SCRIPT_DIR}/../mailcow.conf" "${FINAL_BACKUP_LOCATION}"
+  touch "${FINAL_BACKUP_LOCATION}/.$ARCH"
   for bin in docker; do
   if [[ -z $(which ${bin}) ]]; then
     >&2 echo -e "\e[31mCannot find ${bin} in local PATH, exiting...\e[0m"
@@ -146,32 +183,32 @@ function backup() {
     case "$1" in
     vmail|all)
       docker run --name mailcow-backup --rm \
-        -v ${BACKUP_LOCATION}/mailcow-${DATE}:/backup:z \
+        -v "${FINAL_BACKUP_LOCATION}:/backup:z" \
         -v $(docker volume ls -qf name=^${CMPS_PRJ}_vmail-vol-1$):/vmail:ro,z \
         ${DEBIAN_DOCKER_IMAGE} /bin/tar --warning='no-file-ignored' --use-compress-program="zstd --rsyncable -T${THREADS}" -Pcvpf /backup/backup_vmail.tar.zst /vmail
       ;;&
     crypt|all)
       docker run --name mailcow-backup --rm \
-        -v ${BACKUP_LOCATION}/mailcow-${DATE}:/backup:z \
+        -v "${FINAL_BACKUP_LOCATION}:/backup:z" \
         -v $(docker volume ls -qf name=^${CMPS_PRJ}_crypt-vol-1$):/crypt:ro,z \
         ${DEBIAN_DOCKER_IMAGE} /bin/tar --warning='no-file-ignored' --use-compress-program="zstd --rsyncable -T${THREADS}" -Pcvpf /backup/backup_crypt.tar.zst /crypt
       ;;&
     redis|all)
       docker exec $(docker ps -qf name=redis-mailcow) redis-cli -a ${REDISPASS} --no-auth-warning save
       docker run --name mailcow-backup --rm \
-        -v ${BACKUP_LOCATION}/mailcow-${DATE}:/backup:z \
+        -v "${FINAL_BACKUP_LOCATION}:/backup:z" \
         -v $(docker volume ls -qf name=^${CMPS_PRJ}_redis-vol-1$):/redis:ro,z \
         ${DEBIAN_DOCKER_IMAGE} /bin/tar --warning='no-file-ignored' --use-compress-program="zstd --rsyncable -T${THREADS}" -Pcvpf /backup/backup_redis.tar.zst /redis
       ;;&
     rspamd|all)
       docker run --name mailcow-backup --rm \
-        -v ${BACKUP_LOCATION}/mailcow-${DATE}:/backup:z \
+        -v "${FINAL_BACKUP_LOCATION}:/backup:z" \
         -v $(docker volume ls -qf name=^${CMPS_PRJ}_rspamd-vol-1$):/rspamd:ro,z \
         ${DEBIAN_DOCKER_IMAGE} /bin/tar --warning='no-file-ignored' --use-compress-program="zstd --rsyncable -T${THREADS}" -Pcvpf /backup/backup_rspamd.tar.zst /rspamd
       ;;&
     postfix|all)
       docker run --name mailcow-backup --rm \
-        -v ${BACKUP_LOCATION}/mailcow-${DATE}:/backup:z \
+        -v "${FINAL_BACKUP_LOCATION}:/backup:z" \
         -v $(docker volume ls -qf name=^${CMPS_PRJ}_postfix-vol-1$):/postfix:ro,z \
         ${DEBIAN_DOCKER_IMAGE} /bin/tar --warning='no-file-ignored' --use-compress-program="zstd --rsyncable -T${THREADS}" -Pcvpf /backup/backup_postfix.tar.zst /postfix
       ;;&
@@ -188,7 +225,7 @@ function backup() {
           -v $(docker volume ls -qf name=^${CMPS_PRJ}_mysql-vol-1$):/var/lib/mysql/:ro,z \
           -t --entrypoint= \
           --sysctl net.ipv6.conf.all.disable_ipv6=1 \
-          -v ${BACKUP_LOCATION}/mailcow-${DATE}:/backup:z \
+          -v "${FINAL_BACKUP_LOCATION}:/backup:z" \
           ${SQLIMAGE} /bin/sh -c "mariabackup --host mysql --user root --password ${DBROOT} --backup --rsync --target-dir=/backup_mariadb ; \
           mariabackup --prepare --target-dir=/backup_mariadb ; \
           chown -R 999:999 /backup_mariadb ; \
@@ -428,35 +465,39 @@ function restore() {
 if [[ ${1} == "backup" ]]; then
   backup ${@,,}
 elif [[ ${1} == "restore" ]]; then
-  i=1
-  declare -A FOLDER_SELECTION
-  if [[ $(find ${BACKUP_LOCATION}/mailcow-* -maxdepth 1 -type d 2> /dev/null| wc -l) -lt 1 ]]; then
-    echo "Selected backup location has no subfolders"
-    exit 1
+  if [[ -n ${NODATE} ]]; then
+    RESTORE_POINT="${BACKUP_LOCATION}"
+  else
+    i=1
+    declare -A FOLDER_SELECTION
+    if [[ $(find ${BACKUP_LOCATION}/mailcow-* -maxdepth 1 -type d 2> /dev/null| wc -l) -lt 1 ]]; then
+      echo "Selected backup location has no subfolders"
+      exit 1
+    fi
+    for folder in $(ls -d ${BACKUP_LOCATION}/mailcow-*/); do
+      echo "[ ${i} ] - ${folder}"
+      FOLDER_SELECTION[${i}]="${folder}"
+      ((i++))
+    done
+    echo
+    input_sel=0
+    while [[ ${input_sel} -lt 1 ||  ${input_sel} -gt ${i} ]]; do
+      read -p "Select a restore point: " input_sel
+    done
+    RESTORE_POINT="${FOLDER_SELECTION[${input_sel}]}"
   fi
-  for folder in $(ls -d ${BACKUP_LOCATION}/mailcow-*/); do
-    echo "[ ${i} ] - ${folder}"
-    FOLDER_SELECTION[${i}]="${folder}"
-    ((i++))
-  done
-  echo
-  input_sel=0
-  while [[ ${input_sel} -lt 1 ||  ${input_sel} -gt ${i} ]]; do
-    read -p "Select a restore point: " input_sel
-  done
   i=1
   echo
   declare -A FILE_SELECTION
-  RESTORE_POINT="${FOLDER_SELECTION[${input_sel}]}"
-  if [[ -z $(find "${FOLDER_SELECTION[${input_sel}]}" -maxdepth 1 \( -type d -o -type f \) -regex ".*\(redis\|rspamd\|mariadb\|mysql\|crypt\|vmail\|postfix\).*") ]]; then
+  if [[ -z $(find "${RESTORE_POINT}" -maxdepth 1 \( -type d -o -type f \) -regex ".*\(redis\|rspamd\|mariadb\|mysql\|crypt\|vmail\|postfix\).*") ]]; then
     echo "No datasets found"
     exit 1
   fi
 
   echo "[ 0 ] - all"
   # find all files in folder with *.zst or *.gz extension, print their base names, remove backup_, remove .tar (if present), remove .zst/.gz
-  FILE_SELECTION[0]=$(find "${FOLDER_SELECTION[${input_sel}]}" -maxdepth 1 \( -type d -o -type f \) \( -name '*.zst' -o -name '*.gz' -o -name 'mysql' \) -printf '%f\n' | sed 's/backup_*//' | sed 's/\.[^.]*$//' | sed 's/\.[^.]*$//' | sort -u)
-  for file in $(ls -f "${FOLDER_SELECTION[${input_sel}]}"); do
+  FILE_SELECTION[0]=$(find "${RESTORE_POINT}" -maxdepth 1 \( -type d -o -type f \) \( -name '*.zst' -o -name '*.gz' -o -name 'mysql' \) -printf '%f\n' | sed 's/backup_*//' | sed 's/\.[^.]*$//' | sed 's/\.[^.]*$//' | sort -u)
+  for file in $(ls -f "${RESTORE_POINT}"); do
     if [[ ${file} =~ vmail ]]; then
       echo "[ ${i} ] - Mail directory (/var/vmail)"
       FILE_SELECTION[${i}]="vmail"
@@ -470,11 +511,11 @@ elif [[ ${1} == "restore" ]]; then
       FILE_SELECTION[${i}]="redis"
       ((i++))
     elif [[ ${file} =~ rspamd ]]; then
-      if [[ $(find "${FOLDER_SELECTION[${input_sel}]}" \( -name '*x86*' -o -name '*aarch*' \) -exec basename {} \; | sed 's/^\.//' | sed 's/^\.//') == "" ]]; then
+      if [[ $(find "${RESTORE_POINT}" \( -name '*x86*' -o -name '*aarch*' \) -exec basename {} \; | sed 's/^\.//' | sed 's/^\.//') == "" ]]; then
         echo "[ ${i} ] - Rspamd data (unkown Arch detected, restore with caution!)"
         FILE_SELECTION[${i}]="rspamd"
         ((i++))
-      elif [[ $ARCH != $(find "${FOLDER_SELECTION[${input_sel}]}" \( -name '*x86*' -o -name '*aarch*' \) -exec basename {} \; | sed 's/^\.//' | sed 's/^\.//') ]]; then
+      elif [[ $ARCH != $(find "${RESTORE_POINT}" \( -name '*x86*' -o -name '*aarch*' \) -exec basename {} \; | sed 's/^\.//' | sed 's/^\.//') ]]; then
         echo -e "\e[31m[ NaN ] - Rspamd data (incompatible Arch, cannot restore it)\e[0m"
       else
         echo "[ ${i} ] - Rspamd data"
