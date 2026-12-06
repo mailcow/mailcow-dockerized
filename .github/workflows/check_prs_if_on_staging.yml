@@ -1,33 +1,31 @@
 name: Check PRs if on staging
 on:
-    pull_request_target:
-      types: [opened, edited]
+  pull_request:
+    types: [opened, edited, reopened, synchronize]
 permissions: {}
 
 jobs:
   is_not_staging:
     runs-on: ubuntu-latest
-    if: github.event.pull_request.base.ref != 'staging' #check if the target branch is not staging
+    if: github.event.pull_request.base.ref != 'staging'
     steps:
-      - name: Send message
-        uses: thollander/actions-comment-pull-request@v3.0.1
-        with:
-          github-token: ${{ secrets.CHECKIFPRISSTAGING_ACTION_PAT }}
-          message: |
-                   Thanks for contributing!
+      - name: Explain required target branch
+        shell: bash
+        run: |
+          echo '::error::Please change the pull request base branch to staging.'
+          cat >> "$GITHUB_STEP_SUMMARY" <<'SUMMARY'
+          Thanks for contributing!
 
-                   I noticed that you didn't select `staging` as your base branch. Please change the base branch to `staging`.
-                   See the attached picture on how to change the base branch to `staging`:
+          Please change the base branch of this pull request to `staging`.
+          See the [contribution guidelines](https://github.com/mailcow/mailcow-dockerized/blob/master/CONTRIBUTING.md).
 
-                   ![check_prs_if_on_staging.png](https://raw.githubusercontent.com/mailcow/mailcow-dockerized/master/.github/workflows/assets/check_prs_if_on_staging.png)
-
-      - name: Fail #we want to see failed checks in the PR
-        if: ${{ success() }} #set exit code to 1 even if commenting somehow failed
-        run: exit 1
+          ![How to change the base branch](https://raw.githubusercontent.com/mailcow/mailcow-dockerized/master/.github/workflows/assets/check_prs_if_on_staging.png)
+          SUMMARY
+          exit 1
 
   is_staging:
     runs-on: ubuntu-latest
-    if: github.event.pull_request.base.ref == 'staging' #check if the target branch is staging
+    if: github.event.pull_request.base.ref == 'staging'
     steps:
       - name: Success
         run: exit 0
