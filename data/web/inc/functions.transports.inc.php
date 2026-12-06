@@ -209,6 +209,32 @@ function transport($_action, $_data = null) {
         );
         return false;
       }
+      // Validate destinations even when there are no existing transports.
+      foreach ($destinations as $d_ix => $dest) {
+        if (empty($dest)) {
+          unset($destinations[$d_ix]);
+          continue;
+        }
+        // ".domain" is a valid destination, "..domain" is not
+        if ($is_mx_based == 0 && (empty($dest) || (is_valid_domain_name(preg_replace('/^' . preg_quote('.', '/') . '/', '', $dest)) === false && $dest != '*' && filter_var($dest, FILTER_VALIDATE_EMAIL) === false))) {
+          $_SESSION['return'][] = array(
+            'type' => 'danger',
+            'log' => array(__FUNCTION__, $_action, $_data_log),
+            'msg' => array('invalid_destination', $dest)
+          );
+          unset($destinations[$d_ix]);
+          continue;
+        }
+        if ($is_mx_based == 1 && (empty($dest) || @preg_match('/' . $dest . '/', null) === false)) {
+          $_SESSION['return'][] = array(
+            'type' => 'danger',
+            'log' => array(__FUNCTION__, $_action, $_data_log),
+            'msg' => array('invalid_destination', $dest)
+          );
+          unset($destinations[$d_ix]);
+          continue;
+        }
+      }
       $transports = transport('get');
       if (!empty($transports)) {
         foreach ($transports as $transport) {
@@ -224,34 +250,11 @@ function transport($_action, $_data = null) {
             return false;
           }
           foreach ($destinations as $d_ix => &$dest) {
-            if (empty($dest)) {
-              unset($destinations[$d_ix]);
-              continue;
-            }
             if ($transport_data['destination'] == $dest) {
               $_SESSION['return'][] = array(
                 'type' => 'danger',
                 'log' => array(__FUNCTION__, $_action, $_data_log),
                 'msg' => array('transport_dest_exists', $dest)
-              );
-              unset($destinations[$d_ix]);
-              continue;
-            }
-            // ".domain" is a valid destination, "..domain" is not
-            if ($is_mx_based == 0 && (empty($dest) || (is_valid_domain_name(preg_replace('/^' . preg_quote('.', '/') . '/', '', $dest)) === false && $dest != '*' && filter_var($dest, FILTER_VALIDATE_EMAIL) === false))) {
-              $_SESSION['return'][] = array(
-                'type' => 'danger',
-                'log' => array(__FUNCTION__, $_action, $_data_log),
-                'msg' => array('invalid_destination', $dest)
-              );
-              unset($destinations[$d_ix]);
-              continue;
-            }
-            if ($is_mx_based == 1 && (empty($dest) || @preg_match('/' . $dest . '/', null) === false)) {
-              $_SESSION['return'][] = array(
-                'type' => 'danger',
-                'log' => array(__FUNCTION__, $_action, $_data_log),
-                'msg' => array('invalid_destination', $dest)
               );
               unset($destinations[$d_ix]);
               continue;
