@@ -45,6 +45,12 @@ $autodiscover_config = array(
   // Please don't use STARTTLS-enabled service ports in the "port" variable.
   // The autodiscover service will always point to SMTPS and IMAPS (TLS-wrapped services).
   // The autoconfig service will additionally announce the STARTTLS-enabled ports, specified in the "tlsport" variable.
+  // Autoconfig/mobileconfig only: use boolean portDisabled or tlsportDisabled
+  // in vars.local.inc.php to omit implicit TLS or STARTTLS ports respectively.
+  // Example: $autodiscover_config['imap']['portDisabled'] = true;
+  // Mobileconfig prefers implicit TLS, falls back to enabled STARTTLS, and
+  // returns HTTP 503 if both ports of IMAP or SMTP are disabled.
+  // These flags do not disable listeners or change Outlook autodiscover.
   'imap' => array(
     'server' => $mailcow_hostname,
     'port' => (int)filter_var(substr(getenv('IMAPS_PORT'), strrpos(getenv('IMAPS_PORT'), ':')), FILTER_SANITIZE_NUMBER_INT),

@@ -17,6 +17,22 @@ if (!empty($_SESSION['pending_tfa_setup']) || !empty($_SESSION['pending_pw_updat
   die();
 }
 
+// Prefer implicit TLS unless it is explicitly disabled. Never select a
+// disabled fallback or create an application password for an unusable profile.
+$mail_ports = [];
+foreach (['imap', 'smtp'] as $protocol) {
+  if (($autodiscover_config[$protocol]['portDisabled'] ?? false) !== true) {
+    $mail_ports[$protocol] = $autodiscover_config[$protocol]['port'];
+  } elseif (($autodiscover_config[$protocol]['tlsportDisabled'] ?? false) !== true) {
+    $mail_ports[$protocol] = $autodiscover_config[$protocol]['tlsport'];
+  } else {
+    http_response_code(503);
+    header('Content-Type: text/plain; charset=utf-8');
+    echo 'No enabled IMAP/SMTP ports are available for this profile.';
+    exit();
+  }
+}
+
 error_reporting(0);
 
 header('Content-Type: application/x-apple-aspen-config');
@@ -95,7 +111,7 @@ echo '<?xml version="1.0" encoding="UTF-8"?>' . "\n";
         <key>IncomingMailServerHostName</key>
         <string><?=$autodiscover_config['imap']['server']?></string>
         <key>IncomingMailServerPortNumber</key>
-        <integer><?=$autodiscover_config['imap']['port']?></integer>
+        <integer><?=$mail_ports['imap']?></integer>
         <key>IncomingMailServerUseSSL</key>
         <true/>
         <key>IncomingMailServerUsername</key>
@@ -109,7 +125,7 @@ echo '<?xml version="1.0" encoding="UTF-8"?>' . "\n";
         <key>OutgoingMailServerHostName</key>
         <string><?=$autodiscover_config['smtp']['server']?></string>
         <key>OutgoingMailServerPortNumber</key>
-        <integer><?=$autodiscover_config['smtp']['port']?></integer>
+        <integer><?=$mail_ports['smtp']?></integer>
         <key>OutgoingMailServerUseSSL</key>
         <true/>
         <key>OutgoingMailServerUsername</key>
