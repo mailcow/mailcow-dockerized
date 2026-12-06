@@ -1,3 +1,12 @@
 # global_sieve_before script
 # global_sieve_before -> user sieve_before (mailcow UI) -> user sieve_after (mailcow UI) -> global_sieve_after
 
+require ["date", "editheader", "variables"];
+
+# Use the most recent Received timestamp only when the sender omitted Date.
+# Keep its original time zone; do not invent a date if it cannot be parsed.
+if not exists "Date" {
+  if date :originalzone :matches "Received" "std11" "*" {
+    addheader :last "Date" "${1}";
+  }
+}
