@@ -108,21 +108,30 @@
         {% endif %}
         {% endif %}
 
-        {% if mailcow_apps_processed or app_links %}
+        {% set navbar_apps = [] %}
+        {% for app in mailcow_apps_processed %}
+          {% if not skip_sogo or not is_uri('SOGo', app.user_link) %}
+            {% set navbar_apps = navbar_apps|merge([app]) %}
+          {% endif %}
+        {% endfor %}
+        {% for row in app_links_processed %}
+          {% for name, app in row %}
+            {% set navbar_apps = navbar_apps|merge([{'name': name, 'user_link': app.user_link}]) %}
+          {% endfor %}
+        {% endfor %}
+        {% if navbar_apps|length == 1 %}
+          {% set app = navbar_apps|first %}
+        <li class="nav-item" {% if app.description %}title="{{ app.description }}"{% endif %}>
+          <a href="{{ app.user_link }}" class="nav-link"><i class="bi bi-link-45deg me-2"></i> {{ app.name }}</a>
+        </li>
+        {% elseif navbar_apps|length > 1 %}
         <li class="nav-item dropdown">
           <a href="#" class="nav-link dropdown-toggle" data-bs-toggle="dropdown" role="button" aria-expanded="false"><i class="bi bi-link-45deg me-2"></i> {{ ui_texts.apps_name|raw }}</a>
           <ul class="dropdown-menu">
-            {% for app in mailcow_apps_processed %}
-              {% if not skip_sogo or not is_uri('SOGo', app.user_link) %}
+            {% for app in navbar_apps %}
               <li {% if app.description %}title="{{ app.description }}"{% endif %}>
                 <a href="{{ app.user_link }}" class="dropdown-item">{{ app.name }}</a>
               </li>
-              {% endif %}
-            {% endfor %}
-            {% for row in app_links_processed %}
-              {% for key, val in row %}
-              <li><a href="{{ val.user_link }}" class="dropdown-item">{{ key }}</a></li>
-              {% endfor %}
             {% endfor %}
           </ul>
         </li>
