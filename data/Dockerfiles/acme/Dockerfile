@@ -2,6 +2,8 @@ FROM alpine:3.24
 
 LABEL maintainer = "The Infrastructure Company GmbH <info@servercow.de>"
 
+ARG PIP_BREAK_SYSTEM_PACKAGES=1
+
 RUN apk upgrade --no-cache \
   && apk add --update --no-cache \
   bash \
@@ -13,7 +15,7 @@ RUN apk upgrade --no-cache \
   redis \
   tzdata \
   python3 \
-  py3-pymysql \
+  py3-pip \
   acme-tiny \
   git \
   socat \
@@ -24,6 +26,9 @@ RUN apk upgrade --no-cache \
 ENV ACME_SH_BIN=/opt/acme.sh/acme.sh \
     ACME_SH_HOME=/opt/acme.sh \
     ACME_SH_CONFIG_HOME=/var/lib/acme/acme-sh
+
+COPY --from=pm requirements.txt /opt/mailcow-pm/requirements.txt
+RUN pip3 install --no-cache-dir -r /opt/mailcow-pm/requirements.txt
 
 COPY acme.sh /srv/acme.sh
 COPY functions.sh /srv/functions.sh

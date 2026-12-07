@@ -29,7 +29,7 @@ class ManifestTest(unittest.TestCase):
   def data(self, **changes):
     data = {
       'service': 'demo',
-      'settings': ['DEMO_VALUE'],
+      'settings': {'DEMO_VALUE': 'text'},
       'jobs': [{'name': 'demo', 'command': ['/bin/true'], 'next_run': {'0': 10, '4': None}, 'next_run_default': 5}],
     }
     data.update(changes)
@@ -62,6 +62,24 @@ class ManifestTest(unittest.TestCase):
     self.assertEqual(sorted(manifest.secrets), ['ACME_DNS_CREDENTIALS', 'ACME_EAB_HMAC_KEY'])
     self.assertEqual(manifest.jobs['acme'].next_run_file, '/tmp/acme-next-run')
 
+  def test_acme_description(self):
+    manifest = Manifest.load(os.path.join(REPO, 'data', 'Dockerfiles', 'acme', 'mailcow-pm.json'))
+    description = manifest.description()
+    self.assertEqual(description['service'], 'acme')
+    self.assertEqual(list(description['settings']), manifest.settings)
+    self.assertEqual(description['settings']['AUTODISCOVER_SAN'], {'type': 'bool'})
+    self.assertEqual(description['settings']['ACME_KEY_TYPE'], {'type': 'choice', 'values': ['ecdsa', 'rsa']})
+    self.assertEqual(description['secrets'], manifest.secrets)
+
+  def test_setting_types(self):
+    manifest = Manifest.parse(self.data(settings={
+      'DEMO_VALUE': 'text', 'DEMO_MODE': {'type': 'choice', 'values': ['a', 'b']}, 'DEMO_KEY': 'secret', 'DEMO_ACCESS': 'credentials'}))
+    self.assertEqual(manifest.settings, ['DEMO_VALUE', 'DEMO_MODE', 'DEMO_KEY', 'DEMO_ACCESS'])
+    self.assertEqual(manifest.definitions['DEMO_VALUE'], {'type': 'text'})
+    self.assertEqual(manifest.definitions['DEMO_MODE'], {'type': 'choice', 'values': ['a', 'b']})
+    self.assertEqual(manifest.secrets, ['DEMO_KEY', 'DEMO_ACCESS'])
+    self.assertEqual(Manifest.parse({'service': 'demo'}).description(), {'service': 'demo', 'settings': {}, 'secrets': []})
+
   def test_requested_delay(self):
     with tempfile.TemporaryDirectory() as directory:
       path = os.path.join(directory, 'next-run')
@@ -87,12 +105,20 @@ class ManifestTest(unittest.TestCase):
     self.assertIsNone(Manifest.parse(self.data()).commands)
     self.assertEqual(Manifest.parse(self.data(commands='/etc/mailcow-pm/commands.py')).commands, '/etc/mailcow-pm/commands.py')
 
+  def test_describe_command(self):
+    self.assertIsNone(Manifest.parse(self.data()).describe_command)
+    self.assertEqual(Manifest.parse(self.data(describe_command=['/srv/describe'])).describe_command, ['/srv/describe'])
+
   def test_invalid(self):
     cases = [
       self.data(service='Demo'),
       self.data(service='global'),
-      self.data(settings=['lower']),
+      self.data(settings={'lower': 'text'}),
       self.data(settings='DEMO'),
+      self.data(settings=['DEMO_VALUE']),
+      self.data(settings={'DEMO_VALUE': 5}),
+      self.data(settings={'DEMO_VALUE': 'Text'}),
+      self.data(settings={'DEMO_VALUE': {'values': ['a']}}),
       self.data(jobs=[{'name': 'demo', 'command': []}]),
       self.data(jobs=[{'name': 'demo', 'command': '/bin/true'}]),
       self.data(jobs=[{'name': 'demo', 'command': ['/bin/true'], 'next_run': {'x': 1}}]),
@@ -102,8 +128,7 @@ class ManifestTest(unittest.TestCase):
       self.data(templates=[{'template': 'a.j2', 'target': '/etc/a'}]),
       self.data(templates=[{'template': '/t/a.j2', 'target': '/etc/a', 'mode': '999'}]),
       self.data(status_command='/bin/true'),
-      self.data(secrets=['OTHER']),
-      self.data(secrets='DEMO_VALUE'),
+      self.data(describe_command='/bin/true'),
       self.data(jobs=[{'name': 'demo', 'command': ['/bin/true'], 'next_run_file': 'relative'}]),
       self.data(commands='commands.py'),
       self.data(commands=['/etc/mailcow-pm/commands.py']),

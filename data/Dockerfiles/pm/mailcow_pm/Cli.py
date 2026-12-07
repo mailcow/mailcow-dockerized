@@ -1,6 +1,7 @@
 import argparse
 import json
 import os
+import sys
 
 from mailcow_pm.Control import SOCKET_PATH, request
 from mailcow_pm.Database import ServiceSettingsTable
@@ -24,13 +25,21 @@ def main(argv=None):
   call = commands.add_parser('call', help='a command of the service, arguments as name=value or as one JSON object')
   call.add_argument('name')
   call.add_argument('args', nargs='*')
+  publisher = commands.add_parser('publish', help='write the description of the service to Redis, as the supervisor does by itself')
+  publisher.add_argument('--manifest', default=MANIFEST)
   args = parser.parse_args(argv)
 
   if args.command == 'start':
     manifest = Manifest.load(args.manifest)
     env = dict(os.environ)
     settings = Settings(manifest.service, manifest.settings, env, ServiceSettingsTable(env))
-    return Supervisor(manifest, settings, args.socket).run()
+    return Supervisor(manifest, settings, args.socket,
+                      publish=[os.path.abspath(sys.argv[0]), 'publish', '--manifest', args.manifest]).run()
+
+  if args.command == 'publish':
+    # only this process needs the Redis client, not the supervisor
+    from mailcow_pm.Publish import publish
+    return publish(Manifest.load(args.manifest), dict(os.environ))
 
   payload = {'cmd': args.command}
   timeout = 60

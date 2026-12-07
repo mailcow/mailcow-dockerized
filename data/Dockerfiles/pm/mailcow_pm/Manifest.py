@@ -3,6 +3,9 @@ import re
 
 NAME = re.compile(r'^[a-z0-9][a-z0-9-]*$')
 SETTING = re.compile(r'^[A-Z][A-Z0-9_]*$')
+TYPE = re.compile(r'^[a-z][a-z0-9_]*$')
+# values of these types are write-only: neither status nor the API return them
+SECRET_TYPES = ('secret', 'credentials')
 EXIT_CODE = re.compile(r'^-?[0-9]+$')
 MIN_NEXT_RUN = 60
 
@@ -36,17 +39,24 @@ class Job:
 
 
 class Manifest:
-  """What mailcow-pm does in a container: the settings it takes from the database, the templates it renders,
-  the jobs it runs, the command that reports the state of the service and the file with further commands"""
+  """What mailcow-pm does in a container: the settings it takes from the database (with their types), the
+  templates it renders, the jobs it runs, the commands that report the state and describe the service and the
+  file with further commands"""
 
-  def __init__(self, service, settings, templates, jobs, status_command, secrets=(), commands=None):
+  def __init__(self, service, definitions, templates, jobs, status_command, commands=None, describe_command=None):
     self.service = service
-    self.settings = settings
-    self.secrets = list(secrets)
+    self.definitions = definitions
+    self.settings = list(definitions)
+    self.secrets = [name for name, definition in definitions.items() if definition['type'] in SECRET_TYPES]
     self.templates = templates
     self.jobs = jobs
     self.status_command = status_command
     self.commands = commands
+    self.describe_command = describe_command
+
+  def description(self):
+    """What the service publishes about itself: the settings it takes and which of them are write-only"""
+    return {'service': self.service, 'settings': self.definitions, 'secrets': self.secrets}
 
   @classmethod
   def load(cls, path):
@@ -60,12 +70,10 @@ class Manifest:
     service = data.get('service')
     if not isinstance(service, str) or not NAME.match(service) or service == 'global':
       raise ManifestError('invalid service name')
-    settings = data.get('settings', [])
-    if not isinstance(settings, list) or not all(isinstance(name, str) and SETTING.match(name) for name in settings):
-      raise ManifestError('settings must be a list of variable names')
-    secrets = data.get('secrets', [])
-    if not isinstance(secrets, list) or not all(isinstance(name, str) and name in settings for name in secrets):
-      raise ManifestError('secrets must be a list of settings')
+    settings = data.get('settings', {})
+    if not isinstance(settings, dict) or not all(SETTING.match(name) for name in settings):
+      raise ManifestError('settings must map variable names to their type')
+    definitions = {name: cls.parse_definition(name, definition) for name, definition in settings.items()}
     templates = [cls.parse_template(entry) for entry in data.get('templates', [])]
     jobs = {}
     for entry in data.get('jobs', []):
@@ -76,10 +84,22 @@ class Manifest:
     status_command = data.get('status_command')
     if status_command is not None and not cls.is_command(status_command):
       raise ManifestError('status_command must be a list of strings')
+    describe_command = data.get('describe_command')
+    if describe_command is not None and not cls.is_command(describe_command):
+      raise ManifestError('describe_command must be a list of strings')
     commands = data.get('commands')
     if commands is not None and not (isinstance(commands, str) and commands.startswith('/')):
       raise ManifestError('commands must be the absolute path of the command file')
-    return cls(service, settings, templates, jobs, status_command, secrets, commands)
+    return cls(service, definitions, templates, jobs, status_command, commands, describe_command)
+
+  @classmethod
+  def parse_definition(cls, name, definition):
+    """A type name or an object with `type` and what the type needs (e.g. the values of a choice)"""
+    if isinstance(definition, str):
+      definition = {'type': definition}
+    if not isinstance(definition, dict) or not isinstance(definition.get('type'), str) or not TYPE.match(definition['type']):
+      raise ManifestError(f'setting {name}: a type name or an object with type is needed')
+    return definition
 
   @classmethod
   def parse_template(cls, entry):

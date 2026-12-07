@@ -15,6 +15,8 @@ SETTINGS_RETRY = 5
 MAX_WAIT = 60
 STATUS_TIMEOUT = 20
 MAX_CALLS = 16
+PUBLISH_INTERVAL = 3600
+PUBLISH_RETRY = 30
 
 
 def log(message):
@@ -65,10 +67,11 @@ class Call:
 
 class Supervisor:
   """PID 1 of a container: loads the settings, renders the templates, runs the jobs of the manifest, reaps every
-  child and answers the commands status, reload and run and those of the command file of the service. The loop
-  never waits for a process: jobs and commands run next to it."""
+  child and answers the commands status, reload and run and those of the command file of the service. With
+  `publish` (the command line of `mailcow-pm publish`) it keeps the description of the service in Redis. The loop
+  never waits for a process: jobs, commands and publishing run next to it."""
 
-  def __init__(self, manifest, settings, socket_path, clock=time.monotonic, wall=time.time, grace=8):
+  def __init__(self, manifest, settings, socket_path, clock=time.monotonic, wall=time.time, grace=8, publish=None):
     self.manifest = manifest
     self.settings = settings
     self.socket_path = socket_path
@@ -84,6 +87,11 @@ class Supervisor:
     self.settings_loaded = None
     self.settings_error = None
     self.settings_retry = 0.0
+    self.publish = publish
+    self.publish_pid = None
+    self.publish_due = clock() if publish else None
+    self.publish_exit = None
+    self.published = None
     self.stopping = None
     self.commands = Commands()
     self.commands.register('ping', lambda request: {'ok': True})
@@ -106,6 +114,7 @@ class Supervisor:
       'settings_error': self.settings_error,
       'jobs': {name: job.status(now, wall) for name, job in self.jobs.items()},
       'commands': sorted(self.service_commands),
+      'published': self.published,
     }
     if not self.manifest.status_command:
       return result
@@ -215,6 +224,31 @@ class Supervisor:
       call = self.calls.pop(pid, None)
       if call is not None:
         self.call_finished(call, code)
+      if pid == self.publish_pid:
+        self.publish_finished(code)
+
+  # Description of the service in Redis
+
+  def spawn_publish(self):
+    """Only the first failure in a row writes its reason to the log of the container"""
+    quiet = self.publish_exit not in (None, 0)
+    actions = [(os.POSIX_SPAWN_OPEN, fd, os.devnull, os.O_RDWR, 0) for fd in ((0, 1, 2) if quiet else (0, 1))]
+    self.publish_due = None
+    try:
+      self.publish_pid = os.posix_spawnp(self.publish[0], self.publish, self.settings.base_env, setsid=True, file_actions=actions)
+    except (OSError, ValueError):
+      self.publish_finished(127)
+
+  def publish_finished(self, code):
+    self.publish_pid = None
+    if self.stopping is not None:
+      return
+    self.publish_due = self.clock() + (PUBLISH_INTERVAL if code == 0 else PUBLISH_RETRY)
+    if code == 0:
+      self.published = round(self.wall())
+    if code != self.publish_exit:
+      log('description published' if code == 0 else f'cannot publish the description (exit {code}), retrying every {PUBLISH_RETRY}s')
+    self.publish_exit = code
 
   # Processes of commands
 
@@ -316,7 +350,7 @@ class Supervisor:
   # Main loop
 
   def running(self):
-    return bool(self.calls) or any(job.pid is not None for job in self.jobs.values())
+    return bool(self.calls) or self.publish_pid is not None or any(job.pid is not None for job in self.jobs.values())
 
   def stop(self):
     if self.stopping is None:
@@ -325,7 +359,8 @@ class Supervisor:
       self.kill(signal.SIGTERM)
 
   def kill(self, signum):
-    for pid in [job.pid for job in self.jobs.values() if job.pid is not None] + list(self.calls):
+    pids = [job.pid for job in self.jobs.values() if job.pid is not None] + list(self.calls)
+    for pid in pids + ([self.publish_pid] if self.publish_pid is not None else []):
       try:
         os.killpg(pid, signum)
       except ProcessLookupError:
@@ -355,6 +390,8 @@ class Supervisor:
           os.killpg(pid, signal.SIGKILL)
         except ProcessLookupError:
           pass
+    if self.publish_pid is None and self.publish_due is not None and now >= self.publish_due:
+      self.spawn_publish()
     if not self.ready and now >= self.settings_retry:
       previous = self.settings_error
       try:
@@ -382,6 +419,8 @@ class Supervisor:
     for call in self.calls.values():
       if call.deadline is not None and not call.timed_out:
         waits.append(call.deadline - now)
+    if self.publish_pid is None and self.publish_due is not None:
+      waits.append(self.publish_due - now)
     return max(0.0, min(waits))
 
   def run(self):

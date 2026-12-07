@@ -1,3 +1,5 @@
+import contextlib
+import io
 import json
 import os
 import signal
@@ -22,7 +24,9 @@ from mailcow_pm.Settings import Settings
 from mailcow_pm.Supervisor import Supervisor
 
 manifest_path, rows_path, socket_path = sys.argv[1:4]
+publish = json.loads(sys.argv[4])
 mailcow_pm.Supervisor.SETTINGS_RETRY = 0.2
+mailcow_pm.Supervisor.PUBLISH_RETRY = 0.2
 
 
 def rows(service):
@@ -35,7 +39,7 @@ def rows(service):
 
 manifest = Manifest.load(manifest_path)
 settings = Settings(manifest.service, manifest.settings, {'PATH': '/usr/bin:/bin', 'DEMO_VALUE': 'env'}, rows)
-sys.exit(Supervisor(manifest, settings, socket_path, grace=2).run())
+sys.exit(Supervisor(manifest, settings, socket_path, grace=2, publish=publish).run())
 '''
 
 
@@ -74,7 +78,7 @@ class SchedulingTest(unittest.TestCase):
     self.rows = []
     manifest = Manifest.parse({
       'service': 'demo',
-      'settings': ['DEMO_VALUE'],
+      'settings': {'DEMO_VALUE': 'text'},
       'jobs': [{'name': 'demo', 'command': ['/bin/true'], 'next_run': {'0': 100, '4': None}, 'next_run_default': 30}],
     })
     settings = Settings('demo', ['DEMO_VALUE'], {'DEMO_VALUE': 'env'}, lambda service: self.rows)
@@ -143,7 +147,7 @@ class SchedulingTest(unittest.TestCase):
     with tempfile.TemporaryDirectory() as directory:
       path = os.path.join(directory, 'next-run')
       manifest = Manifest.parse({
-        'service': 'demo', 'settings': ['DEMO_VALUE'],
+        'service': 'demo', 'settings': {'DEMO_VALUE': 'text'},
         'jobs': [{'name': 'demo', 'command': ['/bin/true'], 'next_run': {'0': 1000, '4': None}, 'next_run_default': 30, 'next_run_file': path}],
       })
       pm = Supervisor(manifest, Settings('demo', ['DEMO_VALUE'], {}, lambda service: []), '/nonexistent', clock=self.clock, wall=self.clock)
@@ -162,7 +166,7 @@ class SchedulingTest(unittest.TestCase):
       os.waitpid(job.pid, 0)
 
   def test_secrets_are_not_in_the_status(self):
-    manifest = Manifest.parse({'service': 'demo', 'settings': ['DEMO_VALUE', 'DEMO_KEY'], 'secrets': ['DEMO_KEY']})
+    manifest = Manifest.parse({'service': 'demo', 'settings': {'DEMO_VALUE': 'text', 'DEMO_KEY': 'secret'}})
     pm = Supervisor(manifest, Settings('demo', ['DEMO_VALUE', 'DEMO_KEY'], {'DEMO_KEY': 'hidden'}, lambda service: [('demo', 'DEMO_VALUE', 'db')]),
                     '/nonexistent', clock=self.clock, wall=self.clock)
     pm.load_settings()
@@ -173,6 +177,60 @@ class SchedulingTest(unittest.TestCase):
 
   def test_unknown_job(self):
     self.assertEqual(self.pm.commands.handle({'cmd': 'run', 'job': 'other'}), {'ok': False, 'error': 'unknown job other'})
+
+
+class PublishSchedulingTest(unittest.TestCase):
+  def setUp(self):
+    manifest = Manifest.parse({'service': 'demo', 'settings': {'DEMO_VALUE': 'text'}})
+    settings = Settings('demo', ['DEMO_VALUE'], {'PATH': '/usr/bin:/bin'}, lambda service: [])
+    self.clock = Clock()
+    self.pm = Supervisor(manifest, settings, '/nonexistent', clock=self.clock, wall=self.clock, publish=['/bin/true'])
+
+  def finished(self, code):
+    output = io.StringIO()
+    with contextlib.redirect_stdout(output):
+      self.pm.publish_finished(code)
+    return output.getvalue()
+
+  def test_publishes_at_start_and_again_every_hour(self):
+    self.assertIsNone(self.pm.status({})['published'])
+    self.pm.tick()
+    self.assertIsNotNone(self.pm.publish_pid)
+    self.assertTrue(self.pm.running())
+    os.waitpid(self.pm.publish_pid, 0)
+    self.assertIn('description published', self.finished(0))
+    self.assertEqual(self.pm.publish_due, 4600.0)
+    self.assertEqual(self.pm.status({})['published'], 1000)
+    self.assertEqual(self.pm.timeout(), 60)
+    self.clock.now = 4600.0
+    self.pm.tick()
+    os.waitpid(self.pm.publish_pid, 0)
+    self.assertEqual(self.finished(0), '')
+
+  def test_failure_is_retried_soon_and_logged_once(self):
+    self.pm.load_settings()
+    self.assertIn('cannot publish the description (exit 2)', self.finished(2))
+    self.assertEqual(self.pm.publish_due, 1030.0)
+    self.assertEqual(self.pm.timeout(), 30.0)
+    self.assertIsNone(self.pm.status({})['published'])
+    self.assertEqual(self.finished(2), '')
+    self.assertIn('exit 3', self.finished(3))
+    self.assertIn('description published', self.finished(0))
+
+  def test_command_that_cannot_start(self):
+    self.pm.publish = ['/nonexistent/mailcow-pm', 'publish']
+    output = io.StringIO()
+    with contextlib.redirect_stdout(output):
+      self.pm.tick()
+    self.assertIsNone(self.pm.publish_pid)
+    self.assertIn('exit 127', output.getvalue())
+    self.assertEqual(self.pm.publish_due, 1030.0)
+
+  def test_without_publish_command(self):
+    pm = Supervisor(self.pm.manifest, self.pm.settings, '/nonexistent', clock=self.clock, wall=self.clock)
+    pm.tick()
+    self.assertIsNone(pm.publish_pid)
+    self.assertIsNone(pm.publish_due)
 
 
 class ProcessTest(unittest.TestCase):
@@ -192,10 +250,10 @@ class ProcessTest(unittest.TestCase):
     with open(self.path('rows.json'), 'w') as f:
       json.dump(rows, f)
 
-  def start(self, command, next_run=None, rows=(), status_command=None, commands=None):
+  def start(self, command, next_run=None, rows=(), status_command=None, commands=None, publish=None):
     manifest = {
       'service': 'demo',
-      'settings': ['DEMO_VALUE'],
+      'settings': {'DEMO_VALUE': 'text'},
       'jobs': [{'name': 'demo', 'command': command, 'next_run': next_run or {'0': None}, 'next_run_default': None}],
     }
     if status_command:
@@ -209,8 +267,8 @@ class ProcessTest(unittest.TestCase):
     self.write_rows(list(rows) if rows != 'down' else 'down')
     env = dict(os.environ, PYTHONPATH=os.pathsep.join(sys.path))
     with open(self.path('pm.log'), 'w') as log:
-      self.process = subprocess.Popen([sys.executable, '-c', DRIVER, self.path('manifest.json'), self.path('rows.json'), self.socket],
-                                      stdout=log, stderr=subprocess.STDOUT, env=env)
+      self.process = subprocess.Popen([sys.executable, '-c', DRIVER, self.path('manifest.json'), self.path('rows.json'), self.socket,
+                                       json.dumps(publish)], stdout=log, stderr=subprocess.STDOUT, env=env)
     self.wait_for(lambda: os.path.exists(self.socket))
 
   def command(self, **payload):
@@ -397,6 +455,35 @@ class ProcessTest(unittest.TestCase):
     self.process.send_signal(signal.SIGTERM)
     self.assertEqual(self.process.wait(10), 0)
     self.assertGreaterEqual(time.monotonic() - started, 1.5)
+
+  def log(self):
+    with open(self.path('pm.log')) as f:
+      return f.read()
+
+  def test_description_is_published_at_start(self):
+    self.start(['/bin/true'], publish=['/bin/sh', '-c', f'echo "$DEMO_VALUE" >> {self.path("out")}'], rows=[('demo', 'DEMO_VALUE', 'db')])
+    self.wait_for(lambda: self.status()['published'] is not None)
+    self.assertEqual(self.output(), 'env\n')
+    self.assertEqual(self.log().count('description published'), 1)
+
+  def test_failed_publishing_is_retried_and_tells_its_reason_once(self):
+    self.start(['/bin/true'], publish=['/bin/sh', '-c', f'[ -e {self.path("redis")} ] && exit 0; echo no redis >&2; exit 2'])
+    self.wait_for(lambda: self.status()['ready'])
+    time.sleep(1)
+    self.assertIsNone(self.status()['published'])
+    self.assertEqual(self.log().count('no redis'), 1)
+    self.assertEqual(self.log().count('cannot publish the description (exit 2)'), 1)
+    open(self.path('redis'), 'w').close()
+    self.wait_for(lambda: self.status()['published'] is not None)
+    self.assertEqual(self.log().count('description published'), 1)
+
+  def test_stop_ends_a_running_publish(self):
+    self.start(['/bin/true'], publish=['/bin/sleep', '60'])
+    self.wait_for(lambda: self.status()['ready'])
+    started = time.monotonic()
+    self.process.send_signal(signal.SIGTERM)
+    self.assertEqual(self.process.wait(5), 0)
+    self.assertLess(time.monotonic() - started, 2)
 
 
 if __name__ == '__main__':

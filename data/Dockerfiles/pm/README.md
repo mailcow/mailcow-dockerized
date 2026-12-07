@@ -7,10 +7,11 @@ Process manager of a mailcow container. It runs as PID 1 and
 - renders the templates of the manifest with these values,
 - runs the jobs of the manifest and schedules the next run by their exit code,
 - reaps every child, passes SIGTERM to the jobs and answers the commands `status`, `reload` and `run`,
-- answers the commands a service adds for itself (command file).
+- answers the commands a service adds for itself (command file),
+- publishes in Redis which settings the service takes, so the mailcow UI needs no list of its own.
 
-The loop of mailcow-pm never waits for a process: jobs, the status command and the commands of a service run next
-to it, so signals and other requests are handled at once.
+The loop of mailcow-pm never waits for a process: jobs, the status command, the commands of a service and
+publishing run next to it, so signals and other requests are handled at once.
 
 
 ## Manifest
@@ -20,21 +21,44 @@ to it, so signals and other requests are handled at once.
 ```json
 {
   "service": "acme",
-  "settings": ["ADDITIONAL_SAN", "ACME_KEY_TYPE"],
+  "settings": {"ADDITIONAL_SAN": "hosts", "ACME_KEY_TYPE": {"type": "choice", "values": ["ecdsa", "rsa"]}},
   "templates": [{"template": "/etc/demo/demo.conf.j2", "target": "/etc/demo/demo.conf", "mode": "0644"}],
   "jobs": [{"name": "acme", "command": ["/srv/acme.sh"], "next_run": {"0": 86400, "4": null}, "next_run_default": 1800}],
   "status_command": ["/srv/acme-status.py"],
+  "describe_command": ["/srv/dns-apis.py"],
   "commands": "/etc/mailcow-pm/commands.py"
 }
 ```
 
-- `settings`: names the database may set. Anything else (`PATH`, database access, hostname) always comes from the
-  environment. The names must match the catalog of the UI (`Mailcow\ServiceSettings\Catalog`).
+- `settings`: names the database may set, each with its type. Anything else (`PATH`, database access, hostname)
+  always comes from the environment. The UI and the API accept exactly these names and check the values by type
+  (`Mailcow\ServiceSettings\Types`, a new type needs its check there):
+  - `bool`, `hosts`, `url` (https), `email`, `text`, `pem` (certificates) and `secret`,
+  - `choice`: `{"type": "choice", "values": [...]}`, or `"values_from": "<key>"` for the entries the describe
+    command lists under that key,
+  - `credentials`: `KEY=value` lines; with `"names_from": "<key>", "selected_by": "<SETTING>"` only the names the
+    describe command lists under that key for the value of that setting.
+
+  Values of the types `secret` and `credentials` are write-only: neither `status` nor the API return them.
 - `next_run`: seconds until the next run per exit code, `null` for no automatic run; other codes use
   `next_run_default`. A job also runs at start, after a settings change and on `run`. New settings never apply in the
   middle of a run.
 - `status_command`: prints JSON that `status` passes on as `service_status`.
-- `commands`: the command file of the image, see below. Optional, like `templates`, `jobs` and `status_command`.
+- `describe_command`: prints a JSON object with what only the running container knows about its settings
+  (for acme the DNS APIs of acme.sh and their variables); published as `info`.
+- `commands`: the command file of the image, see below. Optional, like everything but `service`.
+
+## Description in Redis
+
+At start and once an hour mailcow-pm writes what the service takes to the hash `PM_SERVICES` in Redis:
+
+```json
+{"service": "acme", "settings": {"ADDITIONAL_SAN": {"type": "hosts"}}, "secrets": [], "info": {}, "published": 1764200000}
+```
+
+The web code reads it there (`Mailcow\ServiceSettings\Pm\RedisDescriptions`), so values can be stored while the
+container is down. The container needs `REDISPASS` in its environment. A failed attempt is repeated every 30
+seconds, only the first one writes its reason to the log; `mailcow-pm publish` shows it by hand.
 
 ## Commands
 
@@ -43,6 +67,7 @@ mailcow-pm start            # PID 1 (CMD of the image)
 mailcow-pm status           # JSON: settings with source, jobs, service_status
 mailcow-pm reload           # read the settings again, jobs run when a value changed (also SIGHUP)
 mailcow-pm run [job]        # run a job now, all without a name
+mailcow-pm publish          # write the description to Redis now
 mailcow-pm call <command> [name=value ...]   # a command of the service; one JSON object works as arguments too
 ```
 
@@ -92,9 +117,11 @@ def register(commands):
 
 ## Images
 
-The images take the code from the build context `pm`:
+The images take the code and its Python packages (`requirements.txt`) from the build context `pm`:
 
 ```dockerfile
+COPY --from=pm requirements.txt /opt/mailcow-pm/requirements.txt
+RUN pip3 install --no-cache-dir -r /opt/mailcow-pm/requirements.txt
 COPY --from=pm mailcow-pm /opt/mailcow-pm/mailcow-pm
 COPY --from=pm mailcow_pm /opt/mailcow-pm/mailcow_pm
 ```
