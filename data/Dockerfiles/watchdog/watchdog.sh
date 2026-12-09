@@ -1145,12 +1145,27 @@ while true; do
     F2B_RES=($(timeout 4s ${REDIS_CMDLINE} --raw GET F2B_RES 2> /dev/null))
     if [[ ! -z "${F2B_RES}" ]]; then
       ${REDIS_CMDLINE} DEL F2B_RES > /dev/null
-      host=
-      for host in "${F2B_RES[@]}"; do
-        log_msg "Banned ${host}"
+      banned_net=
+      ban_subject=
+      for banned_net in "${F2B_RES[@]}"; do
+        log_msg "Banned ${banned_net}"
         rm /tmp/fail2ban 2> /dev/null
-        timeout 2s whois "${host}" > /tmp/fail2ban
-        [[ ${WATCHDOG_NOTIFY_BAN} =~ ^([yY][eE][sS]|[yY])+$ ]] && notify_error "${com_pipe_answer}" "IP ban: ${host}"
+        # whois has no useful answer for a CIDR network (e.g. 192.0.2.0/24), query the address that caused the ban
+        # and fall back to the network address for bans of an older netfilter
+        whois_address=$(timeout 2s ${REDIS_CMDLINE} --raw HGET F2B_ACTIVE_BAN_SOURCES "${banned_net}" 2> /dev/null | tr -cd "a-fA-F0-9.:")
+        if [[ -z "${whois_address}" ]]; then
+          whois_address="${banned_net%%/*}"
+          ban_subject="IP ban: ${banned_net}"
+        else
+          ban_subject="IP ban: ${banned_net} (${whois_address})"
+        fi
+        {
+          echo "Banned network: ${banned_net}"
+          echo "WHOIS lookup for: ${whois_address}"
+          echo
+          timeout 2s whois "${whois_address}"
+        } > /tmp/fail2ban
+        [[ ${WATCHDOG_NOTIFY_BAN} =~ ^([yY][eE][sS]|[yY])+$ ]] && notify_error "${com_pipe_answer}" "${ban_subject}"
       done
     fi
   elif [[ ${com_pipe_answer} =~ .+-mailcow ]]; then
