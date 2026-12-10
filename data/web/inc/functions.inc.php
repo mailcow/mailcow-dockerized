@@ -759,59 +759,119 @@ function generate_tlsa_digest($hostname, $port, $starttls = null) {
   if (!is_valid_domain_name($hostname)) {
     return "Not a valid hostname";
   }
-  if (empty($starttls)) {
-    $context = stream_context_create(array("ssl" => array("capture_peer_cert" => true, 'verify_peer' => false, 'verify_peer_name' => false, 'allow_self_signed' => true)));
-    $stream = stream_socket_client('ssl://' . $hostname . ':' . $port, $error_nr, $error_msg, 5, STREAM_CLIENT_CONNECT, $context);
-    if (!$stream) {
-      $error_msg = isset($error_msg) ? $error_msg : '-';
-      return $error_nr . ': ' . $error_msg;
-    }
+  $context = stream_context_create(array("ssl" => array("capture_peer_cert" => true, 'verify_peer' => false, 'verify_peer_name' => false, 'allow_self_signed' => true)));
+  $transport = empty($starttls) ? 'ssl://' : 'tcp://';
+  $stream = @stream_socket_client($transport . $hostname . ':' . $port, $error_nr, $error_msg, 5, STREAM_CLIENT_CONNECT, $context);
+  if (!$stream) {
+    return $error_nr . ': ' . ($error_msg ?? '-');
   }
-  else {
-    $stream = stream_socket_client('tcp://' . $hostname . ':' . $port, $error_nr, $error_msg, 5);
-    if (!$stream) {
-      return $error_nr . ': ' . $error_msg;
+  try {
+    if (!empty($starttls)) {
+      // Bound the entire plaintext negotiation, including delayed/multiline greetings.
+      $deadline = microtime(true) + 10;
+      $bytes_left = 65536;
+      $lines_left = 100;
+      $read_line = function () use ($stream, $deadline, &$bytes_left, &$lines_left) {
+        $remaining = $deadline - microtime(true);
+        if ($remaining <= 0 || $bytes_left <= 0 || $lines_left-- <= 0) {
+          return false;
+        }
+        $seconds = (int)$remaining;
+        stream_set_timeout($stream, $seconds, max(1, (int)(($remaining - $seconds) * 1000000)));
+        $line = fgets($stream, min(4096, $bytes_left + 1));
+        if ($line === false || !str_ends_with($line, "\n")) {
+          return false;
+        }
+        $bytes_left -= strlen($line);
+        return $line;
+      };
+      $read_smtp_reply = function ($code, $line = null) use ($read_line) {
+        do {
+          $line = $line ?? $read_line();
+          if ($line === false || !preg_match('/^' . $code . '(?:([ -])[^\r\n]*)?\r?\n$/D', $line, $matches)) {
+            return false;
+          }
+          // A hyphen continues the reply; a space (or a bare code) terminates it.
+          $continued = ($matches[1] ?? '') === '-';
+          $line = null;
+        } while ($continued);
+        return true;
+      };
+      $send_command = function ($command) use ($stream) {
+        return @fwrite($stream, $command) === strlen($command);
+      };
+      $banner = $read_line();
+      if ($banner === false) {
+        return 'Error: Incomplete STARTTLS greeting';
+      }
+      if (preg_match('/^220(?:[ -]|\r?\n)/', $banner)) { // SMTP
+        if (!$read_smtp_reply('220', $banner)) {
+          return 'Error: Invalid or incomplete SMTP greeting';
+        }
+        if (!$send_command("HELO tlsa.generator.local\r\n") || !$read_smtp_reply('250')) {
+          return 'Error: Invalid or incomplete SMTP HELO response';
+        }
+        if (!$send_command("STARTTLS\r\n") || !$read_smtp_reply('220')) {
+          return 'Error: SMTP STARTTLS rejected or incomplete';
+        }
+      }
+      elseif (preg_match('/^\* OK\b.*imap.*starttls/i', $banner)) { // IMAP
+        if (!$send_command("A1 STARTTLS\r\n")) {
+          return 'Error: Cannot send STARTTLS command';
+        }
+        // Untagged status responses can precede the tagged command completion.
+        do {
+          $reply = $read_line();
+        } while ($reply !== false && str_starts_with($reply, '* '));
+        if ($reply === false || !preg_match('/^A1 OK(?:[ \r\n])/i', $reply)) {
+          return 'Error: IMAP STARTTLS rejected or incomplete';
+        }
+      }
+      elseif (preg_match('/^\+OK(?:[ \r\n])/', $banner)) { // POP3
+        if (!$send_command("STLS\r\n")) {
+          return 'Error: Cannot send STARTTLS command';
+        }
+        $reply = $read_line();
+        if ($reply === false || !preg_match('/^\+OK(?:[ \r\n])/', $reply)) {
+          return 'Error: POP3 STLS rejected or incomplete';
+        }
+      }
+      elseif (str_starts_with($banner, '"') || preg_match('/^OK(?:[ \r\n])/', $banner)) { // Sieve
+        // The greeting contains capability lines followed by an OK response.
+        while ($banner !== false && str_starts_with($banner, '"')) {
+          $banner = $read_line();
+        }
+        if ($banner === false || !preg_match('/^OK(?:[ \r\n])/', $banner)) {
+          return 'Error: Invalid or incomplete Sieve greeting';
+        }
+        if (!$send_command("STARTTLS\r\n")) {
+          return 'Error: Cannot send STARTTLS command';
+        }
+        $reply = $read_line();
+        if ($reply === false || !preg_match('/^OK(?:[ \r\n])/', $reply)) {
+          return 'Error: Sieve STARTTLS rejected or incomplete';
+        }
+      }
+      else {
+        return 'Unknown banner: "' . htmlspecialchars(trim($banner)) . '"';
+      }
+      // Do not start TLS until the server has positively completed the command.
+      stream_set_timeout($stream, 10);
+      if (@stream_socket_enable_crypto($stream, true, STREAM_CRYPTO_METHOD_ANY_CLIENT) !== true) {
+        return 'Error: STARTTLS handshake failed';
+      }
     }
-    $banner = fread($stream, 512 );
-    if (preg_match("/^220/i", $banner)) { // SMTP
-      fwrite($stream,"HELO tlsa.generator.local\r\n");
-      fread($stream, 512);
-      fwrite($stream,"STARTTLS\r\n");
-      fread($stream, 512);
+    $params = stream_context_get_params($stream);
+    if (!empty($params['options']['ssl']['peer_certificate'])) {
+      $key_resource = openssl_pkey_get_public($params['options']['ssl']['peer_certificate']);
+      // Hash the DER SubjectPublicKeyInfo, not an algorithm-specific key component.
+      $key_data = openssl_pkey_get_details($key_resource)['key'];
+      return '3 1 1 ' . openssl_digest(pem_to_der($key_data), 'sha256');
     }
-    elseif (preg_match("/imap.+starttls/i", $banner)) { // IMAP
-      fwrite($stream,"A1 STARTTLS\r\n");
-      fread($stream, 512);
-    }
-    elseif (preg_match("/^\+OK/", $banner)) { // POP3
-      fwrite($stream,"STLS\r\n");
-      fread($stream, 512);
-    }
-    elseif (preg_match("/^OK/m", $banner)) { // Sieve
-      fwrite($stream,"STARTTLS\r\n");
-      fread($stream, 512);
-    }
-    else {
-      return 'Unknown banner: "' . htmlspecialchars(trim($banner)) . '"';
-    }
-    // Upgrade connection
-    stream_set_blocking($stream, true);
-    stream_context_set_option($stream, 'ssl', 'capture_peer_cert', true);
-    stream_context_set_option($stream, 'ssl', 'verify_peer', false);
-    stream_context_set_option($stream, 'ssl', 'verify_peer_name', false);
-    stream_context_set_option($stream, 'ssl', 'allow_self_signed', true);
-    stream_socket_enable_crypto($stream, true, STREAM_CRYPTO_METHOD_ANY_CLIENT);
-    stream_set_blocking($stream, false);
-  }
-  $params = stream_context_get_params($stream);
-  if (!empty($params['options']['ssl']['peer_certificate'])) {
-    $key_resource = openssl_pkey_get_public($params['options']['ssl']['peer_certificate']);
-    // We cannot get ['rsa']['n'], the binary data would contain BEGIN/END PUBLIC KEY
-    $key_data = openssl_pkey_get_details($key_resource)['key'];
-    return '3 1 1 ' . openssl_digest(pem_to_der($key_data), 'sha256');
-  }
-  else {
     return 'Error: Cannot read peer certificate';
+  }
+  finally {
+    fclose($stream);
   }
 }
 function alertbox_log_parser($_data) {
