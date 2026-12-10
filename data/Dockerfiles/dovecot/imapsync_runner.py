@@ -103,13 +103,14 @@ def query(sql, args=None):
   cur.execute(sql, args)
   return cur
 
-# Store a result and release the job
+# Store a result and release the job. A one-shot attempt ends on success or failure
+# (including a dry run); OAuth deferrals below have not attempted a sync yet.
 def finish_job(job_id, text, success, exit_status):
   try:
-    query("UPDATE imapsync SET returned_text = %s, success = %s, exit_status = %s, last_run = NOW(), is_running = 0 WHERE id = %s",
+    query("UPDATE imapsync SET returned_text = %s, success = %s, exit_status = %s, last_run = NOW(), is_running = 0, active = CASE WHEN run_once = 1 THEN 0 ELSE active END WHERE id = %s",
       (text, success, exit_status, job_id))
   except MySQLdb.Error:
-    query("UPDATE imapsync SET success = 0, last_run = NOW(), is_running = 0 WHERE id = %s", (job_id,))
+    query("UPDATE imapsync SET success = 0, last_run = NOW(), is_running = 0, active = CASE WHEN run_once = 1 THEN 0 ELSE active END WHERE id = %s", (job_id,))
 
 # Release a job without a run; last_run stays, so the next runner round retries it
 def defer_job(job_id, text, exit_status):

@@ -502,6 +502,7 @@
         "syncjob_max_kb_per_second_info": "0 = unbegrenzt. Begrenzt jeden Sync-Prozess in KB/s; ein Job-Limit (Bytes/s) wird hierdurch zusätzlich begrenzt. Gesamt ≈ dieser Wert × parallele Prozesse."
     },
     "danger": {
+        "imapsync_run_once_invalid": "Nur einmal ausführen muss 0 oder 1 sein.",
         "access_denied": "Zugriff verweigert oder unvollständige/ungültige Daten",
         "alias_domain_invalid": "Alias-Domain %s ist ungültig",
         "alias_empty": "Alias-Adresse darf nicht leer sein",
@@ -1428,6 +1429,8 @@
         "webauthn_registration_failed": "WebAuthn Registration fehlgeschlagen. Die Anmeldedaten konnten nicht überprüft werden, bitte versuchen Sie es erneut."
     },
     "syncjobs": {
+        "run_once": "Nur einmal ausführen",
+        "run_once_hint": "Nach dem ersten abgeschlossenen Versuch deaktivieren, auch bei Fehlern oder einem Testlauf. Das Protokoll bleibt erhalten. Für einen weiteren Lauf erneut aktivieren.",
         "sources_panel": "Sync-Quellen",
         "sources_hint": "Sync-Quellen definieren IMAP-Server (mit ihrer Authentifizierungsmethode), die von Sync-Jobs wiederverwendet werden können. Jede Quelle wird einmal angelegt und dann beim Anlegen eines Sync-Jobs aus dem Dropdown ausgewählt.",
         "source_add": "Quelle hinzufügen",

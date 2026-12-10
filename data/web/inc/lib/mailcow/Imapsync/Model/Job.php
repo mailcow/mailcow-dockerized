@@ -46,6 +46,7 @@ class Job
     public ?string $created = null;
     public ?string $modified = null;
     public int $active = 0;
+    public int $run_once = 0;
     public int $sourceId = 0;
     public int $prio = 0;
     public ?Source $source = null;
@@ -60,7 +61,7 @@ class Job
         $job = new self();
         $job->id = isset($row['id']) ? (int)$row['id'] : null;
         foreach (['authmd51', 'maxage', 'delete2duplicates', 'delete1', 'delete2', 'automap', 'skipcrossduplicates', 'timeout1',
-            'timeout2', 'subscribeall', 'dry', 'active', 'prio'] as $column) {
+            'timeout2', 'subscribeall', 'dry', 'active', 'run_once', 'prio'] as $column) {
             $job->$column = (int)($row[$column] ?? 0);
         }
         foreach (['user2', 'domain2', 'subfolder2', 'user1', 'password1', 'exclude'] as $column) {
@@ -130,6 +131,7 @@ class Job
             'created' => $this->created,
             'modified' => $this->modified,
             'active' => $this->active,
+            'run_once' => $this->run_once,
             'source_id' => $this->sourceId,
             'custom_params_legacy' => $this->customParamsLegacy,
             'prio' => $this->prio,

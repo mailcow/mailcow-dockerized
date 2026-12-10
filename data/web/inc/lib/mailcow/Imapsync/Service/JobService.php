@@ -174,6 +174,12 @@ class JobService
      */
     private function save(Job $job, ?Job $current, array $input): void
     {
+        if (array_key_exists('run_once', $input)) {
+            if (!in_array($input['run_once'], [0, 1, '0', '1'], true)) {
+                throw new UserError('imapsync_run_once_invalid');
+            }
+            $job->run_once = (int)$input['run_once'];
+        }
         foreach (self::FLAGS as $flag) {
             if (isset($input[$flag])) {
                 $job->$flag = (int)$input[$flag];
