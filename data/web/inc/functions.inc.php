@@ -1498,6 +1498,7 @@ function fido2($_data) {
       $stmt = $pdo->prepare("SELECT `credentialId` FROM `fido2` WHERE `username` = :username");
       $stmt->execute(array(':username' => $username));
       $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
+      $cids = array();
       while($row = array_shift($rows)) {
         $cids[] = $row['credentialId'];
       }
@@ -1507,6 +1508,7 @@ function fido2($_data) {
       // Only needed when using fido2 with username
       $stmt = $pdo->query("SELECT `credentialId` FROM `fido2`");
       $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
+      $cids = array();
       while($row = array_shift($rows)) {
         $cids[] = $row['credentialId'];
       }
