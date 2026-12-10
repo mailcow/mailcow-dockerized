@@ -70,6 +70,7 @@ class ManifestTest(unittest.TestCase):
     self.assertEqual(description['settings']['AUTODISCOVER_SAN'], {'type': 'bool'})
     self.assertEqual(description['settings']['ACME_KEY_TYPE'], {'type': 'choice', 'values': ['ecdsa', 'rsa']})
     self.assertEqual(description['secrets'], manifest.secrets)
+    self.assertEqual(manifest.describe_command, ['/bin/cat', '/etc/acme/dns-apis.json'])
 
   def test_setting_types(self):
     manifest = Manifest.parse(self.data(settings={

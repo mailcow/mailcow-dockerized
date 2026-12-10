@@ -25,7 +25,8 @@ RUN apk upgrade --no-cache \
 
 ENV ACME_SH_BIN=/opt/acme.sh/acme.sh \
     ACME_SH_HOME=/opt/acme.sh \
-    ACME_SH_CONFIG_HOME=/var/lib/acme/acme-sh
+    ACME_SH_CONFIG_HOME=/var/lib/acme/acme-sh \
+    CURL_HOME=/etc/curl
 
 COPY --from=pm requirements.txt /opt/mailcow-pm/requirements.txt
 RUN pip3 install --no-cache-dir -r /opt/mailcow-pm/requirements.txt
@@ -38,11 +39,12 @@ COPY load-dns-config.sh /srv/load-dns-config.sh
 COPY reload-configurations.sh /srv/reload-configurations.sh
 COPY expand6.sh /srv/expand6.sh
 COPY acme-status.py /srv/acme-status.py
+COPY curlrc /etc/curl/.curlrc
 COPY mailcow-pm.json /etc/mailcow-pm/manifest.json
 COPY --from=pm mailcow-pm /opt/mailcow-pm/mailcow-pm
 COPY --from=pm mailcow_pm /opt/mailcow-pm/mailcow_pm
 
-RUN chmod +x /srv/*.sh /srv/acme-status.py /opt/mailcow-pm/mailcow-pm \
+RUN chmod +x /srv/*.sh /srv/*.py /opt/mailcow-pm/mailcow-pm \
   && ln -s /opt/mailcow-pm/mailcow-pm /usr/local/bin/mailcow-pm
 
 CMD ["mailcow-pm", "start"]

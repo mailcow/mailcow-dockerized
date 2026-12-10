@@ -9,12 +9,17 @@ else
 fi
 
 CONFIG_PATH="${ACME_DNS_CONFIG_FILE:-/etc/acme/dns-01.conf}"
-# names the mailcow UI may not set, they change the container or the ACME client itself
-DENIED_DNS_KEYS='^(PATH|HOME|SHELL|ENV|BASH_ENV|IFS|PS4|TZ|LD_.*|BASH.*|PYTHON.*|PERL.*|SSL_.*|CURL_.*|OPENSSL.*|ACME_.*|DB.*|REDIS.*|MAILCOW_.*|SKIP_.*|ENABLE_.*|LE_STAGING|DIRECTORY_URL|COMPOSE_.*|SNAT6?_TO_SOURCE|LOG_LINES|ADDITIONAL_SAN|AUTODISCOVER_SAN|ONLY_MAILCOW_HOSTNAME)$'
 
-# Exports KEY=value lines from stdin; $1 = source for the log, $2 = y to refuse the names above
+# Exports KEY=value lines from stdin; $1 = source for the log, $2 = y to take only the fields /etc/acme/dns-apis.json lists for
+# the chosen DNS API, with a value of their type
 load_dns_lines(){
-  local SOURCE="${1}" STRICT="${2}" LINE_NO=0 line line_trimmed KEY VALUE
+  local SOURCE="${1}" STRICT="${2}" LINE_NO=0 line line_trimmed KEY VALUE NAME TYPE
+  local -A FIELDS=()
+  if [[ "${STRICT}" == "y" ]]; then
+    while IFS='=' read -r NAME TYPE; do
+      [[ -n "${NAME}" ]] && FIELDS["${NAME}"]="${TYPE}"
+    done < <(jq -r --arg api "${ACME_DNS_PROVIDER}" '.dns_apis[$api].fields // {} | to_entries[] | "\(.key)=\(.value)"' /etc/acme/dns-apis.json 2> /dev/null)
+  fi
   while IFS= read -r line || [[ -n "${line}" ]]; do
     LINE_NO=$((LINE_NO+1))
     line="${line%$'\r'}"
@@ -29,14 +34,26 @@ load_dns_lines(){
     VALUE="${line_trimmed#*=}"
     KEY="$(printf '%s' "${KEY}" | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')"
     VALUE="$(printf '%s' "${VALUE}" | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')"
-    if [[ ! "${KEY}" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] || [[ "${STRICT}" == "y" && "${KEY^^}" =~ ${DENIED_DNS_KEYS} ]]; then
+    if [[ ! "${KEY}" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]]; then
       log_f "Skipping DNS config line ${LINE_NO} of ${SOURCE} (key not allowed)"
+      continue
+    fi
+    if [[ "${STRICT}" == "y" && -z "${FIELDS[${KEY}]+set}" ]]; then
+      log_f "Skipping DNS config line ${LINE_NO} of ${SOURCE} (${KEY} of ${ACME_DNS_PROVIDER} belongs in dns-01.conf)"
       continue
     fi
     if [[ "${VALUE}" =~ ^\".*\"$ ]]; then
       VALUE="${VALUE:1:-1}"
     elif [[ "${VALUE}" =~ ^\'.*\'$ ]]; then
       VALUE="${VALUE:1:-1}"
+    fi
+    if [[ "${STRICT}" == "y" && "${VALUE}" =~ [[:space:][:cntrl:]] ]]; then
+      log_f "Skipping DNS config line ${LINE_NO} of ${SOURCE} (the value of ${KEY} holds a space or control character)"
+      continue
+    fi
+    if [[ "${STRICT}" == "y" && "${FIELDS[${KEY}]}" == "url" && -n "${VALUE}" && ( "${VALUE,,}" != https://?* || "${VALUE}" == *[\"\'\`\\\<\>]* ) ]]; then
+      log_f "Skipping DNS config line ${LINE_NO} of ${SOURCE} (${KEY} takes an https address only)"
+      continue
     fi
     export "${KEY}"="${VALUE}"
     log_f "Exported DNS config key ${KEY} from ${SOURCE}"
