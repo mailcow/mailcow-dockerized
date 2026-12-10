@@ -431,6 +431,7 @@ if (isset($_GET['query'])) {
                 ':authmech' => 'webauthn'
               ));
               $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
+              $excludeCredentialIds = array();
               while($row = array_shift($rows)) {
                 $excludeCredentialIds[] = base64_decode($row['keyHandle']);
               }
