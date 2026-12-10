@@ -1,5 +1,5 @@
 # Version of the database schema
-x-db-version: &db_version DB_VERSION=02112026_1600
+x-db-version: &db_version DB_VERSION=24112026_2330
 
 services:
 
@@ -615,7 +615,7 @@ services:
             - watchdog
 
     dockerapi-mailcow:
-      image: ghcr.io/mailcow/dockerapi:2.16
+      image: ghcr.io/mailcow/dockerapi:2.17
       security_opt:
         - label=disable
       restart: always

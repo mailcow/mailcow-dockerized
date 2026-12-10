@@ -25,7 +25,7 @@ publishing run next to it, so signals and other requests are handled at once.
   "templates": [{"template": "/etc/demo/demo.conf.j2", "target": "/etc/demo/demo.conf", "mode": "0644"}],
   "jobs": [{"name": "acme", "command": ["/srv/acme.sh"], "next_run": {"0": 86400, "4": null}, "next_run_default": 1800}],
   "status_command": ["/srv/acme-status.py"],
-  "describe_command": ["/srv/dns-apis.py"],
+  "describe_command": ["/bin/cat", "/etc/acme/dns-apis.json"],
   "commands": "/etc/mailcow-pm/commands.py"
 }
 ```
@@ -36,8 +36,9 @@ publishing run next to it, so signals and other requests are handled at once.
   - `bool`, `hosts`, `url` (https), `email`, `text`, `pem` (certificates) and `secret`,
   - `choice`: `{"type": "choice", "values": [...]}`, or `"values_from": "<key>"` for the entries the describe
     command lists under that key,
-  - `credentials`: `KEY=value` lines; with `"names_from": "<key>", "selected_by": "<SETTING>"` only the names the
-    describe command lists under that key for the value of that setting.
+  - `credentials`: `KEY=value` lines, values without spaces; with `"names_from": "<key>", "selected_by": "<SETTING>"`
+    only the fields the describe command lists under that key for the value of that setting
+    (`{"<value>": {"name": "...", "fields": {"KEY": "text|secret|url"}}}`), a `url` field only with an https address.
 
   Values of the types `secret` and `credentials` are write-only: neither `status` nor the API return them.
 - `next_run`: seconds until the next run per exit code, `null` for no automatic run; other codes use

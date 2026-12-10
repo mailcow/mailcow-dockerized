@@ -1112,6 +1112,9 @@ if (isset($_GET['query'])) {
           case "imapsync_settings":
             process_get_return(\Mailcow\Imapsync\ImapsyncModule::fromGlobals()->api->getSettings());
           break;
+          case "service_settings":
+            process_get_return(\Mailcow\ServiceSettings\ServiceSettingsModule::fromGlobals()->api->get($object));
+          break;
           case "syncjob_source":
             switch ($object) {
               case "all":
@@ -1800,6 +1803,9 @@ if (isset($_GET['query'])) {
         case "syncjob_source":
           process_delete_return(\Mailcow\Imapsync\ImapsyncModule::fromGlobals()->api->deleteSources($items));
         break;
+        case "service_settings":
+          process_delete_return(\Mailcow\ServiceSettings\ServiceSettingsModule::fromGlobals()->api->reset($object, $items));
+        break;
         case "filter":
           process_delete_return(mailbox('delete', 'filter', array('id' => $items)));
         break;
@@ -2044,6 +2050,12 @@ if (isset($_GET['query'])) {
         break;
         case "imapsync_settings":
           process_edit_return(\Mailcow\Imapsync\ImapsyncModule::fromGlobals()->api->editSettings($attr));
+        break;
+        case "service_settings":
+          process_edit_return(\Mailcow\ServiceSettings\ServiceSettingsModule::fromGlobals()->api->edit($object, $attr));
+        break;
+        case "service_job":
+          process_edit_return(\Mailcow\ServiceSettings\ServiceSettingsModule::fromGlobals()->api->run($object));
         break;
         case "syncjob_source":
           switch ($object) {
