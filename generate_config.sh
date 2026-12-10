@@ -390,6 +390,10 @@ WATCHDOG_EXTERNAL_CHECKS=n
 # Enable watchdog verbose logging
 WATCHDOG_VERBOSE=n
 
+# Warn when the primary SMTP/IMAP certificate expires within this many days (1-9999).
+# Keep this shorter than the lifetime of deliberately short-lived certificates.
+WATCHDOG_CERT_CHECK_DAYS=7
+
 # Max log lines per service to keep in Redis logs
 LOG_LINES=9999
 
