@@ -502,6 +502,7 @@
         "syncjob_max_kb_per_second_info": "0 = unlimited. Caps every sync process in KB/s; a per-job limit (bytes/s) is capped by this. Total ≈ this × max parallel."
     },
     "danger": {
+        "imapsync_run_once_invalid": "Run-once must be 0 or 1.",
         "access_denied": "Access denied or invalid form data",
         "alias_group_managed": "Alias %s belongs to a group and can only be changed there",
         "api_key_access_invalid": "Invalid API access type, allowed values are ro and rw",
@@ -1435,6 +1436,8 @@
         "yubi_otp": "Yubico OTP authentication"
     },
     "syncjobs": {
+        "run_once": "Run only once",
+        "run_once_hint": "Disable after the first completed attempt, even on failure or a dry run. The log remains available. Reactivate to run again.",
         "sources_panel": "Sync sources",
         "sources_hint": "Sync sources define IMAP servers (and their authentication method) that sync jobs can reuse. Define each source once, then pick it from the dropdown when creating sync jobs.",
         "source_add": "Add source",

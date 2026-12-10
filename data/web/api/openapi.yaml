@@ -2756,6 +2756,17 @@ components:
             - string
             - boolean
           description: Dry run, change nothing (--dry)
+        run_once:
+          type:
+            - integer
+            - string
+          enum: [0, 1, "0", "1"]
+          default: 0
+          description: >-
+            Disable after the first completed attempt, including failures and dry
+            runs. OAuth token deferrals do not consume the attempt. Logs remain
+            available. Reactivate explicitly to run again; omitted on edit keeps
+            the existing value.
         active:
           type:
             - integer
@@ -2830,6 +2841,10 @@ components:
           type: integer
         dry:
           type: integer
+        run_once:
+          type: integer
+          enum: [0, 1]
+          description: Whether this job is disabled after its next completed attempt
         active:
           type: integer
         regextrans2:

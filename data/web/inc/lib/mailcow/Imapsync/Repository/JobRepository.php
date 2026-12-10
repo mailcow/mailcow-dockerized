@@ -20,7 +20,7 @@ class JobRepository extends Repository
     private const COLUMNS = ['id', 'user2', 'regextrans2', 'authmd51', 'domain2', 'subfolder2', 'user1', 'password1',
         'exclude', 'maxage', 'mins_interval', 'maxbytespersecond', 'delete2duplicates', 'delete1', 'delete2', 'automap',
         'skipcrossduplicates', 'custom_params', 'timeout1', 'timeout2', 'subscribeall', 'dry', 'is_running',
-        'last_run', 'success', 'exit_status', 'created', 'modified', 'active', 'source_id', 'custom_params_legacy', 'prio'];
+        'last_run', 'success', 'exit_status', 'created', 'modified', 'active', 'run_once', 'source_id', 'custom_params_legacy', 'prio'];
 
     /**
      * The job with display data of its source and per-user token (C1: source, owner = user2, username = user1).
@@ -114,7 +114,7 @@ class JobRepository extends Repository
         $values = ['mins_interval' => $job->minsInterval, 'maxbytespersecond' => $job->maxBytesPerSecond,
             'custom_params' => $job->customParams, 'source_id' => $job->sourceId];
         // Columns with a property of the same name
-        foreach (['user1', 'password1', 'subfolder2', 'exclude', 'maxage', 'timeout1', 'timeout2', 'active', 'delete1', 'delete2',
+        foreach (['user1', 'password1', 'subfolder2', 'exclude', 'maxage', 'timeout1', 'timeout2', 'active', 'run_once', 'delete1', 'delete2',
             'delete2duplicates', 'automap', 'skipcrossduplicates', 'subscribeall', 'dry'] as $column) {
             $values[$column] = $job->$column;
         }

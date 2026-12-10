@@ -1234,6 +1234,7 @@ function init_db_schema()
           "timeout2" => "SMALLINT NOT NULL DEFAULT '600'",
           "subscribeall" => "TINYINT(1) NOT NULL DEFAULT '1'",
           "dry" => "TINYINT(1) NOT NULL DEFAULT '0'",
+          "run_once" => "TINYINT(1) NOT NULL DEFAULT '0'",
           "is_running" => "TINYINT(1) NOT NULL DEFAULT '0'",
           "prio" => "INT NOT NULL DEFAULT 0",
           "returned_text" => "LONGTEXT",
