@@ -130,9 +130,35 @@ function prefetch_image() {
 # Prefetch the image early in the script
 prefetch_image
 
-function backup() {
+# Keep failure handling local to backup; restore has its own lifecycle.
+function backup() (
+  set -e -o pipefail
+  local delete_days=
+  local -a datasets=()
+  shift # backup
+  # Validate the complete request before creating a backup or rotating anything.
+  while (( "$#" )); do
+    case "$1" in
+      vmail|crypt|redis|rspamd|postfix|mysql|all) datasets+=("$1") ;;
+      --delete-days)
+        shift
+        if [[ ! ${1:-} =~ ^[0-9]{1,6}$ || -n ${delete_days} ]]; then
+          echo "--delete-days requires one integer (0-999999), specified once." >&2
+          exit 1
+        fi
+        delete_days=$((10#$1))
+        ;;
+      *) echo "Unknown backup component or option: $1" >&2; exit 1 ;;
+    esac
+    shift
+  done
+  if (( ${#datasets[@]} == 0 )); then
+    echo "Select at least one backup component; rotation requires a successful backup." >&2
+    exit 1
+  fi
+  set -- "${datasets[@]}"
   DATE=$(date +"%Y-%m-%d-%H-%M-%S")
-  mkdir -p "${BACKUP_LOCATION}/mailcow-${DATE}"
+  mkdir "${BACKUP_LOCATION}/mailcow-${DATE}"
   chmod 755 "${BACKUP_LOCATION}/mailcow-${DATE}"
   cp "${SCRIPT_DIR}/../mailcow.conf" "${BACKUP_LOCATION}/mailcow-${DATE}"
   touch "${BACKUP_LOCATION}/mailcow-${DATE}/.$ARCH"
@@ -146,41 +172,40 @@ function backup() {
     case "$1" in
     vmail|all)
       docker run --name mailcow-backup --rm \
-        -v ${BACKUP_LOCATION}/mailcow-${DATE}:/backup:z \
+        -v "${BACKUP_LOCATION}/mailcow-${DATE}:/backup:z" \
         -v $(docker volume ls -qf name=^${CMPS_PRJ}_vmail-vol-1$):/vmail:ro,z \
         ${DEBIAN_DOCKER_IMAGE} /bin/tar --warning='no-file-ignored' --use-compress-program="zstd --rsyncable -T${THREADS}" -Pcvpf /backup/backup_vmail.tar.zst /vmail
       ;;&
     crypt|all)
       docker run --name mailcow-backup --rm \
-        -v ${BACKUP_LOCATION}/mailcow-${DATE}:/backup:z \
+        -v "${BACKUP_LOCATION}/mailcow-${DATE}:/backup:z" \
         -v $(docker volume ls -qf name=^${CMPS_PRJ}_crypt-vol-1$):/crypt:ro,z \
         ${DEBIAN_DOCKER_IMAGE} /bin/tar --warning='no-file-ignored' --use-compress-program="zstd --rsyncable -T${THREADS}" -Pcvpf /backup/backup_crypt.tar.zst /crypt
       ;;&
     redis|all)
-      docker exec $(docker ps -qf name=redis-mailcow) redis-cli -a ${REDISPASS} --no-auth-warning save
+      docker exec $(docker ps -qf name=redis-mailcow) redis-cli -e -a ${REDISPASS} --no-auth-warning save
       docker run --name mailcow-backup --rm \
-        -v ${BACKUP_LOCATION}/mailcow-${DATE}:/backup:z \
+        -v "${BACKUP_LOCATION}/mailcow-${DATE}:/backup:z" \
         -v $(docker volume ls -qf name=^${CMPS_PRJ}_redis-vol-1$):/redis:ro,z \
         ${DEBIAN_DOCKER_IMAGE} /bin/tar --warning='no-file-ignored' --use-compress-program="zstd --rsyncable -T${THREADS}" -Pcvpf /backup/backup_redis.tar.zst /redis
       ;;&
     rspamd|all)
       docker run --name mailcow-backup --rm \
-        -v ${BACKUP_LOCATION}/mailcow-${DATE}:/backup:z \
+        -v "${BACKUP_LOCATION}/mailcow-${DATE}:/backup:z" \
         -v $(docker volume ls -qf name=^${CMPS_PRJ}_rspamd-vol-1$):/rspamd:ro,z \
         ${DEBIAN_DOCKER_IMAGE} /bin/tar --warning='no-file-ignored' --use-compress-program="zstd --rsyncable -T${THREADS}" -Pcvpf /backup/backup_rspamd.tar.zst /rspamd
       ;;&
     postfix|all)
       docker run --name mailcow-backup --rm \
-        -v ${BACKUP_LOCATION}/mailcow-${DATE}:/backup:z \
+        -v "${BACKUP_LOCATION}/mailcow-${DATE}:/backup:z" \
         -v $(docker volume ls -qf name=^${CMPS_PRJ}_postfix-vol-1$):/postfix:ro,z \
         ${DEBIAN_DOCKER_IMAGE} /bin/tar --warning='no-file-ignored' --use-compress-program="zstd --rsyncable -T${THREADS}" -Pcvpf /backup/backup_postfix.tar.zst /postfix
       ;;&
     mysql|all)
-      SQLIMAGE=$(grep -iEo '(mysql|mariadb)\:.+' ${COMPOSE_FILE})
+      SQLIMAGE=$(grep -iEo '(mysql|mariadb)\:.+' "${COMPOSE_FILE}") || { echo "Could not determine SQL image version." >&2; exit 1; }
       if [[ -z "${SQLIMAGE}" ]]; then
-        echo "Could not determine SQL image version, skipping backup..."
-        shift
-        continue
+        echo "Could not determine SQL image version." >&2
+        exit 1
       else
         echo "Using SQL image ${SQLIMAGE}, starting..."
         docker run --name mailcow-backup --rm \
@@ -188,25 +213,23 @@ function backup() {
           -v $(docker volume ls -qf name=^${CMPS_PRJ}_mysql-vol-1$):/var/lib/mysql/:ro,z \
           -t --entrypoint= \
           --sysctl net.ipv6.conf.all.disable_ipv6=1 \
-          -v ${BACKUP_LOCATION}/mailcow-${DATE}:/backup:z \
-          ${SQLIMAGE} /bin/sh -c "mariabackup --host mysql --user root --password ${DBROOT} --backup --rsync --target-dir=/backup_mariadb ; \
-          mariabackup --prepare --target-dir=/backup_mariadb ; \
-          chown -R 999:999 /backup_mariadb ; \
+          -v "${BACKUP_LOCATION}/mailcow-${DATE}:/backup:z" \
+          ${SQLIMAGE} /bin/sh -c "mariabackup --host mysql --user root --password ${DBROOT} --backup --rsync --target-dir=/backup_mariadb && \
+          mariabackup --prepare --target-dir=/backup_mariadb && \
+          chown -R 999:999 /backup_mariadb && \
           /bin/tar --warning='no-file-ignored' --use-compress-program='zstd --rsyncable' -Pcvpf /backup/backup_mariadb.tar.zst /backup_mariadb ;"
       fi
       ;;&
-    --delete-days)
-      shift
-      if [[ "${1}" =~ ^[0-9]+$ ]]; then
-        find ${BACKUP_LOCATION}/mailcow-* -maxdepth 0 -mmin +$((${1}*60*24)) -exec rm -rvf {} \;
-      else
-        echo "Parameter of --delete-days is not a number."
-      fi
-      ;;
     esac
     shift
   done
-}
+  # Rotate only after every requested component and metadata operation succeeded.
+  if [[ -n ${delete_days} ]]; then
+    find "${BACKUP_LOCATION}" -mindepth 1 -maxdepth 1 -type d -name 'mailcow-*' \
+      ! -path "${BACKUP_LOCATION}/mailcow-${DATE}" -mmin +$((delete_days * 60 * 24)) \
+      -exec rm -rvf -- {} +
+  fi
+)
 
 function get_archive_info() {
   local backup_name="$1"
@@ -426,7 +449,7 @@ function restore() {
 }
 
 if [[ ${1} == "backup" ]]; then
-  backup ${@,,}
+  backup "${@,,}"
 elif [[ ${1} == "restore" ]]; then
   i=1
   declare -A FOLDER_SELECTION
