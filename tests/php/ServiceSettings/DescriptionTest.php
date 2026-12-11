@@ -86,7 +86,5 @@ class DescriptionTest extends TestCase
         $this->assertNull($descriptions->find('dovecot'), 'never published');
         $this->assertNull($descriptions->find('broken'));
         $this->assertNull($descriptions->find('other'), 'the description of another service');
-        $this->assertSame(['ACME_EAB_HMAC_KEY', 'DEMO_KEY'], $descriptions->secretNames());
-        $this->assertSame([], (new RedisDescriptions($this->redis([])))->secretNames());
     }
 }

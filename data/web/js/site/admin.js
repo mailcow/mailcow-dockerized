@@ -1436,6 +1436,7 @@ jQuery(function($){
     });
     return $.map(folders, function(folder) {
       var certs = folder.certificates || [];
+      var domains = $.isArray(folder.domains) ? folder.domains : [];
       var earliest = null;
       $.each(certs, function(i, cert) {
         if (cert.not_after && (earliest === null || cert.not_after < earliest.not_after)) {
@@ -1445,12 +1446,12 @@ jQuery(function($){
       var issuerNames = $.map(certs, function(cert) { return issuer(cert.issuer); });
       return {
         name: folder.name,
-        count: folder.domains.length,
+        count: domains.length,
         type: $.map(certs, function(cert) { return cert.type; }).join(', '),
         expires: earliest,
         issuer: $.grep(issuerNames, function(name, i) { return $.inArray(name, issuerNames) === i; }).join(', '),
         other: $.grep(certs, function(cert) { return cert.acme_server && server && cert.acme_server !== server; }).length > 0,
-        domains: folder.domains
+        domains: domains
       };
     });
   }

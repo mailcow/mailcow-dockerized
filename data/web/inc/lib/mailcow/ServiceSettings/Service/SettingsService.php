@@ -144,7 +144,7 @@ class SettingsService
         return ($this->pm->command($service, 'reload')['ok'] ?? false) === true;
     }
 
-    /** Whether the service published its settings, so the names of its secrets are known */
+    /** Whether an admin asks and the service published its settings */
     public function has(string $service): bool
     {
         return $this->context->isAdmin() && $this->descriptions->find($service) !== null;

@@ -7,7 +7,7 @@ cors("set_headers");
 header('Content-Type: application/json');
 error_reporting(0);
 
-function api_log($_data) {
+function api_log($_data, $names_only = false) {
   global $redis;
   $data_var = array();
   foreach ($_data as $data => &$value) {
@@ -18,6 +18,7 @@ function api_log($_data) {
     $value = json_decode($value, true);
     if ($value) {
       if (is_array($value)) unset($value["csrf_token"]);
+      if ($names_only && $data == 'attr' && is_array($value)) $value = array_keys($value);
       foreach ($value as $key => &$val) {
         if(preg_match("/pass|secret|oauth_extra_params/i", $key)) {
           $val = '*';
@@ -97,7 +98,7 @@ if (isset($_GET['query'])) {
       // placeholder for search, as the request body is already decoded and available in $requestDecoded
     }
   }
-  api_log($_POST);
+  api_log($_POST, $category == 'service_settings');
 
 
   $request_incomplete = json_encode(array(

@@ -26,7 +26,7 @@ if (isset($_SESSION['mailcow_cc_role']) && ($_SESSION['mailcow_cc_role'] == "adm
   curl_setopt($ch, CURLOPT_HEADER, false);
   curl_setopt($ch, CURLOPT_RETURNTRANSFER, 1);
   curl_setopt($ch, CURLOPT_CONNECTTIMEOUT, 3);
-  $ip = curl_exec($ch);
+  $ip = filter_var(trim((string)curl_exec($ch)), FILTER_VALIDATE_IP, FILTER_FLAG_IPV4);
 
   $ch = curl_init('http://ip6.mailcow.email');
   curl_setopt($ch, CURLOPT_IPRESOLVE, CURL_IPRESOLVE_V6);
@@ -34,7 +34,7 @@ if (isset($_SESSION['mailcow_cc_role']) && ($_SESSION['mailcow_cc_role'] == "adm
   curl_setopt($ch, CURLOPT_HEADER, false);
   curl_setopt($ch, CURLOPT_RETURNTRANSFER, 1);
   curl_setopt($ch, CURLOPT_CONNECTTIMEOUT, 3);
-  $ip6 = curl_exec($ch);
+  $ip6 = filter_var(trim((string)curl_exec($ch)), FILTER_VALIDATE_IP, FILTER_FLAG_IPV6);
 
   $ptr = implode('.', array_reverse(explode('.', $ip))) . '.in-addr.arpa';
   if (!empty($ip6)) {
@@ -67,6 +67,7 @@ if (isset($_SESSION['mailcow_cc_role']) && ($_SESSION['mailcow_cc_role'] == "adm
   $spf_link = '<a href="http://www.open-spf.org/SPF_Record_Syntax/" target="_blank" rel="noopener">SPF Record Syntax</a>';
   $dmarc_link = '<a href="https://www.kitterman.com/dmarc/assistant.html" target="_blank" rel="noopener">DMARC Assistant</a>';
   $mtasts_report_link = '<a href="https://mxtoolbox.com/dmarc/smtp-tls/how-to-setup-smtp-tls-reports" target="_blank" rel="noopener">TLS Report Record Syntax</a>';
+  $links = array($spf_link, $dmarc_link, $mtasts_report_link);
 
   $records = array();
 
@@ -419,11 +420,11 @@ if (isset($_SESSION['mailcow_cc_role']) && ($_SESSION['mailcow_cc_role'] == "adm
         $record['found'][] = $value;
       }
     }
-    if ($record['state'] == 'good' && strpos($record[2], '<a') === false) {
+    if ($record['state'] == 'good' && !in_array($record[2], $links, true)) {
       $record['found'] = array();
     }
 
-    if ($optional && ($record['state'] == 'missing' || $record['state'] == 'nomatch') && strpos($record[2], '<a') === false) {
+    if ($optional && ($record['state'] == 'missing' || $record['state'] == 'nomatch') && !in_array($record[2], $links, true)) {
       $record['state'] = 'optional';
     }
     elseif ($optional && $record['state'] == 'missing') {
@@ -479,7 +480,7 @@ if (isset($_SESSION['mailcow_cc_role']) && ($_SESSION['mailcow_cc_role'] == "adm
     list($icon, $color, $label) = $states[$record['state']];
     $badge = '';
     $lines = array();
-    if (strpos($record[2], '<a') !== false) {
+    if (in_array($record[2], $links, true)) {
       $lines[] = sprintf('<div class="dns-line">%s</div>', str_replace('</a>', ' <i class="bi bi-box-arrow-up-right"></i></a>', $record[2]));
     }
     elseif ($record[1] == 'TLSA' && strpos($record[2], '3 1 1 ') !== 0) {
@@ -540,7 +541,7 @@ if (isset($_SESSION['mailcow_cc_role']) && ($_SESSION['mailcow_cc_role'] == "adm
       }
 
       $vals = array();
-      if (strpos($val, "<a") !== FALSE) {
+      if (in_array($val, $links, true)) {
         // these are all TXT values, their RHS is a character string, not a name
         foreach ($record['found'] as $found) {
           $vals[] = sprintf("%s\tIN\t%s\t%s\n", $label, $record[1], $found);

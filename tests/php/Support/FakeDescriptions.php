@@ -38,9 +38,4 @@ class FakeDescriptions implements Descriptions
     {
         return $this->descriptions[$service] ?? null;
     }
-
-    public function secretNames(): array
-    {
-        return array_values(array_unique(array_merge([], ...array_values(array_map(fn(Description $d): array => $d->secrets, $this->descriptions)))));
-    }
 }

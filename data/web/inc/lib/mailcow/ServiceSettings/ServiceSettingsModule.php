@@ -28,7 +28,7 @@ class ServiceSettingsModule
     public static function create(PDO $pdo, Descriptions $descriptions, Context $context, ?PmClient $pm = null): self
     {
         $settings = new SettingsService(new SettingsRepository($pdo), new Types(), $descriptions, $pm ?? new DockerApiPmClient(), $context);
-        return new self($settings, new ServiceSettingsApiController($settings, new ApiResponse($descriptions->secretNames())));
+        return new self($settings, new ServiceSettingsApiController($settings, new ApiResponse()));
     }
 
     public static function fromGlobals(?Context $context = null): self

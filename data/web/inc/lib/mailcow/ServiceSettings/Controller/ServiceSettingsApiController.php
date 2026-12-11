@@ -29,10 +29,10 @@ class ServiceSettingsApiController
         }
     }
 
-    /** POST edit/service_settings/<service>: attr holds name => value */
+    /** POST edit/service_settings/<service>: attr holds name => value, the log only the names */
     public function edit(?string $service, array $attr): bool
     {
-        return $this->handle('edit', $service, $attr, fn(array $log): bool =>
+        return $this->handle('edit', $service, array_keys($attr), fn(array $log): bool =>
             $this->applied($this->settings->save((string)$service, $attr), $service, 'service_settings_saved', $log));
     }
 
@@ -60,10 +60,9 @@ class ServiceSettingsApiController
         return $this->response->success($msg, $log);
     }
 
-    private function handle(string $action, ?string $service, mixed $data, callable $work): bool
+    private function handle(string $action, ?string $service, ?array $names, callable $work): bool
     {
-        // the names of the secrets come with the description of the service, without one no value is logged
-        $log = ['service_settings', $action, (string)$service, $this->settings->has((string)$service) ? $data : null];
+        $log = ['service_settings', $action, (string)$service, $names];
         try {
             $result = $work($log);
         } catch (UserError $e) {

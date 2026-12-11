@@ -9,7 +9,6 @@ use Mailcow\Core\UserError;
 use Mailcow\ServiceSettings\Controller\ServiceSettingsApiController;
 use Mailcow\ServiceSettings\Pm\DockerApiPmClient;
 use Mailcow\ServiceSettings\Service\SettingsService;
-use Mailcow\Tests\Support\FakeDescriptions;
 use PDOException;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
@@ -23,7 +22,6 @@ class ApiControllerTest extends TestCase
     {
         $_SESSION = [];
         $this->settings = $this->createMock(SettingsService::class);
-        $this->settings->method('has')->willReturn(true);
         $this->api = new ServiceSettingsApiController($this->settings, new ApiResponse());
     }
 
@@ -37,7 +35,7 @@ class ApiControllerTest extends TestCase
         $this->settings->expects($this->once())->method('save')->with('acme', ['LE_STAGING' => 'y'])->willReturn(true);
         $this->assertTrue($this->api->edit('acme', ['LE_STAGING' => 'y']));
         $this->assertSame([['success', 'service_settings_saved']], $this->messages());
-        $this->assertSame(['service_settings', 'edit', 'acme', ['LE_STAGING' => 'y']], $_SESSION['return'][0]['log']);
+        $this->assertSame(['service_settings', 'edit', 'acme', ['LE_STAGING']], $_SESSION['return'][0]['log']);
     }
 
     public function testEditWarnsWhenTheContainerDidNotApplyIt(): void
@@ -47,25 +45,22 @@ class ApiControllerTest extends TestCase
         $this->assertSame([['warning', ['service_settings_not_applied', 'acme']], ['success', 'service_settings_saved']], $this->messages());
     }
 
-    public function testSecretsAreMaskedInTheLog(): void
+    public function testTheLogHoldsNamesOnly(): void
     {
         $this->settings->method('save')->willReturn(true);
-        $api = new ServiceSettingsApiController($this->settings, new ApiResponse(FakeDescriptions::ofManifest('acme')->secretNames()));
-        $api->edit('acme', ['ACME_EAB_KID' => 'kid-1', 'ACME_EAB_HMAC_KEY' => 'zWNDZM6eQGHWpSRTPal5eIUY', 'ACME_DNS_CREDENTIALS' => 'CF_Token=abc']);
+        $this->api->edit('acme', ['ACME_EAB_KID' => 'kid-1', 'ACME_EAB_HMAC_KEY' => 'zWNDZM6eQGHWpSRTPal5eIUY', 'ACME_DNS_CREDENTIALS' => 'CF_Token=abc']);
+        $this->assertSame(['service_settings', 'edit', 'acme', ['ACME_EAB_KID', 'ACME_EAB_HMAC_KEY', 'ACME_DNS_CREDENTIALS']], $_SESSION['return'][0]['log']);
         $log = json_encode($_SESSION['return']);
         $this->assertStringNotContainsString('zWNDZM6eQGHWpSRTPal5eIUY', $log);
-        $this->assertStringNotContainsString('CF_Token=abc', $log);
-        $this->assertStringContainsString('kid-1', $log);
+        $this->assertStringNotContainsString('CF_Token', $log);
+        $this->assertStringNotContainsString('kid-1', $log);
     }
 
-    public function testNoValuesInTheLogForAServiceWithoutDescription(): void
+    public function testNamesOnlyAlsoWithoutDescription(): void
     {
-        $settings = $this->createMock(SettingsService::class);
-        $settings->method('has')->willReturn(false);
-        $settings->method('save')->willThrowException(new UserError('service_unknown', ['other']));
-        $api = new ServiceSettingsApiController($settings, new ApiResponse());
-        $this->assertFalse($api->edit('other', ['ACME_EAB_HMAC_KEY' => 'zWNDZM6eQGHWpSRTPal5eIUY']));
-        $this->assertSame(['service_settings', 'edit', 'other', null], $_SESSION['return'][0]['log']);
+        $this->settings->method('save')->willThrowException(new UserError('service_unknown', ['other']));
+        $this->assertFalse($this->api->edit('other', ['ACME_EAB_HMAC_KEY' => 'zWNDZM6eQGHWpSRTPal5eIUY']));
+        $this->assertSame(['service_settings', 'edit', 'other', ['ACME_EAB_HMAC_KEY']], $_SESSION['return'][0]['log']);
     }
 
     public function testErrors(): void

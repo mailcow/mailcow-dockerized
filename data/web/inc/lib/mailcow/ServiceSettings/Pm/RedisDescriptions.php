@@ -30,18 +30,4 @@ class RedisDescriptions implements Descriptions
         $description = is_string($json) ? Description::parse($json) : null;
         return ($description !== null && $description->service === $service) ? $description : null;
     }
-
-    public function secretNames(): array
-    {
-        try {
-            $all = $this->redis->hGetAll(self::KEY);
-        } catch (RedisException) {
-            return [];
-        }
-        $names = [];
-        foreach (is_array($all) ? $all : [] as $json) {
-            $names = array_merge($names, (is_string($json) ? Description::parse($json) : null)?->secrets ?? []);
-        }
-        return array_values(array_unique($names));
-    }
 }
