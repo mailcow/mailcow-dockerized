@@ -188,23 +188,23 @@ obtain_certificate(){
   DOVECOT_CERT_SERIAL_NEW="${DOVECOT_CERT_SERIAL}"
   SERVER_CERT_SERIAL="$(openssl x509 -in ${ACME_BASE}/cert.pem -noout -serial 2> /dev/null)"
   # Re-using previous acme-mailcow account and domain keys
-  if [[ ! -f ${ACME_BASE}/acme/key.pem ]]; then
+  if [[ ! -s ${ACME_BASE}/acme/key.pem ]]; then
     log_f "Generating missing domain private rsa key..."
-    openssl genrsa 4096 > ${ACME_BASE}/acme/key.pem
+    write_key ${ACME_BASE}/acme/key.pem openssl genrsa 4096
   else
     log_f "Using existing domain rsa key ${ACME_BASE}/acme/key.pem"
   fi
-  if [[ ! -f ${ACME_BASE}/acme/account.pem ]]; then
+  if [[ ! -s ${ACME_BASE}/acme/account.pem ]]; then
     log_f "Generating missing Lets Encrypt account key..."
-    openssl genrsa 4096 > ${ACME_BASE}/acme/account.pem
+    write_key ${ACME_BASE}/acme/account.pem openssl genrsa 4096
   else
     log_f "Using existing Lets Encrypt account key ${ACME_BASE}/acme/account.pem"
   fi
 
   # keys of both types exist, so the TLSA records of both can be published before the type changes
-  if [[ ! -f ${ACME_BASE}/acme/ecdsa-key.pem ]]; then
+  if [[ ! -s ${ACME_BASE}/acme/ecdsa-key.pem ]]; then
     log_f "Generating missing domain private ecdsa key..."
-    openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 > ${ACME_BASE}/acme/ecdsa-key.pem
+    write_key ${ACME_BASE}/acme/ecdsa-key.pem openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256
   else
     log_f "Using existing domain ecdsa key ${ACME_BASE}/acme/ecdsa-key.pem"
   fi

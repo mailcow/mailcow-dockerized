@@ -319,6 +319,11 @@ install_acme_ca(){
   log_f "Trusting the CA certificate of the ACME service"
 }
 
+write_key(){
+  local FILE=${1}; shift
+  "$@" > "${FILE}.tmp" 2> /dev/null && [[ -s "${FILE}.tmp" ]] && chmod 600 "${FILE}.tmp" && mv -f "${FILE}.tmp" "${FILE}"
+}
+
 # acme.sh with the home of mailcow; it signs the CSRs of mailcow in csr/, as it ignores a CSR when the folder of the
 # certificate holds a key, like the folders of DNS-01 certificates from before ACME_KEY_TYPE
 acme_sh(){
