@@ -103,9 +103,13 @@ if is_custom_acme_server; then
   mkdir -p /tmp/acme-webroot/.well-known
   ln -sfn /var/www/acme /tmp/acme-webroot/.well-known/acme-challenge
   log_f "Using acme.sh with $(acme_server)"
-  ACME_RESPONSE=$(acme_sh --server "$(acme_server)" --sign-csr --csr ${CSR} --webroot /tmp/acme-webroot \
-    --fullchain-file /tmp/_cert.pem --force 2>&1 | tee /dev/fd/5; exit ${PIPESTATUS[0]})
-  SUCCESS="$?"
+  for TRY in 1 2; do
+    ACME_RESPONSE=$(acme_sh --server "$(acme_server)" --sign-csr --csr ${CSR} --webroot /tmp/acme-webroot \
+      --fullchain-file /tmp/_cert.pem --force 2>&1 | tee /dev/fd/5; exit ${PIPESTATUS[0]})
+    SUCCESS="$?"
+    [[ ${SUCCESS} -ne 0 && ${TRY} -eq 1 ]] && acme_account_lost "${ACME_RESPONSE}" && acme_sh_register && continue
+    break
+  done
 else
   log_f "Using command acme-tiny ${ACME_TINY_SERVER} --account-key ${ACME_BASE}/acme/account.pem --disable-check --csr ${CSR} --acme-dir /var/www/acme/"
   ACME_RESPONSE=$(acme-tiny ${ACME_TINY_SERVER} \

@@ -147,8 +147,12 @@ if compgen -A variable | grep -Eq "^DNS_|^ACME_"; then
   LOG_KEYS=$(env | grep -E "^(DNS_|ACME_)" | cut -d= -f1 | tr '\n' ' ')
   log_f "Available DNS/ACME env keys: ${LOG_KEYS}" redis_only
 fi
-ACME_RESPONSE=$("${ACME_CMD[@]}" 2>&1 | tee /dev/fd/5; exit ${PIPESTATUS[0]})
-SUCCESS="$?"
+for TRY in 1 2; do
+  ACME_RESPONSE=$("${ACME_CMD[@]}" 2>&1 | tee /dev/fd/5; exit ${PIPESTATUS[0]})
+  SUCCESS="$?"
+  [[ ${SUCCESS} -ne 0 && ${TRY} -eq 1 ]] && is_custom_acme_server && acme_account_lost "${ACME_RESPONSE}" && acme_sh_register && continue
+  break
+done
 ACME_RESPONSE_B64=$(echo "${ACME_RESPONSE}" | openssl enc -e -A -base64)
 log_f "${ACME_RESPONSE_B64}" redis_only b64
 

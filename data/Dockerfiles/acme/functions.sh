@@ -327,6 +327,14 @@ acme_sh(){
   "${ACME_SH_BIN:-/opt/acme.sh/acme.sh}" --home "${WORK_HOME}" --config-home "${WORK_HOME}" --cert-home "${WORK_HOME}/csr" "$@"
 }
 
+# $1 = output of acme.sh: the ACME service does not know the account any more (e.g. a CA that was reset), so the next
+# acme_sh_register creates it again
+acme_account_lost(){
+  [[ "${1}" == *accountDoesNotExist* ]] || return 1
+  log_f "The ACME service $(acme_server) does not know the account any more, registering it again"
+  rm -f "$(acme_sh_marker)"
+}
+
 # Subject of a CSR for acme.sh, $1 = first name: without a common name acme.sh orders a single name twice.
 # A common name holds at most 64 characters.
 csr_subject(){
@@ -347,8 +355,12 @@ check_acme_server(){
 }
 
 # Account of acme.sh at an own ACME service, with external account binding if set; registered once per service and key ID
+acme_sh_marker(){
+  echo ${ACME_SH_CONFIG_HOME:-/var/lib/acme/acme-sh}/registered-$(printf '%s %s' "$(acme_server)" "${ACME_EAB_KID}" | sha256sum | cut -c1-16)
+}
+
 acme_sh_register(){
-  local MARKER=${ACME_SH_CONFIG_HOME:-/var/lib/acme/acme-sh}/registered-$(printf '%s %s' "$(acme_server)" "${ACME_EAB_KID}" | sha256sum | cut -c1-16)
+  local MARKER=$(acme_sh_marker)
   [[ -f ${MARKER} ]] && return 0
   local ARGS=(--register-account --server "$(acme_server)")
   if [[ -n "${ACME_ACCOUNT_EMAIL}" && "${ACME_ACCOUNT_EMAIL}" != "me@example.com" ]]; then
