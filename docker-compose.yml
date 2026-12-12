@@ -4,7 +4,7 @@ x-db-version: &db_version DB_VERSION=02112026_1600
 services:
 
     unbound-mailcow:
-      image: ghcr.io/mailcow/unbound:1.26.2-1
+      image: ghcr.io/mailcow/unbound:1.26.3-1
       environment:
         - TZ=${TZ}
         - SKIP_UNBOUND_HEALTHCHECK=${SKIP_UNBOUND_HEALTHCHECK:-n}
