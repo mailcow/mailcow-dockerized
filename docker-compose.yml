@@ -68,7 +68,7 @@ services:
             - redis
 
     clamd-mailcow:
-      image: ghcr.io/mailcow/clamd:1.4.7-1
+      image: ghcr.io/mailcow/clamd:1.4.7-2
       restart: always
       depends_on:
         unbound-mailcow:
@@ -78,6 +78,7 @@ services:
       environment:
         - TZ=${TZ}
         - SKIP_CLAMD=${SKIP_CLAMD:-n}
+        - SKIP_SANESECURITY=${SKIP_SANESECURITY:-n}
       volumes:
         - ./data/conf/clamav/:/etc/clamav/:Z
         - clamd-db-vol-1:/var/lib/clamav

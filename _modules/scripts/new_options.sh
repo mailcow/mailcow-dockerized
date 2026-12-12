@@ -18,6 +18,7 @@ adapt_new_options() {
   "WATCHDOG_EXTERNAL_CHECKS"
   "WATCHDOG_SUBJECT"
   "SKIP_CLAMD"
+  "SKIP_SANESECURITY"
   "SKIP_OLEFY"
   "SKIP_IP_CHECK"
   "ADDITIONAL_SAN"
@@ -284,6 +285,11 @@ adapt_new_options() {
             echo '# Skip ClamAV (clamd-mailcow) anti-virus (Rspamd will auto-detect a missing ClamAV container) - y/n' >> mailcow.conf
             echo 'SKIP_CLAMD=n' >> mailcow.conf
             ;;
+        SKIP_SANESECURITY)
+            echo '# Skip SaneSecurity downloads and remove its cached databases while keeping ClamAV enabled - y/n' >> mailcow.conf
+            echo 'SKIP_SANESECURITY=n' >> mailcow.conf
+            ;;
+
         SKIP_OLEFY)
             echo '# Skip Olefy (olefy-mailcow) anti-virus for Office documents (Rspamd will auto-detect a missing Olefy container) - y/n' >> mailcow.conf
             echo 'SKIP_OLEFY=n' >> mailcow.conf

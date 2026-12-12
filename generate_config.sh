@@ -329,6 +329,9 @@ SKIP_UNBOUND_HEALTHCHECK=n
 # Skip ClamAV (clamd-mailcow) anti-virus (Rspamd will auto-detect a missing ClamAV container) - y/n
 SKIP_CLAMD=${SKIP_CLAMD}
 
+# Skip SaneSecurity downloads and remove its cached databases while keeping ClamAV enabled - y/n
+SKIP_SANESECURITY=${SKIP_SANESECURITY:-n}
+
 # Skip Olefy (olefy-mailcow) anti-virus for Office documents (Rspamd will auto-detect a missing Olefy container) - y/n
 SKIP_OLEFY=n
 

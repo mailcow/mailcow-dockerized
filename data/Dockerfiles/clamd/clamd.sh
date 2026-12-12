@@ -56,40 +56,43 @@ done
 ) &
 BACKGROUND_TASKS+=($!)
 
-(
-while true; do
-  sleep 10m
-  SANE_MIRRORS="$(dig +ignore +short rsync.sanesecurity.net)"
-  for sane_mirror in ${SANE_MIRRORS}; do
-    CE=
-    rsync -avp --chown=clamav:clamav --chmod=Du=rwx,Dgo=rx,Fu=rw,Fog=r --timeout=5 rsync://${sane_mirror}/sanesecurity/ \
-      --include 'blurl.ndb' \
-      --include 'junk.ndb' \
-      --include 'jurlbl.ndb' \
-      --include 'jurbla.ndb' \
-      --include 'phishtank.ndb' \
-      --include 'phish.ndb' \
-      --include 'spamimg.hdb' \
-      --include 'scam.ndb' \
-      --include 'rogue.hdb' \
-      --include 'sanesecurity.ftm' \
-      --include 'sigwhitelist.ign2' \
-      --exclude='*' /var/lib/clamav/
-    CE=$?
-    chmod 755 /var/lib/clamav/
-    if [ ${CE} -eq 0 ]; then
-      while [ ! -z "$(pidof freshclam)" ]; do
-        echo "Freshclam is active, waiting..."
-        sleep 5
-      done
-      echo RELOAD | nc clamd-mailcow 3310
-      break
-    fi
+SANE_DATABASES=(
+  blurl.ndb junk.ndb jurlbl.ndb jurbla.ndb phishtank.ndb phish.ndb
+  spamimg.hdb scam.ndb rogue.hdb sanesecurity.ftm sigwhitelist.ign2
+)
+
+# The database volume survives container recreation. Clean it before clamd starts.
+if [[ "${SKIP_SANESECURITY:-n}" =~ ^([yY][eE][sS]|[yY])$ ]]; then
+  echo "SKIP_SANESECURITY=y, removing cached SaneSecurity databases..."
+  # Also clean up the corrected spelling used by some installations.
+  for db in "${SANE_DATABASES[@]}" jurlbla.ndb; do
+    rm -f -- "/var/lib/clamav/${db}" || exit 1
   done
-  sleep 12h
-done
-) &
-BACKGROUND_TASKS+=($!)
+else
+  (
+    while true; do
+      sleep 10m
+      SANE_MIRRORS="$(dig +ignore +short rsync.sanesecurity.net)"
+      for sane_mirror in ${SANE_MIRRORS}; do
+        CE=
+        rsync -avp --chown=clamav:clamav --chmod=Du=rwx,Dgo=rx,Fu=rw,Fog=r --timeout=5 rsync://${sane_mirror}/sanesecurity/ \
+          "${SANE_DATABASES[@]/#/--include=}" --exclude='*' /var/lib/clamav/
+        CE=$?
+        chmod 755 /var/lib/clamav/
+        if [ ${CE} -eq 0 ]; then
+          while [ ! -z "$(pidof freshclam)" ]; do
+            echo "Freshclam is active, waiting..."
+            sleep 5
+          done
+          echo RELOAD | nc clamd-mailcow 3310
+          break
+        fi
+      done
+      sleep 12h
+    done
+  ) &
+  BACKGROUND_TASKS+=($!)
+fi
 
 echo "$(clamd -V) is starting... please wait a moment."
 nice -n10 clamd &
