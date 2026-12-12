@@ -8,10 +8,10 @@ function auth_password_verify(request, password)
     username = request.user,
     password = password,
     -- address that connected to Dovecot, for proxied connections the proxy
-    real_rip = request.real_rip,
+    real_rip = request.real_remote_ip,
     -- address of the client, also for proxied connections
-    client_ip = request.rip,
-    service = request.service
+    client_ip = request.remote_ip,
+    service = request.protocol
   }
   local req_json = json.encode(req)
   local res = {}
@@ -60,7 +60,7 @@ function auth_password_verify(request, password)
   end
 
   if response_json.success == true then
-    return dovecot.auth.PASSDB_RESULT_OK, ""
+    return dovecot.auth.PASSDB_RESULT_OK, {}
   end
 
   return dovecot.auth.PASSDB_RESULT_PASSWORD_MISMATCH, "Failed to authenticate"
@@ -68,4 +68,8 @@ end
 
 function auth_passdb_lookup(req)
    return dovecot.auth.PASSDB_RESULT_USER_UNKNOWN, ""
+end
+
+function auth_passdb_get_cache_key()
+  return "%{protocol}:%{user}:%{password}"
 end
