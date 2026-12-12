@@ -365,6 +365,13 @@ if [ ! "$DEV" ]; then
   fi
 fi
 
+# Dovecot 2.4 no longer provides the 2.3 replicator.
+if [[ -n ${MAILCOW_REPLICA_IP:-} && -n ${DOVEADM_REPLICA_PORT:-} ]] ||
+   grep -Eq '^[[:space:]]*mail_replica[[:space:]]*=' data/conf/dovecot/{mail_replica,extra}.conf 2>/dev/null; then
+  echo "Dovecot 2.4 does not support mail_replica. Migrate replication before upgrading." >&2
+  exit 1
+fi
+
 if [ ! "$FORCE" ]; then
   read -r -p "Are you sure you want to update mailcow: dockerized? All containers will be stopped. [y/N] " response
   if [[ ! "${response}" =~ ^([yY][eE][sS]|[yY])+$ ]]; then

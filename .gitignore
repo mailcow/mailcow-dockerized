@@ -24,6 +24,8 @@ data/conf/dovecot/sogo-sso.conf
 data/conf/dovecot/sogo_trusted_ip.conf
 data/conf/dovecot/sql
 data/conf/dovecot/conf.d/fts.conf
+data/conf/dovecot/conf.d/fts-runtime.conf
+data/conf/dovecot/conf.d/12-mysql.conf
 data/conf/nextcloud-*.bak
 data/conf/nginx/*.active
 data/conf/nginx/*.bak
