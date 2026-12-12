@@ -23,7 +23,7 @@ $clientconfigstr .= "&outlookEAS=1";
 if (file_exists('thunderbird-plugins/version.csv')) {
   $fh = fopen('thunderbird-plugins/version.csv', 'r');
   if ($fh) {
-    while (($row = fgetcsv($fh, 1000, ';')) !== FALSE) {
+    while (($row = fgetcsv($fh, 1000, ';', '"', '\\')) !== FALSE) {
       if ($row[0] == 'sogo-connector@inverse.ca') {
         $clientconfigstr .= "&connector=" . urlencode($row[1]);
       }
