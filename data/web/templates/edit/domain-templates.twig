@@ -124,6 +124,8 @@
       </div>
     </div>
     <hr>
+    {% include 'mailbox/domain-template-mta-sts.twig' with {'settings': template.attributes} %}
+    <hr>
     <div class="row">
       <div class="offset-sm-2 col-sm-10">
         <button class="btn btn-xs-lg d-block d-sm-inline btn-success" data-action="edit_selected" data-id="editdomain_template" data-item="{{ template.id }}" data-api-url='edit/domain/template' data-api-attr='{}' href="#">{{ lang.admin.save }}</button>

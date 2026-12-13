@@ -1,4 +1,66 @@
 <?php
+// Keep template settings separate from the domain's own active flag.
+function domain_template_mta_sts(array $data, array $previous = []) {
+  $defaults = [
+    'mta_sts' => 0,
+    'mta_sts_version' => 'stsv1',
+    'mta_sts_mode' => 'testing',
+    'mta_sts_max_age' => 604800,
+    'mta_sts_mx' => ''
+  ];
+  $settings = array_intersect_key(array_replace($defaults, $previous, $data), $defaults);
+  $invalid = static function ($message, $value) {
+    $_SESSION['return'][] = [
+      'type' => 'danger',
+      'log' => ['mailbox', 'domain_templates', 'mta_sts'],
+      'msg' => [$message, htmlspecialchars(is_scalar($value) ? (string)$value : '')]
+    ];
+    return false;
+  };
+
+  if (!in_array($settings['mta_sts'], [0, 1, '0', '1', false, true], true)) {
+    return $invalid('mta_sts_invalid', $settings['mta_sts']);
+  }
+  $settings['mta_sts'] = (int)$settings['mta_sts'];
+  $version = $settings['mta_sts_version'];
+  if (!is_string($version) || strtolower($version) !== 'stsv1') {
+    return $invalid('version_invalid', $version);
+  }
+  $settings['mta_sts_version'] = strtolower($version);
+  $mode = $settings['mta_sts_mode'];
+  if (!is_string($mode) || !in_array(strtolower($mode), ['testing', 'enforce', 'none'], true)) {
+    return $invalid('mode_invalid', $mode);
+  }
+  $settings['mta_sts_mode'] = strtolower($mode);
+  $age = $settings['mta_sts_max_age'];
+  if ((!is_int($age) && !is_string($age)) || !ctype_digit((string)$age) || $age < 1 || $age > 31536000) {
+    return $invalid('max_age_invalid', $age);
+  }
+  $settings['mta_sts_max_age'] = (int)$age;
+
+  $mx = $settings['mta_sts_mx'];
+  if (!is_string($mx)) {
+    return $invalid('mx_invalid', $mx);
+  }
+  $hosts = [];
+  if ($settings['mta_sts'] || trim($mx) !== '') {
+    foreach (explode(',', $mx) as $host) {
+      $host = trim($host);
+      $ascii = $host === '' ? false : idn_to_ascii($host, 0, INTL_IDNA_VARIANT_UTS46);
+      if (!$ascii || !is_valid_domain_name($ascii, ['allow_wildcard' => true])) {
+        return $invalid('mx_invalid', $host);
+      }
+      $hosts[] = $ascii;
+    }
+  }
+  $settings['mta_sts_mx'] = implode(',', $hosts);
+  // mta_sts.mx is VARCHAR(255), including separators.
+  if (strlen($settings['mta_sts_mx']) > 255) {
+    return $invalid('mx_invalid', $mx);
+  }
+  return $settings;
+}
+
 function mailbox($_action, $_type, $_data = null, $_extra = null) {
   global $pdo;
   global $redis;
@@ -311,23 +373,36 @@ function mailbox($_action, $_type, $_data = null, $_extra = null) {
             );
             return false;
           }
-          $DOMAIN_DEFAULT_ATTRIBUTES = null;
-          if ($_data['template']){
-            $DOMAIN_DEFAULT_ATTRIBUTES = mailbox('get', 'domain_templates', $_data['template'])['attributes'];
+          $template_id = $_data['template'] ?? '';
+          if ($template_id === '') {
+            $template = mailbox('get', 'domain_templates')[0] ?? false;
+          } else {
+            $template = (is_int($template_id) || (is_string($template_id) && ctype_digit($template_id)))
+              ? mailbox('get', 'domain_templates', $template_id) : false;
           }
-          if (empty($DOMAIN_DEFAULT_ATTRIBUTES)) {
-            $DOMAIN_DEFAULT_ATTRIBUTES = mailbox('get', 'domain_templates')[0]['attributes'];
+          if (empty($template['attributes'])) {
+            $_SESSION['return'][] = [
+              'type' => 'danger',
+              'log' => [__FUNCTION__, $_action, $_type, $_data_log, $_extra],
+              'msg' => ['template_id_invalid', htmlspecialchars(is_scalar($template_id) ? (string)$template_id : '')]
+            ];
+            return false;
+          }
+          $DOMAIN_DEFAULT_ATTRIBUTES = $template['attributes'];
+          $policy = domain_template_mta_sts($DOMAIN_DEFAULT_ATTRIBUTES);
+          if ($policy === false) {
+            return false;
           }
 
           $domain       = idn_to_ascii(strtolower(trim($_data['domain'])), 0, INTL_IDNA_VARIANT_UTS46);
-          $description  = $_data['description'];
+          $description  = $_data['description'] ?? '';
           if (empty($description)) $description = $domain;
           $tags         = (isset($_data['tags'])) ? (array)$_data['tags'] : $DOMAIN_DEFAULT_ATTRIBUTES['tags'];
           $aliases      = (isset($_data['aliases'])) ? (int)$_data['aliases'] : $DOMAIN_DEFAULT_ATTRIBUTES['max_num_aliases_for_domain'];
           $mailboxes    = (isset($_data['mailboxes'])) ? (int)$_data['mailboxes'] : $DOMAIN_DEFAULT_ATTRIBUTES['max_num_mboxes_for_domain'];
           $defquota     = (isset($_data['defquota'])) ? (int)$_data['defquota'] : $DOMAIN_DEFAULT_ATTRIBUTES['def_quota_for_mbox'] / 1024 ** 2;
           $maxquota     = (isset($_data['maxquota'])) ? (int)$_data['maxquota'] : $DOMAIN_DEFAULT_ATTRIBUTES['max_quota_for_mbox'] / 1024 ** 2;
-          $restart_sogo = (int)$_data['restart_sogo'];
+          $restart_sogo = (int)($_data['restart_sogo'] ?? 0);
           $quota        = (isset($_data['quota'])) ? (int)$_data['quota'] : $DOMAIN_DEFAULT_ATTRIBUTES['max_quota_for_domain'] / 1024 ** 2;
           if ($defquota > $maxquota) {
             $_SESSION['return'][] = array(
@@ -416,29 +491,50 @@ function mailbox($_action, $_type, $_data = null, $_extra = null) {
             return false;
           }
 
-          $stmt = $pdo->prepare("DELETE FROM `sender_acl` WHERE `external` = 1 AND `send_as` LIKE :domain");
-          $stmt->execute(array(
-            ':domain' => '%@' . $domain
-          ));
-          // save domain
-          $stmt = $pdo->prepare("INSERT INTO `domain` (`domain`, `description`, `aliases`, `mailboxes`, `defquota`, `maxquota`, `quota`, `backupmx`, `gal`, `active`, `relay_unknown_only`, `relay_all_recipients`)
-            VALUES (:domain, :description, :aliases, :mailboxes, :defquota, :maxquota, :quota, :backupmx, :gal, :active, :relay_unknown_only, :relay_all_recipients)");
-          $stmt->execute(array(
-            ':domain' => $domain,
-            ':description' => $description,
-            ':aliases' => $aliases,
-            ':mailboxes' => $mailboxes,
-            ':defquota' => $defquota,
-            ':maxquota' => $maxquota,
-            ':quota' => $quota,
-            ':backupmx' => $backupmx,
-            ':gal' => $gal,
-            ':active' => $active,
-            ':relay_unknown_only' => $relay_unknown_only,
-            ':relay_all_recipients' => $relay_all_recipients
-          ));
+          // Do not leave a domain without its requested policy if either write fails.
+          $pdo->beginTransaction();
+          try {
+            $stmt = $pdo->prepare("DELETE FROM `sender_acl` WHERE `external` = 1 AND `send_as` LIKE :domain");
+            $stmt->execute(array(
+              ':domain' => '%@' . $domain
+            ));
+            // save domain
+            $stmt = $pdo->prepare("INSERT INTO `domain` (`domain`, `description`, `aliases`, `mailboxes`, `defquota`, `maxquota`, `quota`, `backupmx`, `gal`, `active`, `relay_unknown_only`, `relay_all_recipients`)
+              VALUES (:domain, :description, :aliases, :mailboxes, :defquota, :maxquota, :quota, :backupmx, :gal, :active, :relay_unknown_only, :relay_all_recipients)");
+            $stmt->execute(array(
+              ':domain' => $domain,
+              ':description' => $description,
+              ':aliases' => $aliases,
+              ':mailboxes' => $mailboxes,
+              ':defquota' => $defquota,
+              ':maxquota' => $maxquota,
+              ':quota' => $quota,
+              ':backupmx' => $backupmx,
+              ':gal' => $gal,
+              ':active' => $active,
+              ':relay_unknown_only' => $relay_unknown_only,
+              ':relay_all_recipients' => $relay_all_recipients
+            ));
+            if ($policy['mta_sts'] && !mailbox('add', 'mta_sts', [
+              'domain' => $domain,
+              'active' => 1,
+              'version' => $policy['mta_sts_version'],
+              'mode' => $policy['mta_sts_mode'],
+              'mx' => $policy['mta_sts_mx'],
+              'max_age' => $policy['mta_sts_max_age']
+            ])) {
+              $pdo->rollBack();
+              return false;
+            }
+            $pdo->commit();
+          } catch (Throwable $e) {
+            if ($pdo->inTransaction()) {
+              $pdo->rollBack();
+            }
+            throw $e;
+          }
           // save tags
-          foreach($tags as $index => $tag){
+          foreach ((array)$tags as $index => $tag){
             if (empty($tag)) continue;
             if ($index > $GLOBALS['TAGGING_LIMIT']) {
               $_SESSION['return'][] = array(
@@ -506,7 +602,7 @@ function mailbox($_action, $_type, $_data = null, $_extra = null) {
           }
           $_SESSION['return'][] = array(
             'type' => 'success',
-            'log' => array(__FUNCTION__, $_action, $_type, $_data_log, $_attr),
+            'log' => array(__FUNCTION__, $_action, $_type, $_data_log, $_extra),
             'msg' => array('domain_added', htmlspecialchars($domain))
           );
           return true;
@@ -1528,6 +1624,12 @@ function mailbox($_action, $_type, $_data = null, $_extra = null) {
           $attr['dkim_selector']              = (isset($_data['dkim_selector'])) ? $_data['dkim_selector'] : "dkim";
           $attr['key_size']                   = isset($_data['key_size']) ? intval($_data['key_size']) : 2048;
 
+          $policy = domain_template_mta_sts($_data);
+          if ($policy === false) {
+            return false;
+          }
+          $attr += $policy;
+
           // save template
           $stmt = $pdo->prepare("INSERT INTO `templates` (`type`, `template`, `attributes`)
             VALUES (:type, :template, :attributes)");
@@ -1540,7 +1642,7 @@ function mailbox($_action, $_type, $_data = null, $_extra = null) {
           // success
           $_SESSION['return'][] = array(
             'type' => 'success',
-            'log' => array(__FUNCTION__, $_action, $_type, $_data_log, $_attr),
+            'log' => array(__FUNCTION__, $_action, $_type, $_data_log, $_extra),
             'msg' => array('template_added', $_data["template"])
           );
           return true;
@@ -2719,58 +2821,56 @@ function mailbox($_action, $_type, $_data = null, $_extra = null) {
             );
             return false;
           }
-          if (!is_array($_data['ids'])) {
-            $ids = array();
-            $ids[] = $_data['ids'];
-          }
-          else {
-            $ids = $_data['ids'];
-          }
-          foreach ($ids as $id) {
-            $is_now = mailbox("get", "domain_templates", $id);
-            if (empty($is_now) ||
-                $is_now["type"] != "domain"){
-              $_SESSION['return'][] = array(
+          $updates = [];
+          $ids = (array)($_data['ids'] ?? []);
+          foreach ($ids ?: [null] as $id) {
+            $is_now = (is_int($id) || (is_string($id) && ctype_digit($id)))
+              ? mailbox('get', 'domain_templates', $id) : false;
+            if (empty($is_now['attributes'])) {
+              $_SESSION['return'][] = [
                 'type' => 'danger',
-                'log' => array(__FUNCTION__, $_action, $_type, $_data_log, $_extra),
-                'msg' => 'template_id_invalid'
-              );
-              continue;
+                'log' => [__FUNCTION__, $_action, $_type, $_data_log, $_extra],
+                'msg' => ['template_id_invalid', htmlspecialchars(is_scalar($id) ? (string)$id : '')]
+              ];
+              return false;
             }
 
-            // check name
-            if ($is_now["template"] == "Default" && $is_now["template"] != $_data["template"]){
-              // keep template name of Default template
-              $_data["template"]                   = $is_now["template"];
+            $name = $is_now['template'] === 'Default' ? 'Default' : ($_data['template'] ?? $is_now['template']);
+            $attr = $is_now['attributes'];
+            $policy = domain_template_mta_sts($_data, $attr);
+            if ($policy === false) {
+              return false;
             }
-            else {
-              $_data["template"]                   = (isset($_data["template"])) ? $_data["template"] : $is_now["template"];
+            // Partial edits must retain omitted values, including quotas already stored in bytes.
+            $attr = array_replace($attr, $policy);
+            foreach (['tags', 'rl_frame', 'rl_value', 'dkim_selector'] as $key) {
+              if (isset($_data[$key])) {
+                $attr[$key] = $_data[$key];
+              }
             }
-            // check attributes
-            $attr = array();
-            $attr['tags']                       = (isset($_data['tags'])) ? $_data['tags'] : array();
-            $attr['max_num_aliases_for_domain'] = (isset($_data['max_num_aliases_for_domain'])) ? intval($_data['max_num_aliases_for_domain']) : 0;
-            $attr['max_num_mboxes_for_domain']  = (isset($_data['max_num_mboxes_for_domain'])) ? intval($_data['max_num_mboxes_for_domain']) : 0;
-            $attr['def_quota_for_mbox']         = (isset($_data['def_quota_for_mbox'])) ? intval($_data['def_quota_for_mbox']) * 1048576 : 0;
-            $attr['max_quota_for_mbox']         = (isset($_data['max_quota_for_mbox'])) ? intval($_data['max_quota_for_mbox']) * 1048576 : 0;
-            $attr['max_quota_for_domain']       = (isset($_data['max_quota_for_domain'])) ? intval($_data['max_quota_for_domain']) * 1048576 : 0;
-            $attr['rl_frame']                   = (!empty($_data['rl_frame'])) ? $_data['rl_frame'] : "s";
-            $attr['rl_value']                   = (!empty($_data['rl_value'])) ? $_data['rl_value'] : "";
-            $attr['active']                     = isset($_data['active']) ? intval($_data['active']) : 1;
-            $attr['gal']                        = (isset($_data['gal'])) ? intval($_data['gal']) : 1;
-            $attr['backupmx']                   = (isset($_data['backupmx'])) ? intval($_data['backupmx']) : 0;
-            $attr['relay_all_recipients']       = (isset($_data['relay_all_recipients'])) ? intval($_data['relay_all_recipients']) : 0;
-            $attr['relay_unknown_only']          = (isset($_data['relay_unknown_only'])) ? intval($_data['relay_unknown_only']) : 0;
-            $attr['dkim_selector']              = (isset($_data['dkim_selector'])) ? $_data['dkim_selector'] : "dkim";
-            $attr['key_size']                   = isset($_data['key_size']) ? intval($_data['key_size']) : 2048;
+            foreach (['max_num_aliases_for_domain', 'max_num_mboxes_for_domain', 'active', 'gal',
+                      'backupmx', 'relay_all_recipients', 'relay_unknown_only', 'key_size'] as $key) {
+              if (isset($_data[$key])) {
+                $attr[$key] = intval($_data[$key]);
+              }
+            }
+            foreach (['def_quota_for_mbox', 'max_quota_for_mbox', 'max_quota_for_domain'] as $key) {
+              if (isset($_data[$key])) {
+                $attr[$key] = intval($_data[$key]) * 1048576;
+              }
+            }
 
-            // update template
+            $updates[$id] = [$name, $attr];
+          }
+
+          // Validate every selected template before writing the first one.
+          foreach ($updates as $id => [$name, $attr]) {
             $stmt = $pdo->prepare("UPDATE `templates`
               SET `template` = :template, `attributes` = :attributes
               WHERE id = :id");
             $stmt->execute(array(
               ":id" => $id ,
-              ":template" => $_data["template"] ,
+              ":template" => $name ,
               ":attributes" => json_encode($attr)
             ));
           }
@@ -2778,8 +2878,8 @@ function mailbox($_action, $_type, $_data = null, $_extra = null) {
 
           $_SESSION['return'][] = array(
             'type' => 'success',
-            'log' => array(__FUNCTION__, $_action, $_type, $_data_log, $_attr),
-            'msg' => array('template_modified', $_data["template"])
+            'log' => array(__FUNCTION__, $_action, $_type, $_data_log, $_extra),
+            'msg' => array('template_modified', $name)
           );
           return true;
         break;
@@ -4820,7 +4920,7 @@ function mailbox($_action, $_type, $_data = null, $_extra = null) {
             return $row;
           }
           else {
-            $stmt = $pdo->prepare("SELECT * FROM `templates` WHERE `type` =  'domain'");
+            $stmt = $pdo->prepare("SELECT * FROM `templates` WHERE `type` = 'domain' ORDER BY `template` = 'Default' DESC, `id`");
             $stmt->execute();
             $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
 

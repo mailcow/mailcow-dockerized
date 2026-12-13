@@ -1,0 +1,44 @@
+<fieldset>
+  <legend class="fs-6">{{ lang.edit.mta_sts }}</legend>
+  <div class="row mb-2">
+    <label class="control-label col-sm-2" for="template_sts">{{ lang.edit.active }}</label>
+    <div class="col-sm-10">
+      <select class="form-control" id="template_sts" name="mta_sts">
+        <option value="0">{{ lang.edit.inactive }}</option>
+        <option value="1"{% if settings.mta_sts|default(0) == 1 %} selected{% endif %}>{{ lang.edit.active }}</option>
+      </select>
+      <small class="text-muted">{{ lang.edit.mta_sts_template_info }}</small>
+    </div>
+  </div>
+  <div class="row mb-2">
+    <label class="control-label col-sm-2" for="template_sts_version">{{ lang.edit.mta_sts_version }}</label>
+    <div class="col-sm-10">
+      <select class="form-control" id="template_sts_version" name="mta_sts_version">
+        <option value="stsv1">STSv1</option>
+      </select>
+    </div>
+  </div>
+  <div class="row mb-2">
+    <label class="control-label col-sm-2" for="template_sts_mode">{{ lang.edit.mta_sts_mode }}</label>
+    <div class="col-sm-10">
+      <select class="form-control" id="template_sts_mode" name="mta_sts_mode">
+        {% for mode in ['testing', 'enforce', 'none'] %}
+          <option value="{{ mode }}"{% if settings.mta_sts_mode|default('testing') == mode %} selected{% endif %}>{{ mode }}</option>
+        {% endfor %}
+      </select>
+    </div>
+  </div>
+  <div class="row mb-2">
+    <label class="control-label col-sm-2" for="template_sts_age">{{ lang.edit.mta_sts_max_age }} (s)</label>
+    <div class="col-sm-10">
+      <input type="number" class="form-control" id="template_sts_age" name="mta_sts_max_age" min="1" max="31536000" required value="{{ settings.mta_sts_max_age|default(604800) }}">
+    </div>
+  </div>
+  <div class="row mb-2">
+    <label class="control-label col-sm-2" for="template_sts_mx">{{ lang.edit.mta_sts_mx }}</label>
+    <div class="col-sm-10">
+      <textarea class="form-control" id="template_sts_mx" name="mta_sts_mx" rows="2" placeholder="mx.example.org, *.example.net">{{ settings.mta_sts_mx|default('')|e }}</textarea>
+      <small class="text-muted">{{ lang.edit.mta_sts_mx_notice }}</small>
+    </div>
+  </div>
+</fieldset>
