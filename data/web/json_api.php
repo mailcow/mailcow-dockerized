@@ -7,6 +7,15 @@ cors("set_headers");
 header('Content-Type: application/json');
 error_reporting(0);
 
+function api_domains_with_aliases() {
+  $domains = mailbox('get', 'domains');
+  // Mailbox users cannot enumerate domains. Skip alias domains in that case too.
+  if ($domains === false) {
+    return array();
+  }
+  return array_merge($domains, mailbox('get', 'alias_domains'));
+}
+
 function api_log($_data) {
   global $redis;
   $data_var = array();
@@ -643,7 +652,7 @@ if (isset($_GET['query'])) {
           case "rl-domain":
             switch ($object) {
               case "all":
-                $domains = array_merge(mailbox('get', 'domains'), mailbox('get', 'alias_domains'));
+                $domains = api_domains_with_aliases();
                 if (!empty($domains)) {
                   foreach ($domains as $domain) {
                     if ($details = ratelimit('get', 'domain', $domain)) {
@@ -1394,7 +1403,7 @@ if (isset($_GET['query'])) {
             switch ($object) {
               case "all":
                 if (empty($extra)) {
-                  $domains = array_merge(mailbox('get', 'domains'), mailbox('get', 'alias_domains'));
+                  $domains = api_domains_with_aliases();
                 }
                 else {
                   $domains = explode(',', $extra);

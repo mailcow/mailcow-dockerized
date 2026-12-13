@@ -102,6 +102,18 @@ class AliasRoutesTest extends ApiTestCase
         ], $result->callsTo('mailbox'));
     }
 
+    public function testDeniedDomainListReturnsEmptyObjectForMailboxUser(): void
+    {
+        $result = $this->get('get/alias/all', [
+            'session' => self::USER,
+            'script' => [self::answer('mailbox', ['get', 'domains'], false)],
+        ]);
+
+        $this->assertSame(200, $result->status);
+        $this->assertSame('{}', $result->body);
+        $this->assertSame([['get', 'domains']], $result->callsTo('mailbox'));
+    }
+
     public function testGetAllWithoutAliases(): void
     {
         $noDomains = $this->get('get/alias/all', ['script' => [
