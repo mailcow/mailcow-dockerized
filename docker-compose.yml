@@ -20,7 +20,7 @@ services:
             - unbound
 
     mysql-mailcow:
-      image: mariadb:10.11
+      image: mariadb:11.8
       depends_on:
         - unbound-mailcow
         - netfilter-mailcow
@@ -120,7 +120,7 @@ services:
             - rspamd
 
     php-fpm-mailcow:
-      image: ghcr.io/mailcow/phpfpm:8.5.13-1
+      image: ghcr.io/mailcow/phpfpm:8.5.13-2
       command: "php-fpm -d date.timezone=${TZ} -d expose_php=0"
       depends_on:
         - redis-mailcow
@@ -536,7 +536,7 @@ services:
         - /lib/modules:/lib/modules:ro
 
     watchdog-mailcow:
-      image: ghcr.io/mailcow/watchdog:2.13
+      image: ghcr.io/mailcow/watchdog:2.14
       dns:
         - ${IPV4_NETWORK:-172.22.1}.254
       tmpfs:
@@ -612,7 +612,7 @@ services:
             - watchdog
 
     dockerapi-mailcow:
-      image: ghcr.io/mailcow/dockerapi:2.16
+      image: ghcr.io/mailcow/dockerapi:2.17
       security_opt:
         - label=disable
       restart: always
