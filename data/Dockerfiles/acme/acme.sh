@@ -488,7 +488,7 @@ while true; do
             SERVICES_MATCH=0
           fi
         done
-        if [[ ${RELOAD_LOOP_C} -gt 3 ]]; then
+        if [[ "${SERVICES_MATCH}" != "1" && ${RELOAD_LOOP_C} -gt 3 ]]; then
           log_f "Some services do return old end dates, something went wrong!"
           ${REDIS_CMDLINE} SET ACME_FAIL_TIME "$(date +%s)"
           break;
