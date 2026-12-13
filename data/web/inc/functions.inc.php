@@ -2667,7 +2667,6 @@ function identity_provider($_action = null, $_data = null, $_extra = null) {
           }
           $res = curl_exec($curl);
           $code = curl_getinfo($curl, CURLINFO_HTTP_CODE);
-          curl_close ($curl);
 
           if ($code != 200) {
             return false;
@@ -2686,7 +2685,6 @@ function identity_provider($_action = null, $_data = null, $_extra = null) {
           }
           $res = curl_exec($curl);
           $code = curl_getinfo($curl, CURLINFO_HTTP_CODE);
-          curl_close ($curl);
 
           if ($code != 200) {
             return false;
@@ -3143,7 +3141,6 @@ function identity_provider($_action = null, $_data = null, $_extra = null) {
         curl_setopt($curl, CURLOPT_TIMEOUT, 5);
         $res = json_decode(curl_exec($curl), true);
         $code = curl_getinfo($curl, CURLINFO_HTTP_CODE);
-        curl_close ($curl);
         if ($code == 200 && $res['active'] == true) {
           // token is valid
           return $iam_settings['access_token'];
@@ -3166,7 +3163,6 @@ function identity_provider($_action = null, $_data = null, $_extra = null) {
       curl_setopt($curl, CURLOPT_TIMEOUT, 5);
       $res = json_decode(curl_exec($curl), true);
       $code = curl_getinfo($curl, CURLINFO_HTTP_CODE);
-      curl_close ($curl);
       if ($code != 200) {
         return false;
       }
