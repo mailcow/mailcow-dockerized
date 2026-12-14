@@ -405,7 +405,7 @@ obtain_certificate(){
     VALIDATED_CERTIFICATES+=("${CERT_NAME}")
 
     # obtain server certificate if required
-    obtain_certificate ${SERVER_SAN_VALIDATED[@]}
+    obtain_certificate "${SERVER_SAN_VALIDATED[@]}"
     # copy hostname certificate to default/server certificate
     # do not a key when cert is missing, this can lead to a mismatch of cert/key
     if [[ -f ${ACME_BASE}/${CERT_NAME}/cert.pem ]]; then
@@ -437,7 +437,7 @@ obtain_certificate(){
       CERT_NAME=${VALIDATED_DOMAINS_SORTED[0]}
       VALIDATED_CERTIFICATES+=("${CERT_NAME}")
       # obtain certificate if required
-      obtain_certificate ${VALIDATED_DOMAINS_SORTED[@]}
+      obtain_certificate "${VALIDATED_DOMAINS_SORTED[@]}"
     fi
   done
   fi

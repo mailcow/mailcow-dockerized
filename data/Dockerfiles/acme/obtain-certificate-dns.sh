@@ -126,7 +126,8 @@ elif [[ ! -f ${ACME_SH_WORK_HOME}/account.conf ]]; then
   REGISTER_CMD+=("${ACME_SH_SERVER_ARGS[@]}")
   REGISTER_RESPONSE=$("${REGISTER_CMD[@]}" 2>&1)
   if [[ $? -ne 0 ]]; then
-    log_f "Failed to register acme.sh account: ${REGISTER_RESPONSE}"
+    log_f "Failed to register acme.sh account, the log of the acme container shows why"
+    echo "${REGISTER_RESPONSE}"
     exit 9
   fi
 fi
