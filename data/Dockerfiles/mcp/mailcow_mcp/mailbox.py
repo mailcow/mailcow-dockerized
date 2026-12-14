@@ -16,6 +16,7 @@ import email
 import email.policy
 import email.utils
 import html
+import html.parser
 import imaplib
 import re
 import smtplib
@@ -44,6 +45,9 @@ def _tls_context() -> ssl.SSLContext:
 
 
 def _quote(value: str) -> str:
+    # A quoted string must not contain CR, LF or NUL (RFC 3501 4.3): they would end the command
+    if re.search(r"[\x00\r\n]", value):
+        raise MailboxError("Line breaks and NUL characters are not allowed here")
     return '"' + value.replace("\\", "\\\\").replace('"', '\\"') + '"'
 
 
@@ -69,12 +73,63 @@ def _decode_header(value: Any) -> str:
     return str(value) if value is not None else ""
 
 
-def html_to_text(markup: str) -> str:
-    markup = re.sub(r"(?is)<(script|style|head)[^>]*>.*?</\1>", " ", markup)
-    markup = re.sub(r"(?i)<br\s*/?>|</p>|</div>|</tr>|</li>|</h[1-6]>", "\n", markup)
-    text = html.unescape(re.sub(r"<[^>]+>", "", markup))
+class _TextExtractor(html.parser.HTMLParser):
+    """HTML to text in one pass (no backtracking regular expressions on untrusted markup)."""
+    SKIP = {"script", "style", "head", "title", "noscript", "template"}
+    BREAK = {"br", "p", "div", "tr", "li", "h1", "h2", "h3", "h4", "h5", "h6", "table", "blockquote", "pre", "hr"}
+
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.parts: list[str] = []
+        self._skip = 0
+
+    def handle_starttag(self, tag: str, attrs: Any) -> None:
+        if tag in self.SKIP:
+            self._skip += 1
+        elif tag in self.BREAK:
+            self.parts.append("\n")
+
+    def handle_endtag(self, tag: str) -> None:
+        if tag in self.SKIP:
+            self._skip = max(0, self._skip - 1)
+        elif tag in self.BREAK:
+            self.parts.append("\n")
+
+    def handle_data(self, data: str) -> None:
+        if not self._skip:
+            self.parts.append(data)
+
+
+def html_to_text(markup: str, max_input: int = 2_000_000) -> str:
+    parser = _TextExtractor()
+    parser.feed(markup[:max_input])
+    parser.close()
+    text = "".join(parser.parts)
     text = re.sub(r"[ \t\r\f\v]+", " ", text)
-    return re.sub(r"\n\s*\n+", "\n\n", text).strip()
+    return re.sub(r" ?\n[ \n]*\n+", "\n\n", text).strip()
+
+
+_BARE_ADDRESS = re.compile(r"[^@\s<>,;\"()\[\]\\]+@[^@\s<>,;\"()\[\]\\]+")
+
+
+def _address(value: str, what: str) -> str:
+    """The one address in value (bare or "Name <addr>"); refuses lists and anything that is no address."""
+    if re.search(r"[\x00-\x1f\x7f]", value or ""):
+        raise MailboxError(f"Invalid {what} {value!r}")
+    parsed = email.utils.getaddresses([value or ""])
+    if len(parsed) != 1 or not _BARE_ADDRESS.fullmatch(parsed[0][1] or ""):
+        raise MailboxError(f"Invalid {what} {value!r}")
+    return parsed[0][1]
+
+
+def _size(part: email.message.EmailMessage) -> int:
+    """Size of an attachment, estimated from its encoded form (decoding every attachment costs memory)"""
+    payload = part.get_payload(decode=False)
+    if not isinstance(payload, str):
+        return 0
+    if str(part.get("Content-Transfer-Encoding", "")).strip().lower() == "base64":
+        return len(re.sub(r"\s+", "", payload)) * 3 // 4
+    return len(payload)
 
 
 class MasterCredentials:
@@ -264,8 +319,7 @@ class Mailbox:
         truncated = len(body) > self._config.max_body_chars
         attachments = []
         for att in msg.iter_attachments():
-            payload = att.get_payload(decode=True) or b""
-            attachments.append({"filename": att.get_filename() or "", "content_type": att.get_content_type(), "size": len(payload)})
+            attachments.append({"filename": att.get_filename() or "", "content_type": att.get_content_type(), "size": _size(att)})
         return {
             "folder": folder,
             "uid": uid,
@@ -348,15 +402,17 @@ class Mailbox:
 
     def send(self, to: list[str], subject: str, body: str, cc: list[str] | None = None, bcc: list[str] | None = None,
              reply_to_folder: str | None = None, reply_to_uid: int | None = None, from_address: str | None = None) -> dict[str, Any]:
-        recipients = [a for a in (to or []) + (cc or []) + (bcc or []) if a and a.strip()]
+        to = [a for a in (to or []) if a and a.strip()]
+        cc = [a for a in (cc or []) if a and a.strip()]
+        bcc = [a for a in (bcc or []) if a and a.strip()]
+        recipients = to + cc + bcc
         if not to:
             raise MailboxError("At least one recipient (to) is required")
         if len(recipients) > 50:
             raise MailboxError("At most 50 recipients")
-        for addr in recipients:
-            if not re.fullmatch(r"[^@\s<>,;]+@[^@\s<>,;]+", email.utils.parseaddr(addr)[1] or ""):
-                raise MailboxError(f"Invalid address {addr!r}")
-        sender = (from_address or self.username).strip()
+        # the envelope gets the parsed addresses, so the headers and the envelope name the same recipients
+        envelope = [_address(addr, "address") for addr in recipients]
+        sender = _address(from_address, "sender address") if from_address and from_address.strip() else self.username
         msg = EmailMessage()
         msg["From"] = email.utils.formataddr((self.display_name, sender)) if self.display_name else sender
         msg["To"] = ", ".join(to)
@@ -390,7 +446,7 @@ class Mailbox:
                 smtp.ehlo("mcp-mailcow")
                 try:
                     smtp.login(f"{self.username}*{master}", password)
-                    refused = smtp.send_message(msg, from_addr=sender, to_addrs=recipients)
+                    refused = smtp.send_message(msg, from_addr=sender, to_addrs=envelope)
                 except smtplib.SMTPSenderRefused as exc:
                     raise MailboxError(f"The mail server refused the sender {sender}: {exc.smtp_error.decode(errors='replace')}") from exc
                 except smtplib.SMTPRecipientsRefused as exc:
@@ -412,7 +468,7 @@ class Mailbox:
         return {
             "message_id": msg["Message-ID"],
             "from": sender,
-            "accepted": [r for r in recipients if r not in refused],
+            "accepted": [r for r in envelope if r not in refused],
             "refused": sorted(refused),
             "saved_to": saved_to,
         }

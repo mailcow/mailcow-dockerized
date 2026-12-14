@@ -85,7 +85,8 @@ location ^~ /.well-known/mta-sts.txt {
     fastcgi_param PATH_INFO $fastcgi_path_info;
 }
 
-{% if not SKIP_MCP %}
+{# nginx images without SKIP_MCP in bootstrap.py render no MCP routes #}
+{% if SKIP_MCP is defined and not SKIP_MCP %}
 # MCP server (mcp-mailcow) for AI agents, see Mailcow\Mcp. OAuth2 authorization server metadata (RFC 8414)
 location = /.well-known/oauth-authorization-server {
     allow all;
@@ -94,8 +95,12 @@ location = /.well-known/oauth-authorization-server {
     fastcgi_param SCRIPT_FILENAME $document_root/oauth/metadata.php;
     fastcgi_param REMOTE_ADDR $mailcow_client_ip;
 }
+# /mcp/ is served as /mcp, not redirected (mcp-mailcow would redirect to its own http:// URL)
+location = /mcp/ {
+    rewrite ^ /mcp last;
+}
 # Protected resource metadata (RFC 9728) and the streamable HTTP endpoint
-location ~ ^/(\.well-known/oauth-protected-resource(/mcp)?|mcp/?)$ {
+location ~ ^/(\.well-known/oauth-protected-resource(/mcp)?|mcp)$ {
     # Resolved per request: nginx starts even while mcp-mailcow is down
     resolver 127.0.0.11 valid=10s ipv6=off;
     set $mcp_upstream http://{{ MCPHOST | default('mcp-mailcow') }}:8000;

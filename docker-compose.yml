@@ -1,5 +1,5 @@
 # Version of the database schema
-x-db-version: &db_version DB_VERSION=14122026_1200
+x-db-version: &db_version DB_VERSION=14122026_1300
 
 services:
 
@@ -679,6 +679,13 @@ services:
         - DBPASS=${DBPASS}
         - DOVECOT_MASTER_USER=${DOVECOT_MASTER_USER:-}
         - DOVECOT_MASTER_PASS=${DOVECOT_MASTER_PASS:-}
+      read_only: true
+      tmpfs:
+        - /tmp
+      cap_drop:
+        - ALL
+      security_opt:
+        - no-new-privileges:true
       volumes:
         - mysql-socket-vol-1:/var/run/mysqld/:z
         # sieve.creds: the Dovecot master login dovecot-mailcow creates on start

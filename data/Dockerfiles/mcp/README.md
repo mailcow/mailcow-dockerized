@@ -29,7 +29,7 @@ The server is an OAuth 2.1 protected resource. Its authorization server is mailc
 | Authorize (PKCE S256 required for MCP clients) | `/oauth/authorize` |
 | Token | `/oauth/token` |
 
-1. The agent registers itself at `/oauth/register`. Registered clients nobody connected within 24 hours are removed.
+1. The agent registers itself at `/oauth/register`. Registered clients nobody connected within an hour are removed; one IPv4 address or IPv6 /64 may hold at most 10 such unused clients.
 2. The mailbox user logs in to mailcow and permits access on the consent page, which names the agent and where it returns to.
 3. The agent gets an access token that is only accepted by the MCP server if it was issued to a registered MCP
    client. Tokens of other OAuth2 apps are refused.
