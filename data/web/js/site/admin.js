@@ -715,7 +715,11 @@ jQuery(function($){
           '</div>';
         item.scope = "profile";
         item.grant_types = 'refresh_token password authorization_code';
-        item.chkbox = '<input type="checkbox" class="form-check-input" data-id="oauth2_clients" name="multi_select" value="' + item.id + '" />';
+        item.chkbox = '<input type="checkbox" class="form-check-input" data-id="oauth2_clients" name="multi_select" value="' + escapeHtml(item.id) + '" />';
+        // clients of the MCP server register themselves (RFC 7591), never trust their data as HTML
+        item.client_id = escapeHtml(item.client_id);
+        item.client_secret = (item.client_secret == null) ? '' : escapeHtml(item.client_secret);
+        item.redirect_uri = escapeHtml(item.redirect_uri);
       });
     } else if (table == 'apikeystable') {
       $.each(data, function (i, item) {

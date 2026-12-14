@@ -7,8 +7,10 @@ caller only the tools of its kind, every call is checked again and written to th
 from __future__ import annotations
 
 import logging
+import re
 from typing import Annotated, Any, Awaitable, Callable, Literal
 
+import anyio
 import anyio.to_thread
 from mcp.server.auth.middleware.auth_context import get_access_token
 from mcp.server.auth.provider import AccessToken
@@ -57,6 +59,25 @@ class MailcowMCP(MCPServer):
         return [tool for tool in await super().list_tools() if self.tool_kinds.get(tool.name) == kind]
 
 
+_DOMAIN = re.compile(r"(?=.{1,253}\Z)([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9-]{2,63}", re.IGNORECASE)
+_LOCAL_PART = re.compile(r"[A-Za-z0-9!#$%&'*+=?^_`{|}~.-]{1,64}")
+
+
+def _domain(value: str) -> str:
+    """A domain name, before it becomes part of a mailcow API path"""
+    value = (value or "").strip().lower()
+    if not _DOMAIN.fullmatch(value):
+        raise ApiError(f"Invalid domain {value!r}")
+    return value
+
+
+def _mail_address(value: str) -> str:
+    local, _, domain = (value or "").strip().rpartition("@")
+    if not _LOCAL_PART.fullmatch(local):
+        raise ApiError(f"Invalid address {value!r}")
+    return f"{local}@{_domain(domain)}"
+
+
 def _client_ip(ctx: Context | None) -> str | None:
     headers = ctx.headers if ctx is not None else None
     if not headers:
@@ -93,22 +114,31 @@ def build_server(config: Config, db: Database | None = None) -> tuple[MailcowMCP
         username = (token.subject or "") if token else ""
         client_name = claims.get("client_name", "")
         ip = _client_ip(ctx)
+
+        async def log_call(text: str, status: str) -> None:
+            # Shielded: a client that hangs up must not keep its tool call out of the audit log
+            with anyio.CancelScope(shield=True):
+                await audit.tool_call(username or "unknown", token.client_id if token else None, client_name, tool,
+                                      text[:1000], status, ip)
+
         if token is None or claims.get("kind") != kind:
-            await audit.tool_call(username or "unknown", token.client_id if token else None, client_name, tool,
-                                  summary, audit_mod.STATUS_DENIED, ip)
+            await log_call(summary, audit_mod.STATUS_DENIED)
             raise ToolError("This tool is not available for your login")
         try:
             result = await work(token)
         except (MailboxError, ApiError) as exc:
-            await audit.tool_call(username, token.client_id, client_name, tool, f"{summary}; {exc}"[:1000], audit_mod.STATUS_ERROR, ip)
+            await log_call(f"{summary}; {exc}", audit_mod.STATUS_ERROR)
             raise ToolError(str(exc)) from exc
+        except anyio.get_cancelled_exc_class():
+            await log_call(f"{summary}; cancelled, the action may have been done", audit_mod.STATUS_ERROR)
+            raise
         except Exception as exc:
             log.exception("Tool %s failed", tool)
-            await audit.tool_call(username, token.client_id, client_name, tool, f"{summary}; internal error", audit_mod.STATUS_ERROR, ip)
+            await log_call(f"{summary}; internal error", audit_mod.STATUS_ERROR)
             raise ToolError("Internal error, see the logs of mcp-mailcow") from exc
         if result_summary is not None:
             summary = f"{summary}; {result_summary(result)}" if summary else result_summary(result)
-        await audit.tool_call(username, token.client_id, client_name, tool, summary, audit_mod.STATUS_SUCCESS, ip)
+        await log_call(summary, audit_mod.STATUS_SUCCESS)
         return result
 
     def mailbox_of(token: AccessToken) -> Mailbox:
@@ -187,6 +217,8 @@ def build_server(config: Config, db: Database | None = None) -> tuple[MailcowMCP
         summary = f"to {', '.join(rcpt)[:600]}" + (f"; reply to uid {reply_to_uid}" if reply_to_uid else "")
 
         async def work(token: AccessToken) -> dict[str, Any]:
+            if not (token.claims or {}).get("smtp_access"):
+                raise MailboxError("The mailbox has no SMTP access")
             return await anyio.to_thread.run_sync(lambda: mailbox_of(token).send(
                 to, subject, body, cc, bcc, reply_to_folder, reply_to_uid, from_address))
         return await run(ctx, KIND_MAILBOX, "send_email", summary, work, lambda r: f"from {r['from']}, {len(r['accepted'])} accepted")
@@ -264,12 +296,12 @@ def build_server(config: Config, db: Database | None = None) -> tuple[MailcowMCP
 
     # Admin tools (mailcow API key)
 
-    async def api_get(ctx: Context, tool: str, summary: str, *parts: str, key: str | None = None,
+    async def api_get(ctx: Context, tool: str, summary: str, *parts: str | Callable[[], str], key: str | None = None,
                       keep: Callable[[dict[str, Any]], bool] | None = None) -> Any:
         """GET from the mailcow API; with key, the result is a list wrapped as {key: [...]} (the API answers a single
-        object or {} instead of a list of one or none)"""
+        object or {} instead of a list of one or none). A part can be a function that checks a tool argument."""
         async def work(token: AccessToken) -> Any:
-            data = await api.get(token.token, _client_ip(ctx), *parts)
+            data = await api.get(token.token, _client_ip(ctx), *(p() if callable(p) else p for p in parts))
             if key is None:
                 return data
             items = data if isinstance(data, list) else ([data] if isinstance(data, dict) and data else [])
@@ -303,13 +335,13 @@ def build_server(config: Config, db: Database | None = None) -> tuple[MailcowMCP
     async def list_mailboxes(ctx: Context, domain: Annotated[str | None, Field(description="Only this domain")] = None) -> dict[str, Any]:
         """Mailboxes with name, quota, usage, active state and last logins."""
         if domain:
-            return await api_get(ctx, "list_mailboxes", f"domain {domain}", "mailbox", "all", domain, key="mailboxes")
+            return await api_get(ctx, "list_mailboxes", f"domain {domain}", "mailbox", "all", lambda: _domain(domain), key="mailboxes")
         return await api_get(ctx, "list_mailboxes", "all domains", "mailbox", "all", key="mailboxes")
 
     @admin_tool("get_mailbox", READ, "Get a mailbox")
     async def get_mailbox(ctx: Context, address: Annotated[str, Field(description="Mailbox address")]) -> Any:
         """Details of one mailbox."""
-        return await api_get(ctx, "get_mailbox", f"mailbox {address}", "mailbox", address)
+        return await api_get(ctx, "get_mailbox", f"mailbox {address}", "mailbox", lambda: _mail_address(address))
 
     @admin_tool("list_aliases", READ, "List aliases")
     async def list_aliases(ctx: Context, domain: Annotated[str | None, Field(description="Only this domain")] = None) -> dict[str, Any]:

@@ -14,7 +14,7 @@ use Mailcow\Mcp\Repository\McpClientRepository;
  *
  * The endpoint is public by design: a registered client gets nothing until a mailbox user logs in and
  * permits it on the consent page. To keep the table small, clients that never got a token are deleted
- * after UNUSED_HOURS, and the number of clients is capped ($maxClients).
+ * after UNUSED_HOURS, one network may hold MAX_UNUSED_PER_NETWORK of them, and the number of clients is capped ($maxClients).
  *
  * Rules: response type `code` only, grant types authorization code + refresh token, scope `profile`,
  * PKCE S256 is enforced on the authorize request (PkceAuthorizeController). Redirect URIs: https, http only
@@ -22,7 +22,9 @@ use Mailcow\Mcp\Repository\McpClientRepository;
  */
 class ClientRegistrationService
 {
-    public const UNUSED_HOURS = 24;
+    public const UNUSED_HOURS = 1;
+    /** Unused clients one IPv4 address or IPv6 /64 may have registered within UNUSED_HOURS */
+    public const MAX_UNUSED_PER_NETWORK = 10;
     private const MAX_REDIRECT_URIS = 10;
     /** `oauth_clients`.`redirect_uri` is VARCHAR(2000), the URIs are stored space separated */
     private const MAX_REDIRECT_LENGTH = 2000;
@@ -38,7 +40,7 @@ class ClientRegistrationService
      *
      * @throws RegistrationError invalid_redirect_uri, invalid_client_metadata
      */
-    public function register(array $metadata): McpClient
+    public function register(array $metadata, ?string $remoteIp = null): McpClient
     {
         $client = new McpClient();
         $client->redirectUris = $this->redirectUris($metadata['redirect_uris'] ?? null);
@@ -49,13 +51,33 @@ class ClientRegistrationService
         $client->clientUri = $this->clientUri($metadata['client_uri'] ?? null);
 
         $this->repo->deleteUnused(self::UNUSED_HOURS);
+        $remoteNet = self::network($remoteIp);
+        if ($remoteNet !== null && $this->repo->countUnusedFrom($remoteNet) >= self::MAX_UNUSED_PER_NETWORK) {
+            throw new RegistrationError('invalid_client_metadata', 'Too many registrations, try again later');
+        }
         if ($this->repo->count() >= $this->maxClients) {
             throw new RegistrationError('invalid_client_metadata', 'The server does not accept new clients at the moment');
         }
         $client->clientId = 'mcp-' . bin2hex(random_bytes(12));
         $client->clientSecret = ($client->tokenEndpointAuthMethod === McpClient::AUTH_NONE) ? null : bin2hex(random_bytes(24));
-        $this->repo->insert($client);
+        $this->repo->insert($client, $remoteNet);
         return $client;
+    }
+
+    /** The IPv4 address, or the /64 of an IPv6 address (one host usually has a whole /64); null for no IP */
+    public static function network(?string $ip): ?string
+    {
+        if ($ip === null || filter_var($ip, FILTER_VALIDATE_IP) === false) {
+            return null;
+        }
+        if (filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4) !== false) {
+            return $ip;
+        }
+        $bin = (string)inet_pton($ip);
+        if (str_starts_with($bin, str_repeat("\0", 10) . "\xff\xff")) {
+            return (string)inet_ntop(substr($bin, 12)); // IPv4-mapped
+        }
+        return inet_ntop(substr($bin, 0, 8) . str_repeat("\0", 8)) . '/64';
     }
 
     /** Client data for the consent page; null when the client is no MCP client */
@@ -91,8 +113,11 @@ class ClientRegistrationService
 
     public static function isValidRedirectUri(string $uri): bool
     {
-        // No whitespace (the URIs are stored space separated), no control characters, no fragment (RFC 6749 3.1.2)
-        if ($uri === '' || preg_match('/[\s\x00-\x1f\x7f]/', $uri) || str_contains($uri, '#')) {
+        // Only characters RFC 3986 allows in a URI (ASCII, no whitespace - the URIs are stored space
+        // separated -, no quotes or angle brackets), no fragment (RFC 6749 3.1.2)
+        if ($uri === '' || strlen($uri) > self::MAX_REDIRECT_LENGTH
+            || !preg_match('/^[A-Za-z0-9\-._~:\/?\[\]@!$&\'()*+,;=%]+\z/', $uri)
+            || preg_match('/%(?![0-9A-Fa-f]{2})/', $uri)) {
             return false;
         }
         $parts = parse_url($uri);
@@ -104,14 +129,32 @@ class ClientRegistrationService
             return false;
         }
         $host = strtolower((string)($parts['host'] ?? ''));
+        if (isset($parts['user']) || isset($parts['pass'])) {
+            return false;
+        }
         if ($scheme === 'https') {
-            return $host !== '' && !isset($parts['user']) && !isset($parts['pass']);
+            return self::isValidHost($host);
         }
         if ($scheme === 'http') {
             return in_array($host, self::LOOPBACK_HOSTS, true);
         }
         // Private-use URI scheme of a native app (RFC 8252 7.1), e.g. cursor://anysphere.cursor-retrieval/oauth
         return true;
+    }
+
+    /** A DNS name or an IP literal, nothing the consent page could show as something else */
+    private static function isValidHost(string $host): bool
+    {
+        if ($host === '' || str_contains($host, '%')) {
+            return false;
+        }
+        if (str_starts_with($host, '[')) {
+            return str_ends_with($host, ']') && filter_var(substr($host, 1, -1), FILTER_VALIDATE_IP, FILTER_FLAG_IPV6) !== false;
+        }
+        if (filter_var($host, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4) !== false) {
+            return true;
+        }
+        return filter_var($host, FILTER_VALIDATE_DOMAIN, FILTER_FLAG_HOSTNAME) !== false;
     }
 
     private function authMethod(mixed $method): string
@@ -158,7 +201,8 @@ class ClientRegistrationService
         if (!is_string($value)) {
             return null;
         }
-        $value = trim((string)preg_replace('/[\x00-\x1f\x7f]+/u', ' ', $value));
+        // control and format characters (e.g. right-to-left overrides that turn a name around)
+        $value = trim((string)preg_replace('/[\p{Cc}\p{Cf}\p{Z}\s]+/u', ' ', $value));
         return $value === '' ? null : mb_substr($value, 0, $max);
     }
 }

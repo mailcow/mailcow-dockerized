@@ -15,6 +15,7 @@ from mailcow_mcp.config import Config
 USER_TOKEN = "a" * 40
 API_KEY = "ABCDEF-123456-ABCDEF-123456-ABCDEF"
 FOREIGN_TOKEN = "b" * 40
+NO_SMTP_TOKEN = "c" * 40
 
 
 class FakeDb:
@@ -25,9 +26,11 @@ class FakeDb:
 
     def fetch_one(self, sql: str, params: tuple = ()) -> dict[str, Any] | None:
         if "FROM `oauth_access_tokens`" in sql:
-            if params[0] == USER_TOKEN:
+            # The mailbox checks are part of the query: an inactive mailbox or domain, or no IMAP access, finds no row
+            assert "`d`.`active` = '1'" in sql and "$.imap_access" in sql and "`m`.`active` = '1'" in sql
+            if params[0] in (USER_TOKEN, NO_SMTP_TOKEN):
                 return {"user_id": "alice@example.org", "expires_ts": 4102444800, "client_id": "mcp-abc",
-                        "client_name": "Claude", "name": "Alice"}
+                        "client_name": "Claude", "name": "Alice", "smtp_access": "1" if params[0] == USER_TOKEN else "0"}
             return None  # FOREIGN_TOKEN: a token of another OAuth2 app does not join mcp_clients
         if "FROM `api`" in sql:
             return {"id": 3, "access": "ro", "description": "ops"} if params[0] == API_KEY else None
@@ -207,3 +210,33 @@ def test_server_status_is_one_audit_entry(env):
     assert len(db.audit) == before + 1
     username, client_id, client_name, tool, _, status_, _ = db.audit[-1]
     assert (username, client_id, client_name, tool, status_) == ("API", "api-key-3", "API key ops", "server_status", "success")
+
+
+def test_send_email_needs_smtp_access(env):
+    client, db = env
+    response = rpc(client, NO_SMTP_TOKEN, "tools/call", {"name": "send_email", "arguments": {
+        "to": ["bob@example.org"], "subject": "Hello", "body": "the body"}})
+    result = response.json()["result"]
+    assert result["isError"] is True and "SMTP access" in result["content"][0]["text"]
+    assert db.audit[-1][3] == "send_email" and db.audit[-1][5] == "error"
+
+
+@pytest.mark.parametrize("tool,arguments", [
+    ("get_mailbox", {"address": "../../delete/mailbox"}),
+    ("get_mailbox", {"address": "a@b/../c"}),
+    ("list_mailboxes", {"domain": "example.org/../../x"}),
+])
+def test_admin_tool_arguments_are_checked_before_the_api_call(env, tool, arguments):
+    client, db = env
+    calls = len(FakeApi.calls)
+    result = rpc(client, API_KEY, "tools/call", {"name": tool, "arguments": arguments}).json()["result"]
+    assert result["isError"] is True
+    assert len(FakeApi.calls) == calls
+    assert db.audit[-1][3] == tool and db.audit[-1][5] == "error"
+
+
+def test_admin_tool_with_a_valid_address(env):
+    client, _ = env
+    result = rpc(client, API_KEY, "tools/call", {"name": "get_mailbox", "arguments": {"address": "Alice.Smith+x@Example.org"}}).json()["result"]
+    assert not result.get("isError"), result
+    assert FakeApi.calls[-1][2:] == ("mailbox", "Alice.Smith+x@example.org")
