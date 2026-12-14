@@ -3,6 +3,8 @@ FROM alpine:3.24
 LABEL maintainer = "The Infrastructure Company GmbH <info@servercow.de>"
 
 ARG PIP_BREAK_SYSTEM_PACKAGES=1
+# the release data/conf/acme/dns-apis.json was reviewed against ("reviewed")
+ARG ACME_SH_VERSION=3.1.7
 
 RUN apk upgrade --no-cache \
   && apk add --update --no-cache \
@@ -19,7 +21,7 @@ RUN apk upgrade --no-cache \
   acme-tiny \
   git \
   socat \
-  && git clone --depth 1 https://github.com/acmesh-official/acme.sh.git /opt/acme.sh \
+  && git clone --depth 1 --branch "${ACME_SH_VERSION}" https://github.com/acmesh-official/acme.sh.git /opt/acme.sh \
   && chmod +x /opt/acme.sh/acme.sh \
   && mkdir -p /var/lib/acme/acme-sh
 

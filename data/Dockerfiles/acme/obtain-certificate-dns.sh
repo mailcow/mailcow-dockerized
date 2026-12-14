@@ -134,8 +134,17 @@ fi
 TMP_CERT=$(mktemp /tmp/acme-cert.XXXXXX)
 TMP_FULLCHAIN=$(mktemp /tmp/acme-fullchain.XXXXXX)
 
-# certificates of the CSRs in csr/ (acme_sh in functions.sh)
-ACME_CMD=("${ACME_SH_BIN_PATH}" "--home" "${ACME_SH_WORK_HOME}" "--config-home" "${ACME_SH_WORK_HOME}" "--cert-home" "${ACME_SH_WORK_HOME}/csr")
+# certificates of the CSRs in csr/ (acme_sh in functions.sh). With access data from the mailcow UI acme.sh gets an empty
+# account.conf and cert home per run: it reads no access data it saved before (they would go to an address set in the
+# UI) and keeps none.
+ACME_SH_CERT_HOME=${ACME_SH_WORK_HOME}/csr
+ACME_SH_ACCOUNT_CONF=()
+if [[ ${DNS_FROM_UI:-0} -gt 0 ]]; then
+  ACME_SH_CERT_HOME=$(mktemp -d /tmp/acme-dns.XXXXXX)
+  ACME_SH_ACCOUNT_CONF=("--accountconf" "${ACME_SH_CERT_HOME}/account.conf")
+  trap 'rm -rf "${ACME_SH_CERT_HOME}"' EXIT
+fi
+ACME_CMD=("${ACME_SH_BIN_PATH}" "--home" "${ACME_SH_WORK_HOME}" "--config-home" "${ACME_SH_WORK_HOME}" "--cert-home" "${ACME_SH_CERT_HOME}" "${ACME_SH_ACCOUNT_CONF[@]}")
 ACME_CMD+=("${ACME_SH_SERVER_ARGS[@]}")
 ACME_CMD+=("--sign-csr" "--csr" "${CSR}" "--dns" "${ACME_DNS_PROVIDER}" "--cert-file" "${TMP_CERT}" "--fullchain-file" "${TMP_FULLCHAIN}" "--force")
 

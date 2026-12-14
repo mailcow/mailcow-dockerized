@@ -1587,7 +1587,7 @@ jQuery(function($){
       parts.push(lang_acme.dns_credentials_ui + ': ' + ui.join(', '));
     }
     if (file.length) {
-      parts.push(lang_acme.dns_credentials_file + ': ' + file.join(', '));
+      parts.push((ui.length ? lang_acme.dns_credentials_file_unused : lang_acme.dns_credentials_file) + ': ' + file.join(', '));
     }
     if (dropped.length) {
       parts.push(lang_acme.dns_removed + ' ' + dropped.join(', '));

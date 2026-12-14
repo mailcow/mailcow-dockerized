@@ -1,8 +1,9 @@
 {
   "about": [
     "DNS APIs of acme.sh the mailcow UI offers: API -> name and the fields the UI sets, each with its type:",
-    "text, secret (input hidden, never shown again) or url (https only). A field is listed after its script was read:",
-    "its value is only data of a web request, never a command, a file, an option of a local tool or part of a program.",
+    "text (letters, digits and . _ ~ : + = @ , -), secret (input hidden, never shown again) or url (https only).",
+    "A field is listed after its script was read: its value is only data of a web request, never a command, a file,",
+    "an option of a local tool or part of a program. APIs that turn off the certificate check are left out.",
     "Everything else is set up with ACME_DNS_PROVIDER in mailcow.conf and the variables in dns-01.conf next to this file.",
     "The acme container reads this file and publishes it with its settings, so the UI shows the same list."
   ],
@@ -46,7 +47,6 @@
     "dns_creoline": {"name": "creoline", "fields": {"creolineApiToken": "secret", "creolineApiSecret": "secret"}},
     "dns_curanet": {"name": "Curanet.dk", "fields": {"CURANET_AUTHCLIENTID": "secret", "CURANET_AUTHSECRET": "secret"}},
     "dns_cyon": {"name": "cyon.ch", "fields": {"CY_Username": "text", "CY_Password": "secret", "CY_OTP_Secret": "secret"}},
-    "dns_da": {"name": "DirectAdmin Server API", "fields": {"DA_Api": "url"}},
     "dns_ddnss": {"name": "DDNSS.de", "fields": {"DDNSS_Token": "secret"}},
     "dns_desec": {"name": "deSEC.io", "fields": {"DEDYN_TOKEN": "secret"}},
     "dns_df": {"name": "DynDnsFree.de", "fields": {"DF_user": "text", "DF_password": "secret"}},
@@ -69,7 +69,6 @@
     "dns_dynv6": {"name": "DynV6.com", "fields": {"DYNV6_TOKEN": "secret"}},
     "dns_easydns": {"name": "easyDNS.net", "fields": {"EASYDNS_Token": "secret", "EASYDNS_Key": "secret"}},
     "dns_edgecenter": {"name": "EdgeCenter.ru", "fields": {"EDGECENTER_API_KEY": "secret"}},
-    "dns_edgedns": {"name": "Akamai.com Edge DNS", "fields": {"AKAMAI_HOST": "text", "AKAMAI_ACCESS_TOKEN": "secret", "AKAMAI_CLIENT_TOKEN": "secret", "AKAMAI_CLIENT_SECRET": "secret"}},
     "dns_efficientip": {"name": "efficientip.com", "fields": {"EfficientIP_Creds": "secret", "EfficientIP_Server": "text", "EfficientIP_DNS_Name": "text", "EfficientIP_View": "text", "EfficientIP_Token_Key": "secret", "EfficientIP_Token_Secret": "secret"}},
     "dns_eurodns": {"name": "EuroDNS", "fields": {"EURODNS_APP_ID": "text", "EURODNS_API_KEY": "secret", "EURODNS_TTL": "text"}},
     "dns_euserv": {"name": "EUserv.com", "fields": {"EUSERV_Username": "text", "EUSERV_Password": "secret"}},
@@ -105,7 +104,6 @@
     "dns_ionos_cloud": {"name": "IONOS Cloud DNS", "fields": {"IONOS_TOKEN": "secret"}},
     "dns_ipprojects": {"name": "IP-Projects DNS", "fields": {"IPP_Apikey": "secret"}},
     "dns_ipv64": {"name": "IPv64.net", "fields": {"IPv64_Token": "secret"}},
-    "dns_ispconfig": {"name": "ISPConfig Server API", "fields": {"ISPC_User": "text", "ISPC_Password": "secret", "ISPC_Api": "url"}},
     "dns_jd": {"name": "jdcloud.com", "fields": {"JD_ACCESS_KEY_ID": "text", "JD_ACCESS_KEY_SECRET": "secret", "JD_REGION": "text"}},
     "dns_joker": {"name": "Joker.com", "fields": {"JOKER_USERNAME": "text", "JOKER_PASSWORD": "secret"}},
     "dns_kappernet": {"name": "kapper.net", "fields": {"KAPPERNETDNS_Key": "secret", "KAPPERNETDNS_Secret": "secret"}},
@@ -151,7 +149,6 @@
     "dns_online": {"name": "online.net", "fields": {"ONLINE_API_KEY": "secret"}},
     "dns_openprovider": {"name": "OpenProvider.eu", "fields": {"OPENPROVIDER_USER": "text", "OPENPROVIDER_PASSWORDHASH": "secret"}},
     "dns_openprovider_rest": {"name": "OpenProvider (REST)", "fields": {"OPENPROVIDER_REST_USERNAME": "text", "OPENPROVIDER_REST_PASSWORD": "secret"}},
-    "dns_opnsense": {"name": "OPNsense Server", "fields": {"OPNs_Host": "text", "OPNs_Port": "text", "OPNs_Key": "secret", "OPNs_Token": "secret"}},
     "dns_opteamax": {"name": "Opteamax.de", "fields": {"OPTEAMAX_Token": "secret", "OPTEAMAX_Api": "url"}},
     "dns_optidata": {"name": "Optidata Cloud", "fields": {"OPTIDATA_Token": "secret", "OPTIDATA_Api": "url", "OPTIDATA_Location": "text", "OPTIDATA_Zone_ID": "text"}},
     "dns_opusdns": {"name": "OpusDNS.com", "fields": {"OPUSDNS_API_Key": "secret", "OPUSDNS_API_Endpoint": "url", "OPUSDNS_TTL": "text"}},
