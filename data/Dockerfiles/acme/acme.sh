@@ -452,7 +452,7 @@ obtain_certificate(){
   # find orphaned certificates if no errors occurred
   if [[ "${CERT_ERRORS}" == "0" ]]; then
     for EXISTING_CERT in "${EXISTING_CERTS[@]}"; do
-      if [[ ! "`printf '_%s_\n' "${VALIDATED_CERTIFICATES[@]}"`" == *"_${EXISTING_CERT}_"* ]]; then
+      if [[ ! "`printf '_%s_\n' "${VALIDATED_CERTIFICATES[@]}"`" == *"_${EXISTING_CERT}_"* ]] && ! cmp -s "${ACME_BASE}/${EXISTING_CERT}/cert.pem" "${ACME_BASE}/cert.pem"; then
         DATE=$(date +%Y-%m-%d_%H_%M_%S)
         log_f "Found orphaned certificate: ${EXISTING_CERT} - archiving it at ${ACME_BASE}/backups/${EXISTING_CERT}/"
         BACKUP_DIR=${ACME_BASE}/backups/${EXISTING_CERT}/${DATE}
