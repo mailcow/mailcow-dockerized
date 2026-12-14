@@ -98,6 +98,9 @@ class SettingsService
         $known = $normalized + $this->settings->stored($service);
         foreach ($normalized as $name => $value) {
             $selector = $definitions[$name]['selected_by'] ?? null;
+            if (is_string($selector) && !array_key_exists($selector, $known)) {
+                $known[$selector] = $this->reported($service, $selector);
+            }
             $selected = is_string($selector) ? ($known[$selector] ?? null) : null;
             $unknown = $this->types->unknownNames($definitions[$name], $value, $description->info, $selected);
             if (!empty($unknown)) {
@@ -143,6 +146,13 @@ class SettingsService
     private function reload(string $service): bool
     {
         return ($this->pm->command($service, 'reload')['ok'] ?? false) === true;
+    }
+
+    /** The value the container uses for a setting without a stored one (mailcow.conf), null when it cannot be reached */
+    private function reported(string $service, string $name): ?string
+    {
+        $value = $this->pm->command($service, 'status')['settings'][$name]['value'] ?? null;
+        return is_string($value) ? $value : null;
     }
 
     /** Whether an admin asks and the service published its settings */

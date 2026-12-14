@@ -190,7 +190,17 @@ CF_Token=t"], 'service_credential_unknown', ['CF_Token', 'dns_servercow']);
     public function testAccessDataWithoutAKnownDnsApiIsLeftToTheContainer(): void
     {
         $this->repository->expects($this->once())->method('save')->with('acme', ['ACME_DNS_CREDENTIALS' => 'CF_Token=t']);
-        $this->assertTrue($this->service()->save('acme', ['ACME_DNS_CREDENTIALS' => 'CF_Token=t']), 'the API only stands in mailcow.conf');
+        $this->assertTrue($this->service()->save('acme', ['ACME_DNS_CREDENTIALS' => 'CF_Token=t']), 'container down, the API only stands in mailcow.conf');
+    }
+
+    public function testAccessDataAreCheckedAgainstTheDnsApiOfMailcowConf(): void
+    {
+        $this->pm->status = ['ok' => true, 'settings' => ['ACME_DNS_PROVIDER' => ['value' => 'dns_servercow', 'source' => 'env']]];
+        $this->repository->expects($this->once())->method('save');
+        $this->assertRefused(['ACME_DNS_CREDENTIALS' => 'CF_Token=t'], 'service_credential_unknown', ['CF_Token', 'dns_servercow']);
+        $this->assertRefused(['ACME_DNS_CREDENTIALS' => "SERVERCOW_API_Username=https://example.org/u\nSERVERCOW_API_Password=p"],
+            'service_credential_text', ['SERVERCOW_API_Username']);
+        $this->assertTrue($this->service()->save('acme', ['ACME_DNS_CREDENTIALS' => "SERVERCOW_API_Username=u\nSERVERCOW_API_Password=p"]));
     }
 
     public function testWithoutTheDnsApisOfTheContainerNoDnsApiCanBeChosen(): void
