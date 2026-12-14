@@ -18,7 +18,7 @@ use OAuth2\Storage\ClientInterface;
  * The AuthorizeController of bshaffer/oauth2-server-php never reads code_challenge, so the authorization code was
  * stored without it and the token endpoint, which checks the code_verifier only when the code has a challenge,
  * accepted the code without a verifier: a client that sent a challenge was not protected by it. This controller
- * validates the challenge and stores it with the code.
+ * validates the challenge and stores it with the code; PkceAuthorizationCodeGrant is the token endpoint side.
  *
  * PKCE stays optional (unless the server config sets enforce_pkce), so existing OAuth2 apps keep working.
  * Subclasses can require it, or restrict the methods, per client.
@@ -66,25 +66,34 @@ class PkceAuthorizeController extends AuthorizeController
         $method = $request->query('code_challenge_method', $request->request('code_challenge_method'));
 
         if ($challenge === null || $challenge === '') {
-            if ($this->pkceRequired($clientId)) {
-                $response->setError(400, 'invalid_request', 'This client must send a PKCE code challenge');
-                return false;
-            }
-            return true;
+            return $this->pkceRequired($clientId) ? $this->refuse($response, 'This client must send a PKCE code challenge') : true;
         }
-        if (!is_string($challenge) || preg_match('/^[A-Za-z0-9\-._~]{43,128}$/', $challenge) !== 1) {
-            $response->setError(400, 'invalid_request', 'The PKCE code challenge is invalid');
-            return false;
+        // RFC 7636 4.2: 43-128 unreserved characters (\z: a trailing newline does not count as the end)
+        if (!is_string($challenge) || preg_match('/^[A-Za-z0-9\-._~]{43,128}\z/', $challenge) !== 1) {
+            return $this->refuse($response, 'The PKCE code challenge is invalid');
         }
         // RFC 7636 4.3: without a method the challenge is "plain"
         $method = ($method === null || $method === '') ? 'plain' : $method;
         if (!in_array($method, $this->challengeMethods($clientId), true)) {
-            $response->setError(400, 'invalid_request', 'Unsupported PKCE code challenge method');
-            return false;
+            return $this->refuse($response, 'Unsupported PKCE code challenge method');
         }
         $this->codeChallenge = $challenge;
         $this->codeChallengeMethod = $method;
         return true;
+    }
+
+    /**
+     * The authorization error response (RFC 7636 4.4.1): a redirect to the client with error=invalid_request. The
+     * parent has validated the client and its redirect URI; without a supplied one, the client has exactly one.
+     */
+    private function refuse(ResponseInterface $response, string $description): bool
+    {
+        $redirectUri = $this->getRedirectUri();
+        if (empty($redirectUri)) {
+            $redirectUri = $this->clientStorage->getClientDetails($this->getClientId())['redirect_uri'];
+        }
+        $response->setRedirect($this->config['redirect_status_code'], $redirectUri, $this->getState(), 'invalid_request', $description);
+        return false;
     }
 
     /** Whether the client must send a code challenge */
