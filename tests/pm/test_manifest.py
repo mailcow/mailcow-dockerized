@@ -120,6 +120,7 @@ class ManifestTest(unittest.TestCase):
       self.data(settings={'DEMO_VALUE': 5}),
       self.data(settings={'DEMO_VALUE': 'Text'}),
       self.data(settings={'DEMO_VALUE': {'values': ['a']}}),
+      self.data(settings={'DEMO_VALUE': 'path'}),
       self.data(jobs=[{'name': 'demo', 'command': []}]),
       self.data(jobs=[{'name': 'demo', 'command': '/bin/true'}]),
       self.data(jobs=[{'name': 'demo', 'command': ['/bin/true'], 'next_run': {'x': 1}}]),

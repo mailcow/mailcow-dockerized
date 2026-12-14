@@ -38,7 +38,7 @@ def rows(service):
 
 
 manifest = Manifest.load(manifest_path)
-settings = Settings(manifest.service, manifest.settings, {'PATH': '/usr/bin:/bin', 'DEMO_VALUE': 'env'}, rows)
+settings = Settings(manifest.service, manifest.definitions, {'PATH': '/usr/bin:/bin', 'DEMO_VALUE': 'env'}, rows)
 sys.exit(Supervisor(manifest, settings, socket_path, grace=2, publish=publish).run())
 '''
 
@@ -81,7 +81,7 @@ class SchedulingTest(unittest.TestCase):
       'settings': {'DEMO_VALUE': 'text'},
       'jobs': [{'name': 'demo', 'command': ['/bin/true'], 'next_run': {'0': 100, '4': None}, 'next_run_default': 30}],
     })
-    settings = Settings('demo', ['DEMO_VALUE'], {'DEMO_VALUE': 'env'}, lambda service: self.rows)
+    settings = Settings('demo', manifest.definitions, {'DEMO_VALUE': 'env'}, lambda service: self.rows)
     self.clock = Clock()
     self.pm = Supervisor(manifest, settings, '/nonexistent', clock=self.clock, wall=self.clock)
     self.job = self.pm.jobs['demo']
@@ -150,7 +150,7 @@ class SchedulingTest(unittest.TestCase):
         'service': 'demo', 'settings': {'DEMO_VALUE': 'text'},
         'jobs': [{'name': 'demo', 'command': ['/bin/true'], 'next_run': {'0': 1000, '4': None}, 'next_run_default': 30, 'next_run_file': path}],
       })
-      pm = Supervisor(manifest, Settings('demo', ['DEMO_VALUE'], {}, lambda service: []), '/nonexistent', clock=self.clock, wall=self.clock)
+      pm = Supervisor(manifest, Settings('demo', manifest.definitions, {}, lambda service: []), '/nonexistent', clock=self.clock, wall=self.clock)
       job = pm.jobs['demo']
       pm.load_settings()
       for content, code, due in (('120', 0, 1120.0), ('5000', 0, 2000.0), ('120', 1, 1030.0), ('120', 4, None), ('x', 0, 2000.0)):
@@ -167,7 +167,7 @@ class SchedulingTest(unittest.TestCase):
 
   def test_secrets_are_not_in_the_status(self):
     manifest = Manifest.parse({'service': 'demo', 'settings': {'DEMO_VALUE': 'text', 'DEMO_KEY': 'secret'}})
-    pm = Supervisor(manifest, Settings('demo', ['DEMO_VALUE', 'DEMO_KEY'], {'DEMO_KEY': 'hidden'}, lambda service: [('demo', 'DEMO_VALUE', 'db')]),
+    pm = Supervisor(manifest, Settings('demo', manifest.definitions, {'DEMO_KEY': 'hidden'}, lambda service: [('demo', 'DEMO_VALUE', 'db')]),
                     '/nonexistent', clock=self.clock, wall=self.clock)
     pm.load_settings()
     status = json.dumps(pm.status({}))
@@ -178,11 +178,42 @@ class SchedulingTest(unittest.TestCase):
   def test_unknown_job(self):
     self.assertEqual(self.pm.commands.handle({'cmd': 'run', 'job': 'other'}), {'ok': False, 'error': 'unknown job other'})
 
+  def test_values_of_another_form_are_ignored(self):
+    self.rows = [('demo', 'DEMO_VALUE', 'a b')]
+    output = io.StringIO()
+    with contextlib.redirect_stdout(output):
+      self.pm.load_settings()
+    self.assertTrue(self.pm.ready)
+    self.assertEqual(self.pm.settings.env['DEMO_VALUE'], 'env')
+    self.assertEqual(self.pm.status({})['settings_error'], 'values of another form ignored: DEMO_VALUE')
+    self.assertIn('values of another form ignored: DEMO_VALUE', output.getvalue())
+    self.rows = [('demo', 'DEMO_VALUE', 'db')]
+    with contextlib.redirect_stdout(io.StringIO()):
+      self.pm.load_settings()
+    self.assertIsNone(self.pm.status({})['settings_error'])
+    self.assertEqual(self.pm.settings.env['DEMO_VALUE'], 'db')
+
+  def test_a_failing_request_gets_an_answer(self):
+    replies = []
+
+    class Server:
+      def receive(self):
+        return 'connection', {'cmd': 'ping'}
+
+      def reply(self, connection, answer):
+        replies.append(answer)
+
+    def broken(request):
+      raise RecursionError('too deep')
+    self.pm.commands.handle = broken
+    self.pm.control(Server())
+    self.assertEqual(replies, [{'ok': False, 'error': 'RecursionError: too deep'}])
+
 
 class PublishSchedulingTest(unittest.TestCase):
   def setUp(self):
     manifest = Manifest.parse({'service': 'demo', 'settings': {'DEMO_VALUE': 'text'}})
-    settings = Settings('demo', ['DEMO_VALUE'], {'PATH': '/usr/bin:/bin'}, lambda service: [])
+    settings = Settings('demo', manifest.definitions, {'PATH': '/usr/bin:/bin'}, lambda service: [])
     self.clock = Clock()
     self.pm = Supervisor(manifest, settings, '/nonexistent', clock=self.clock, wall=self.clock, publish=['/bin/true'])
 

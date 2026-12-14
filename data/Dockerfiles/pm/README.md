@@ -32,7 +32,9 @@ publishing run next to it, so signals and other requests are handled at once.
 
 - `settings`: names the database may set, each with its type. Anything else (`PATH`, database access, hostname)
   always comes from the environment. The UI and the API accept exactly these names and check the values by type
-  (`Mailcow\ServiceSettings\Types`, a new type needs its check there):
+  (`Mailcow\ServiceSettings\Types`). mailcow-pm checks the stored values again with the same rules
+  (`mailcow_pm/Types.py`) and ignores a value of another form (`settings_error` in `status`); a new type needs its
+  check in both:
   - `bool`, `hosts`, `url` (https), `email`, `text`, `pem` (certificates) and `secret`,
   - `choice`: `{"type": "choice", "values": [...]}`, or `"values_from": "<key>"` for the entries the describe
     command lists under that key,
@@ -85,7 +87,7 @@ mailcow-pm loads it at start and calls `register()`:
 ```python
 from mailcow_pm.Service import Exec
 
-MAILBOX = r'[a-z0-9][^\s/\\\'"]*@[a-z0-9.-]+'
+MAILBOX = r'[a-z0-9][a-z0-9._+-]*@[a-z0-9.-]+'
 
 
 def sieve_list(args):
@@ -104,7 +106,8 @@ def register(commands):
 - `commands.add(name, handler, argument=pattern, ...)`: a request must give every argument as a string that matches
   its pattern as a whole, otherwise the handler does not run. A pattern in a list (`ids=['[A-F0-9]+']`) takes a list
   of such strings. Arguments the command does not name are refused. Keep the patterns tight: no leading `-`, so a
-  value can never be read as an option of the program.
+  value can never be read as an option of the program, and no `*` or `?` where the program reads them as wildcards
+  (`doveadm -u`).
 - The handler returns the answer as a dict or an `Exec`: a command line as a list (never a shell string built from
   arguments), run with the settings of the service as environment. The answer is then
   `{"ok": exit == 0, "exit": ..., "stdout": ..., "stderr": ...}`.

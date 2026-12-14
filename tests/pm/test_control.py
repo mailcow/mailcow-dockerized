@@ -1,5 +1,6 @@
 import os
 import select
+import socket
 import tempfile
 import threading
 import unittest
@@ -74,6 +75,31 @@ class SocketServerTest(unittest.TestCase):
 
   def test_only_root_may_connect(self):
     self.assertEqual(os.stat(self.path).st_mode & 0o777, 0o600)
+
+  def test_the_umask_stays(self):
+    before = os.umask(0o022)
+    os.umask(before)
+    server = SocketServer(self.path + '.2', Commands())
+    self.addCleanup(server.close)
+    after = os.umask(before)
+    self.assertEqual(after, before)
+
+  def test_deeply_nested_request(self):
+    answers = []
+
+    def client():
+      with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
+        s.settimeout(5)
+        s.connect(self.path)
+        s.sendall(b'{"cmd": "ping", "args": ' + b'[' * 30000 + b']' * 30000 + b'}\n')
+        answers.append(s.recv(65536))
+    thread = threading.Thread(target=client)
+    thread.start()
+    select.select([self.server.sock], [], [], 5)
+    self.server.handle()
+    thread.join(5)
+    self.assertEqual(answers, [b'{"ok": false, "error": "invalid request"}\n'])
+    self.assertEqual(self.exchange({'cmd': 'ping'}), {'ok': True, 'cmd': 'ping'})
 
   def test_stale_socket_is_replaced(self):
     self.server.close()

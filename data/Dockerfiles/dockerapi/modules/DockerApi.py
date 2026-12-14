@@ -304,7 +304,7 @@ class DockerApi:
   # api call: container_post - post_action: exec - cmd: pm - task: run
   def container_post__exec__pm__run(self, request_json, **kwargs):
     job = str(request_json.get('job', ''))
-    if job and not re.match(r'^[a-z0-9][a-z0-9-]*$', job):
+    if job and not re.fullmatch(r'[a-z0-9][a-z0-9-]*', job):
       return Response(content=json.dumps({'ok': False, 'error': 'invalid job name'}, indent=4), media_type="application/json")
     return self.exec_pm(['run'] + ([job] if job else []), **kwargs)
   # api call: container_post - post_action: exec - cmd: pm - task: status
@@ -314,7 +314,7 @@ class DockerApi:
   def container_post__exec__pm__call(self, request_json, **kwargs):
     command = str(request_json.get('command', ''))
     args = request_json.get('args', {})
-    if not re.match(r'^[a-z0-9][a-z0-9-]*$', command) or not isinstance(args, dict):
+    if not re.fullmatch(r'[a-z0-9][a-z0-9-]*', command) or not isinstance(args, dict):
       return Response(content=json.dumps({'ok': False, 'error': 'invalid command'}, indent=4), media_type="application/json")
     return self.exec_pm(['call', command, json.dumps(args)], **kwargs)
   # api call: container_post - post_action: exec - cmd: sieve - task: list

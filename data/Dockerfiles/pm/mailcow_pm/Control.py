@@ -38,7 +38,11 @@ class SocketServer:
     if os.path.exists(path):
       os.unlink(path)
     self.sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-    self.sock.bind(path)
+    umask = os.umask(0o177)
+    try:
+      self.sock.bind(path)
+    finally:
+      os.umask(umask)
     os.chmod(path, 0o600)
     self.sock.listen(8)
     self.sock.setblocking(False)
@@ -62,7 +66,7 @@ class SocketServer:
       return None
     try:
       request = json.loads(data)
-    except ValueError:
+    except (ValueError, RecursionError):
       request = None
     return connection, request
 

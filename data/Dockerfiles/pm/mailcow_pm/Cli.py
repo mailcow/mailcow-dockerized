@@ -32,7 +32,7 @@ def main(argv=None):
   if args.command == 'start':
     manifest = Manifest.load(args.manifest)
     env = dict(os.environ)
-    settings = Settings(manifest.service, manifest.settings, env, ServiceSettingsTable(env))
+    settings = Settings(manifest.service, manifest.definitions, env, ServiceSettingsTable(env))
     return Supervisor(manifest, settings, args.socket,
                       publish=[os.path.abspath(sys.argv[0]), 'publish', '--manifest', args.manifest]).run()
 

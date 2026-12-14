@@ -152,7 +152,10 @@ class Supervisor:
     except Exception as e:
       self.settings_error = f'{type(e).__name__}: {e}'
       raise
-    self.settings_error = None
+    error = f'values of another form ignored: {", ".join(self.settings.invalid)}' if self.settings.invalid else None
+    if error and error != self.settings_error:
+      log(error)
+    self.settings_error = error
     self.settings_loaded = round(self.wall())
     if changed:
       if self.ready:
@@ -341,11 +344,14 @@ class Supervisor:
     if received is None:
       return
     connection, request = received
-    answer = self.commands.handle(request)
-    if isinstance(answer, Exec):
-      self.start_call(request['cmd'], answer, connection)
-    else:
-      server.reply(connection, answer)
+    try:
+      answer = self.commands.handle(request)
+      if isinstance(answer, Exec):
+        self.start_call(request['cmd'], answer, connection)
+        return
+    except Exception as e:
+      answer = {'ok': False, 'error': f'{type(e).__name__}: {e}'}
+    server.reply(connection, answer)
 
   # Main loop
 

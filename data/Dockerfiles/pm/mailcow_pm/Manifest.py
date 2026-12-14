@@ -1,6 +1,8 @@
 import json
 import re
 
+from mailcow_pm.Types import TYPES
+
 NAME = re.compile(r'^[a-z0-9][a-z0-9-]*$')
 SETTING = re.compile(r'^[A-Z][A-Z0-9_]*$')
 TYPE = re.compile(r'^[a-z][a-z0-9_]*$')
@@ -99,6 +101,8 @@ class Manifest:
       definition = {'type': definition}
     if not isinstance(definition, dict) or not isinstance(definition.get('type'), str) or not TYPE.match(definition['type']):
       raise ManifestError(f'setting {name}: a type name or an object with type is needed')
+    if definition['type'] not in TYPES:
+      raise ManifestError(f'setting {name}: unknown type {definition["type"]}')
     return definition
 
   @classmethod

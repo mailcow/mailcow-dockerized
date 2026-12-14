@@ -7,7 +7,7 @@ class SettingsTest(unittest.TestCase):
   def setUp(self):
     self.rows = []
     self.env = {'A': 'env-a', 'B': 'env-b', 'PATH': '/bin'}
-    self.settings = Settings('acme', ['A', 'B', 'C'], self.env, lambda service: self.rows)
+    self.settings = Settings('acme', {'A': {'type': 'text'}, 'B': {'type': 'text'}, 'C': {'type': 'text'}}, self.env, lambda service: self.rows)
 
   def test_environment_without_rows(self):
     self.assertTrue(self.settings.load())
@@ -52,6 +52,20 @@ class SettingsTest(unittest.TestCase):
     self.rows = [('acme', 'B', '')]
     self.settings.load()
     self.assertFalse(self.settings.public(['B'])['B']['set'])
+
+  def test_values_of_another_form_are_ignored(self):
+    settings = Settings('acme', {'A': {'type': 'hosts'}, 'B': {'type': 'url'}, 'C': {'type': 'bool'}}, self.env, lambda service: self.rows)
+    self.rows = [('global', 'A', 'mail.example.org'), ('acme', 'A', '*'), ('acme', 'B', 'https://acme.example.org/../x'), ('acme', 'C', 'yes')]
+    self.assertTrue(settings.load())
+    self.assertEqual(settings.env['A'], 'mail.example.org', 'the global value applies')
+    self.assertEqual(settings.env['B'], 'env-b', 'the environment applies')
+    self.assertNotIn('C', settings.env)
+    self.assertEqual(settings.invalid, ['A', 'B', 'C'])
+    self.assertEqual(settings.values['A'], {'value': 'mail.example.org', 'source': 'global'})
+    self.rows = [('acme', 'A', 'mail.example.org,*.example.org,smtp.*'), ('acme', 'C', 'y')]
+    self.assertTrue(settings.load())
+    self.assertEqual(settings.invalid, [])
+    self.assertEqual(settings.env['A'], 'mail.example.org,*.example.org,smtp.*')
 
   def test_error_keeps_the_previous_environment(self):
     self.rows = [('acme', 'A', 'db-a')]
