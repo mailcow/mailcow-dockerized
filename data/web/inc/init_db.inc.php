@@ -1630,6 +1630,55 @@ function init_db_schema()
           )
         ),
         "attr" => "ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 ROW_FORMAT=DYNAMIC"
+      ),
+      // OAuth2 clients of the MCP server (mcp-mailcow), registered via /oauth/register (Mailcow\Mcp)
+      "mcp_clients" => array(
+        "cols" => array(
+          "client_id" => "VARCHAR(80) NOT NULL",
+          "client_name" => "VARCHAR(255) NOT NULL DEFAULT ''",
+          "client_uri" => "VARCHAR(2000) DEFAULT NULL",
+          "token_endpoint_auth_method" => "VARCHAR(32) NOT NULL DEFAULT 'client_secret_basic'",
+          "created" => "DATETIME(0) NOT NULL DEFAULT NOW(0)"
+        ),
+        "keys" => array(
+          "primary" => array(
+            "" => array("client_id")
+          ),
+          "fkey" => array(
+            "fk_mcp_clients_oauth_client" => array(
+              "col" => "client_id",
+              "ref" => "oauth_clients.client_id",
+              "delete" => "CASCADE",
+              "update" => "NO ACTION"
+            )
+          )
+        ),
+        "attr" => "ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 ROW_FORMAT=DYNAMIC"
+      ),
+      // What MCP agents did: connect/disconnect (mailcow UI) and tool calls (mcp-mailcow), see Mailcow\Mcp
+      "mcp_audit_log" => array(
+        "cols" => array(
+          "id" => "BIGINT NOT NULL AUTO_INCREMENT",
+          "username" => "VARCHAR(255) NOT NULL",
+          "client_id" => "VARCHAR(80) DEFAULT NULL",
+          "client_name" => "VARCHAR(255) NOT NULL DEFAULT ''",
+          "event" => "ENUM('connect', 'disconnect', 'tool_call') NOT NULL",
+          "tool" => "VARCHAR(100) DEFAULT NULL",
+          "summary" => "VARCHAR(1000) NOT NULL DEFAULT ''",
+          "status" => "ENUM('success', 'error', 'denied') NOT NULL DEFAULT 'success'",
+          "remote_ip" => "VARCHAR(50) DEFAULT NULL",
+          "created" => "DATETIME(0) NOT NULL DEFAULT NOW(0)"
+        ),
+        "keys" => array(
+          "primary" => array(
+            "" => array("id")
+          ),
+          "key" => array(
+            "username_created" => array("username", "created"),
+            "created" => array("created")
+          )
+        ),
+        "attr" => "ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 ROW_FORMAT=DYNAMIC"
       )
     );
 

@@ -499,7 +499,16 @@
         "syncjob_max_parallel": "Max. parallele Sync-Prozesse",
         "syncjob_max_parallel_info": "Wie viele Sync-Jobs gleichzeitig laufen dürfen (1-32).",
         "syncjob_max_kb_per_second": "Bandbreiten-Limit pro Prozess (KB/s)",
-        "syncjob_max_kb_per_second_info": "0 = unbegrenzt. Begrenzt jeden Sync-Prozess in KB/s; ein Job-Limit (Bytes/s) wird hierdurch zusätzlich begrenzt. Gesamt ≈ dieser Wert × parallele Prozesse."
+        "syncjob_max_kb_per_second_info": "0 = unbegrenzt. Begrenzt jeden Sync-Prozess in KB/s; ein Job-Limit (Bytes/s) wird hierdurch zusätzlich begrenzt. Gesamt ≈ dieser Wert × parallele Prozesse.",
+        "mcp_active_users": "Verbundene Benutzer",
+        "mcp_client_name": "Agent",
+        "mcp_client_type": "Client-Typ",
+        "mcp_clients": "MCP-Clients (KI-Agenten)",
+        "mcp_clients_info": "KI-Agenten registrieren sich selbst am MCP-Server <code>%s</code> (Dynamic Client Registration) und erhalten erst Zugriff, wenn ein Postfach-Benutzer dies auf der Zustimmungsseite erlaubt. Clients, die innerhalb von 24 Stunden kein Benutzer verbunden hat, werden automatisch entfernt. Das Entfernen eines Clients beendet den Zugriff aller seiner Benutzer sofort.",
+        "mcp_confidential_client": "Vertraulich (mit Secret)",
+        "mcp_created": "Registriert",
+        "mcp_public_client": "Öffentlich (PKCE)",
+        "mcp_redirect_hosts": "Kehrt zurück zu"
     },
     "danger": {
         "access_denied": "Zugriff verweigert oder unvollständige/ungültige Daten",
@@ -691,7 +700,8 @@
         "imapsync_custom_param_value": "Ungültiger Wert für die imapsync-Option %s (Wert fehlt, Wert bei einem Schalter oder nicht erlaubter Wert)",
         "imapsync_job_running": "Sync-Job %s läuft gerade und kann nicht als Nächstes eingeplant werden",
         "imapsync_user1_invalid": "Ungültiger Benutzername an der Quelle",
-        "imapsync_max_kb_per_second_invalid": "Das Bandbreitenlimit muss zwischen 0 und 10485760 KB/s liegen"
+        "imapsync_max_kb_per_second_invalid": "Das Bandbreitenlimit muss zwischen 0 und 10485760 KB/s liegen",
+        "mcp_client_unknown": "MCP-Client %s existiert nicht"
     },
     "datatables": {
         "collapse_all": "Alle Einklappen",
@@ -1213,7 +1223,12 @@
         "permit": "Anwendung autorisieren",
         "profile": "Profil",
         "profile_desc": "Persönliche Informationen anzeigen: Benutzername, Name, Erstellzeitpunkt, Änderungszeitpunkt, Status",
-        "scope_ask_permission": "Eine Anwendung hat um die folgenden Berechtigungen gebeten"
+        "scope_ask_permission": "Eine Anwendung hat um die folgenden Berechtigungen gebeten",
+        "mcp_ask_permission": "Der KI-Agent <b>%s</b> bittet über den MCP-Server dieses mailcow um Zugriff auf Ihr Postfach.",
+        "mcp_hint": "Jede Aktion des Agenten wird in Ihrem Audit-Log aufgezeichnet. Sie können den Agenten jederzeit in Ihren Einstellungen unter \"KI-Agenten\" trennen.",
+        "mcp_mailbox": "Postfach",
+        "mcp_mailbox_desc": "E-Mails lesen und durchsuchen, E-Mails in Ihrem Namen senden, Nachrichten verschieben, markieren und löschen, Kontodetails lesen.",
+        "mcp_redirect": "Kehrt zurück zu"
     },
     "quarantine": {
         "action": "Aktion",
@@ -1391,7 +1406,9 @@
         "imapsync_source_deleted": "Sync-Quelle %s wurde gelöscht",
         "imapsync_source_token_refreshed": "OAuth-Token für %s wurde erneuert",
         "max_parallel_saved": "Sync-Job-Einstellungen gespeichert",
-        "imapsync_run_next_done": "%s Sync-Job(s) an den Anfang der Warteschlange gesetzt"
+        "imapsync_run_next_done": "%s Sync-Job(s) an den Anfang der Warteschlange gesetzt",
+        "mcp_agent_disconnected": "Agent %s wurde von Ihrem Postfach getrennt",
+        "mcp_client_removed": "MCP-Client %s wurde entfernt, alle Sitzungen wurden beendet"
     },
     "tfa": {
         "authenticators": "Authentikatoren",
@@ -1716,7 +1733,26 @@
         "year": "Jahr",
         "years": "Jahren",
         "open_logs": "Öffne Logs",
-        "pushover_sound": "Ton"
+        "pushover_sound": "Ton",
+        "mcp_agent": "Agent",
+        "mcp_agent_returns_to": "Kehrt zurück zu",
+        "mcp_agents": "KI-Agenten",
+        "mcp_agents_connected": "Verbundene Agenten",
+        "mcp_agents_hint": "KI-Agenten wie Claude verbinden sich über den MCP-Server <code>%s</code> mit Ihrem Postfach. Fügen Sie diese URL im Agenten als benutzerdefinierten Connector hinzu und melden Sie sich mit Ihrem Postfach an. Trennen beendet den Zugriff des Agenten sofort.",
+        "mcp_audit_hint": "Alles, was die Agenten mit Ihrem Postfach getan haben, neueste zuerst. Nachrichteninhalte werden nie aufgezeichnet.",
+        "mcp_audit_log": "Audit-Log",
+        "mcp_connected": "Verbunden",
+        "mcp_details": "Details",
+        "mcp_disconnect": "Trennen",
+        "mcp_event": "Ereignis",
+        "mcp_event_connect": "Verbunden",
+        "mcp_event_disconnect": "Getrennt",
+        "mcp_event_tool_call": "Aktion",
+        "mcp_ip": "IP",
+        "mcp_last_used": "Zuletzt verwendet",
+        "mcp_status": "Ergebnis",
+        "mcp_time": "Zeit",
+        "mcp_tool": "Aktion"
     },
     "warning": {
         "cannot_delete_self": "Kann derzeit eingeloggten Benutzer nicht entfernen",

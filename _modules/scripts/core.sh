@@ -118,9 +118,15 @@ check_online_status() {
 prefetch_images() {
   [[ -z ${BRANCH} ]] && { echo -e "\e[33m\nUnknown branch...\e[0m"; exit 1; }
   git fetch origin #${BRANCH}
+  # Images of services with a build: section (e.g. mcp-mailcow) are built locally when they cannot be pulled
+  BUILDABLE_IMAGES=($(git show "origin/${BRANCH}:docker-compose.yml" | awk '/^    [a-z0-9-]+:$/ { image="" } /^      image:/ { image=$2 } /^      build:/ && image != "" { print image }'))
   while read image; do
     RET_C=0
     until docker pull "${image}"; do
+      if [[ " ${BUILDABLE_IMAGES[*]} " =~ " ${image} " ]]; then
+        echo -e "\e[33m\n$image is not published, it will be built locally\e[0m"
+        break
+      fi
       RET_C=$((RET_C + 1))
       echo -e "\e[33m\nError pulling $image, retrying...\e[0m"
       [ ${RET_C} -gt 3 ] && { echo -e "\e[31m\nToo many failed retries, exiting\e[0m"; exit 1; }

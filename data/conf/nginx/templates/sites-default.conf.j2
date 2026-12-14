@@ -85,6 +85,32 @@ location ^~ /.well-known/mta-sts.txt {
     fastcgi_param PATH_INFO $fastcgi_path_info;
 }
 
+{% if not SKIP_MCP %}
+# MCP server (mcp-mailcow) for AI agents, see Mailcow\Mcp. OAuth2 authorization server metadata (RFC 8414)
+location = /.well-known/oauth-authorization-server {
+    allow all;
+    fastcgi_pass {{ PHPFPMHOST }}:9002;
+    include /etc/nginx/fastcgi_params;
+    fastcgi_param SCRIPT_FILENAME $document_root/oauth/metadata.php;
+    fastcgi_param REMOTE_ADDR $mailcow_client_ip;
+}
+# Protected resource metadata (RFC 9728) and the streamable HTTP endpoint
+location ~ ^/(\.well-known/oauth-protected-resource(/mcp)?|mcp/?)$ {
+    # Resolved per request: nginx starts even while mcp-mailcow is down
+    resolver 127.0.0.11 valid=10s ipv6=off;
+    set $mcp_upstream http://{{ MCPHOST | default('mcp-mailcow') }}:8000;
+    proxy_pass $mcp_upstream;
+    proxy_http_version 1.1;
+    proxy_set_header Host $http_host;
+    proxy_set_header Connection "";
+    proxy_set_header X-Real-IP $remote_addr;
+    proxy_set_header X-Forwarded-Proto https;
+    proxy_buffering off;
+    proxy_read_timeout 300s;
+    client_max_body_size 10m;
+}
+{% endif %}
+
 rewrite ^/.well-known/caldav$ /SOGo/dav/ permanent;
 rewrite ^/.well-known/carddav$ /SOGo/dav/ permanent;
 

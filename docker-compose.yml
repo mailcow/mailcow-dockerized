@@ -1,5 +1,5 @@
 # Version of the database schema
-x-db-version: &db_version DB_VERSION=02112026_1600
+x-db-version: &db_version DB_VERSION=14122026_1200
 
 services:
 
@@ -182,6 +182,9 @@ services:
         - SKIP_CLAMD=${SKIP_CLAMD:-n}
         - SKIP_OLEFY=${SKIP_OLEFY:-n}
         - SKIP_SOGO=${SKIP_SOGO:-n}
+        - SKIP_MCP=${SKIP_MCP:-y}
+        - MCP_BASE_URL=${MCP_BASE_URL:-}
+        - HTTPS_PORT=${HTTPS_PORT:-443}
         - ALLOW_ADMIN_EMAIL_LOGIN=${ALLOW_ADMIN_EMAIL_LOGIN:-n}
         - MASTER=${MASTER:-y}
         - DEV_MODE=${DEV_MODE:-n}
@@ -428,7 +431,7 @@ services:
         - php-fpm-mailcow
         - sogo-mailcow
         - rspamd-mailcow
-      image: ghcr.io/mailcow/nginx:1.30.7-1
+      image: ghcr.io/mailcow/nginx:1.30.7-2
       dns:
         - ${IPV4_NETWORK:-172.22.1}.254
       environment:
@@ -439,6 +442,7 @@ services:
         - TZ=${TZ}
         - SKIP_SOGO=${SKIP_SOGO:-n}
         - SKIP_RSPAMD=${SKIP_RSPAMD:-n}
+        - SKIP_MCP=${SKIP_MCP:-y}
         - ENABLE_IPV6=${ENABLE_IPV6:-true}
         - HTTP_REDIRECT=${HTTP_REDIRECT:-n}
         - PHPFPMHOST=${PHPFPMHOST:-}
@@ -649,6 +653,39 @@ services:
         mailcow-network:
           aliases:
             - olefy
+
+    mcp-mailcow:
+      image: ghcr.io/mailcow/mcp:1.00
+      # Built locally when the image cannot be pulled
+      build: ./data/Dockerfiles/mcp
+      depends_on:
+        - mysql-mailcow
+        - dovecot-mailcow
+        - postfix-mailcow
+      restart: always
+      dns:
+        - ${IPV4_NETWORK:-172.22.1}.254
+      environment:
+        - TZ=${TZ}
+        - SKIP_MCP=${SKIP_MCP:-y}
+        - MCP_BASE_URL=${MCP_BASE_URL:-}
+        - MCP_AUDIT_RETENTION_DAYS=${MCP_AUDIT_RETENTION_DAYS:-90}
+        - MCP_DISABLE_API_KEYS=${MCP_DISABLE_API_KEYS:-n}
+        - MAILCOW_HOSTNAME=${MAILCOW_HOSTNAME}
+        - HTTPS_PORT=${HTTPS_PORT:-443}
+        - DBNAME=${DBNAME}
+        - DBUSER=${DBUSER}
+        - DBPASS=${DBPASS}
+        - DOVECOT_MASTER_USER=${DOVECOT_MASTER_USER:-}
+        - DOVECOT_MASTER_PASS=${DOVECOT_MASTER_PASS:-}
+      volumes:
+        - mysql-socket-vol-1:/var/run/mysqld/:z
+        # sieve.creds: the Dovecot master login dovecot-mailcow creates on start
+        - ./data/conf/sogo/:/etc/sogo/:ro,z
+      networks:
+        mailcow-network:
+          aliases:
+            - mcp
 
     ofelia-mailcow:
       image: mcuadros/ofelia:latest
