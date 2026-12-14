@@ -8,12 +8,8 @@ log_f() {
   elif [[ ${2} != "redis_only" ]]; then
     echo "$(date) - ${1}"
   fi
-  if [[ ${3} == "b64" ]]; then
-    ${REDIS_CMDLINE} LPUSH ACME_LOG "{\"time\":\"$(date +%s)\",\"message\":\"base64,$(printf '%s' "${MAILCOW_HOSTNAME} - ${1}")\"}" > /dev/null
-  else
-    ${REDIS_CMDLINE} LPUSH ACME_LOG "{\"time\":\"$(date +%s)\",\"message\":\"$(printf '%s' "${MAILCOW_HOSTNAME} - ${1}" | \
-      tr '%&;$"[]{}-\r\n' ' ')\"}" > /dev/null
-  fi
+  ${REDIS_CMDLINE} LPUSH ACME_LOG "{\"time\":\"$(date +%s)\",\"message\":\"$(printf '%s' "${MAILCOW_HOSTNAME} - ${1}" | \
+    tr '%&;$"[]{}-\r\n' ' ')\"}" > /dev/null
 }
 
 verify_email(){
@@ -309,6 +305,7 @@ issued_by_acme_client(){
 
 # CA certificate of an own ACME service (mailcow UI or /etc/acme/ca.pem), trusted next to the system CAs
 install_acme_ca(){
+  is_custom_acme_server || return 0
   local PEM="${ACME_CA_CERT}"
   if [[ -z "${PEM}" && -s /etc/acme/ca.pem ]]; then
     PEM="$(cat /etc/acme/ca.pem)"
@@ -321,7 +318,8 @@ install_acme_ca(){
 
 write_key(){
   local FILE=${1}; shift
-  "$@" > "${FILE}.tmp" 2> /dev/null && [[ -s "${FILE}.tmp" ]] && chmod 600 "${FILE}.tmp" && mv -f "${FILE}.tmp" "${FILE}"
+  rm -f "${FILE}.tmp"
+  (umask 077; "$@" > "${FILE}.tmp" 2> /dev/null) && [[ -s "${FILE}.tmp" ]] && mv -f "${FILE}.tmp" "${FILE}"
 }
 
 # acme.sh with the home of mailcow; it signs the CSRs of mailcow in csr/, as it ignores a CSR when the folder of the
@@ -350,11 +348,13 @@ csr_subject(){
   fi
 }
 
-# The directory of an own ACME service answers; logs the error otherwise instead of the retries of acme.sh
+# The directory of an own ACME service answers; logs the error otherwise instead of the retries of acme.sh. Answers and
+# errors of the service only go to the container log, the address is set in the mailcow UI.
 check_acme_server(){
   local ERROR
   if ! ERROR=$(curl -sS --max-time 15 -o /dev/null "$(acme_server)" 2>&1); then
-    log_f "Cannot reach the ACME service $(acme_server): ${ERROR}"
+    log_f "Cannot reach the ACME service $(acme_server), the log of the acme container shows why"
+    echo "${ERROR}"
     return 1
   fi
 }
@@ -377,7 +377,8 @@ acme_sh_register(){
   log_f "Registering the acme.sh account at $(acme_server)"
   local RESPONSE
   if ! RESPONSE=$(acme_sh "${ARGS[@]}" 2>&1); then
-    log_f "Failed to register the acme.sh account: ${RESPONSE}"
+    log_f "Failed to register the acme.sh account, the log of the acme container shows why"
+    echo "${RESPONSE}"
     return 1
   fi
   mkdir -p "$(dirname ${MARKER})"

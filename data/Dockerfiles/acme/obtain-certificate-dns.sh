@@ -162,8 +162,6 @@ for TRY in 1 2; do
   [[ ${SUCCESS} -ne 0 && ${TRY} -eq 1 ]] && is_custom_acme_server && acme_account_lost "${ACME_RESPONSE}" && acme_sh_register && continue
   break
 done
-ACME_RESPONSE_B64=$(echo "${ACME_RESPONSE}" | openssl enc -e -A -base64)
-log_f "${ACME_RESPONSE_B64}" redis_only b64
 
 case "$SUCCESS" in
   0)

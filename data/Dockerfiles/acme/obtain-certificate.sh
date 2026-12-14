@@ -9,6 +9,9 @@
 
 source /srv/functions.sh
 
+# no pathname expansion of names, as in obtain-certificate-dns.sh
+set -f
+
 CERT_DOMAINS=(${DOMAINS[@]})
 CERT_DOMAIN=${CERT_DOMAINS[0]}
 ACME_BASE=/var/lib/acme
@@ -119,8 +122,6 @@ else
     --acme-dir /var/www/acme/ 2>&1 > /tmp/_cert.pem | tee /dev/fd/5; exit ${PIPESTATUS[0]})
   SUCCESS="$?"
 fi
-ACME_RESPONSE_B64=$(echo "${ACME_RESPONSE}" | openssl enc -e -A -base64)
-log_f "${ACME_RESPONSE_B64}" redis_only b64
 case "$SUCCESS" in
   0) # cert requested
     log_f "Deploying certificate ${CERT}..."
@@ -136,7 +137,7 @@ case "$SUCCESS" in
       mv -f /tmp/_cert.pem ${CERT}
       echo -n ${CERT_DOMAINS[*]} > ${DOMAINS_FILE}
       remember_certificate ${ACME_BASE}/${CERT_DOMAIN} ${CERT}
-      rm /var/www/acme/* 2> /dev/null
+      find /var/www/acme -mindepth 1 -maxdepth 1 -type f -delete 2> /dev/null
       log_f "Certificate successfully obtained"
       exit ${RETURN}
     else
