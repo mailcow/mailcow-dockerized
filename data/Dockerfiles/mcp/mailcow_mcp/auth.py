@@ -3,7 +3,8 @@
 Two kinds of callers:
 - mailbox users: an access token of the mailcow OAuth2 server, issued to an MCP client (table `mcp_clients`,
   registered via /oauth/register). Tokens of other OAuth2 apps are refused, so a token handed to some app for
-  "profile" never opens the mailbox. The mailbox must be active.
+  "profile" never opens the mailbox. The mailbox and its domain must be active and the mailbox must have IMAP
+  access (the Dovecot master login skips the checks of a normal login); sending also needs SMTP access.
 - admins: a mailcow API key (Authorization: Bearer <key>), for MCP clients that can send headers (e.g. Claude Code).
   It only unlocks the admin tools, which call the mailcow API with the same key: mailcow itself checks the IP
   allow list and read-only/read-write access on every call. Disabled with MCP_DISABLE_API_KEYS=y.
@@ -51,10 +52,13 @@ class MailcowTokenVerifier:
 
     def _verify_oauth(self, token: str) -> AccessToken | None:
         row = self._db.fetch_one(
-            "SELECT `t`.`user_id`, UNIX_TIMESTAMP(`t`.`expires`) AS `expires_ts`, `t`.`client_id`, `c`.`client_name`, `m`.`name`"
+            "SELECT `t`.`user_id`, UNIX_TIMESTAMP(`t`.`expires`) AS `expires_ts`, `t`.`client_id`, `c`.`client_name`, `m`.`name`,"
+            " COALESCE(JSON_VALUE(`m`.`attributes`, '$.smtp_access'), '1') AS `smtp_access`"
             " FROM `oauth_access_tokens` `t`"
             " JOIN `mcp_clients` `c` ON `c`.`client_id` = `t`.`client_id`"
             " JOIN `mailbox` `m` ON `m`.`username` = `t`.`user_id` AND `m`.`active` = '1'"
+            "  AND COALESCE(JSON_VALUE(`m`.`attributes`, '$.imap_access'), '1') = '1'"
+            " JOIN `domain` `d` ON `d`.`domain` = `m`.`domain` AND `d`.`active` = '1'"
             # Same clock as the OAuth2 server: PHP and MariaDB share the TZ of mailcow.conf
             " WHERE `t`.`access_token` = %s AND `t`.`expires` > NOW()",
             (token,),
@@ -67,7 +71,8 @@ class MailcowTokenVerifier:
             scopes=[SCOPE],
             expires_at=int(row["expires_ts"]) if row.get("expires_ts") is not None else None,
             subject=row["user_id"],
-            claims={"kind": KIND_MAILBOX, "client_name": row["client_name"] or row["client_id"], "name": row["name"] or ""},
+            claims={"kind": KIND_MAILBOX, "client_name": row["client_name"] or row["client_id"], "name": row["name"] or "",
+                    "smtp_access": str(row.get("smtp_access")) == "1"},
         )
 
     def _verify_api_key(self, token: str) -> AccessToken | None:

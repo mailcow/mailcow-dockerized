@@ -31,7 +31,7 @@ class McpOAuthController
     }
 
     /** @return array{0: int, 1: array} */
-    public function register(string $method, string $body): array
+    public function register(string $method, string $body, ?string $remoteIp = null): array
     {
         if (!$this->enabled) {
             return [404, ['error' => 'not_found']];
@@ -44,7 +44,7 @@ class McpOAuthController
             return [400, ['error' => 'invalid_client_metadata', 'error_description' => 'The body must be a JSON object']];
         }
         try {
-            return [201, $this->registration->register($metadata)->toRegistrationResponse(time())];
+            return [201, $this->registration->register($metadata, $remoteIp)->toRegistrationResponse(time())];
         } catch (RegistrationError $e) {
             return [400, $e->toArray()];
         } catch (PDOException $e) {

@@ -1638,11 +1638,15 @@ function init_db_schema()
           "client_name" => "VARCHAR(255) NOT NULL DEFAULT ''",
           "client_uri" => "VARCHAR(2000) DEFAULT NULL",
           "token_endpoint_auth_method" => "VARCHAR(32) NOT NULL DEFAULT 'client_secret_basic'",
+          "remote_net" => "VARCHAR(50) DEFAULT NULL",
           "created" => "DATETIME(0) NOT NULL DEFAULT NOW(0)"
         ),
         "keys" => array(
           "primary" => array(
             "" => array("client_id")
+          ),
+          "key" => array(
+            "remote_net" => array("remote_net", "created")
           ),
           "fkey" => array(
             "fk_mcp_clients_oauth_client" => array(

@@ -43,22 +43,32 @@ class McpClientRepository extends Repository
         return (int)$this->query("SELECT COUNT(*) FROM `mcp_clients`")->fetchColumn();
     }
 
-    /** Stores the OAuth2 client (authorization code and refresh token grants, scope profile) and its MCP data */
-    public function insert(McpClient $client): void
+    /** Clients registered from $remoteNet that never got a token (see deleteUnused) */
+    public function countUnusedFrom(string $remoteNet): int
     {
-        $this->transaction(function () use ($client): void {
+        return (int)$this->query("SELECT COUNT(*) FROM `mcp_clients` `m` WHERE `m`.`remote_net` = :remote_net
+              AND NOT EXISTS (SELECT 1 FROM `oauth_access_tokens` `a` WHERE `a`.`client_id` = `m`.`client_id`)
+              AND NOT EXISTS (SELECT 1 FROM `oauth_refresh_tokens` `r` WHERE `r`.`client_id` = `m`.`client_id`)",
+            ['remote_net' => $remoteNet])->fetchColumn();
+    }
+
+    /** Stores the OAuth2 client (authorization code and refresh token grants, scope profile) and its MCP data */
+    public function insert(McpClient $client, ?string $remoteNet = null): void
+    {
+        $this->transaction(function () use ($client, $remoteNet): void {
             $this->query("INSERT INTO `oauth_clients` (`client_id`, `client_secret`, `redirect_uri`, `grant_types`, `scope`)
                 VALUES (:client_id, :client_secret, :redirect_uri, 'authorization_code refresh_token', 'profile')", [
                 'client_id' => $client->clientId,
                 'client_secret' => $client->clientSecret,
                 'redirect_uri' => implode(' ', $client->redirectUris),
             ]);
-            $this->query("INSERT INTO `mcp_clients` (`client_id`, `client_name`, `client_uri`, `token_endpoint_auth_method`)
-                VALUES (:client_id, :client_name, :client_uri, :method)", [
+            $this->query("INSERT INTO `mcp_clients` (`client_id`, `client_name`, `client_uri`, `token_endpoint_auth_method`, `remote_net`)
+                VALUES (:client_id, :client_name, :client_uri, :method, :remote_net)", [
                 'client_id' => $client->clientId,
                 'client_name' => $client->clientName,
                 'client_uri' => $client->clientUri,
                 'method' => $client->tokenEndpointAuthMethod,
+                'remote_net' => $remoteNet,
             ]);
         });
     }

@@ -123,11 +123,11 @@ prefetch_images() {
   while read image; do
     RET_C=0
     until docker pull "${image}"; do
-      if [[ " ${BUILDABLE_IMAGES[*]} " =~ " ${image} " ]]; then
-        echo -e "\e[33m\n$image is not published, it will be built locally\e[0m"
+      RET_C=$((RET_C + 1))
+      if [ ${RET_C} -gt 3 ] && [[ " ${BUILDABLE_IMAGES[*]} " =~ " ${image} " ]]; then
+        echo -e "\e[33m\n$image could not be pulled, it will be built locally\e[0m"
         break
       fi
-      RET_C=$((RET_C + 1))
       echo -e "\e[33m\nError pulling $image, retrying...\e[0m"
       [ ${RET_C} -gt 3 ] && { echo -e "\e[31m\nToo many failed retries, exiting\e[0m"; exit 1; }
       sleep 1

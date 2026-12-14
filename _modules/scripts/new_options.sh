@@ -63,6 +63,7 @@ adapt_new_options() {
   "NGINX_MAX_BODY_SIZE"
   "SKIP_MCP"
   "MCP_AUDIT_RETENTION_DAYS"
+  "MCP_DISABLE_API_KEYS"
   "MCP_BASE_URL"
   )
 
@@ -327,6 +328,10 @@ adapt_new_options() {
         MCP_AUDIT_RETENTION_DAYS)
             echo '# Days to keep the MCP audit log (tool calls of AI agents)' >> mailcow.conf
             echo 'MCP_AUDIT_RETENTION_DAYS=90' >> mailcow.conf
+            ;;
+        MCP_DISABLE_API_KEYS)
+            echo '# Refuse mailcow API keys at the MCP server (only mailbox users can connect) - y/n' >> mailcow.conf
+            echo 'MCP_DISABLE_API_KEYS=n' >> mailcow.conf
             ;;
         MCP_BASE_URL)
             echo '# Public base URL of mailcow for the MCP server and its OAuth metadata, when it differs from' >> mailcow.conf

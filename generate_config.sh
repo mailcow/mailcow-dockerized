@@ -343,6 +343,9 @@ SKIP_MCP=y
 # Days to keep the MCP audit log (tool calls of AI agents)
 MCP_AUDIT_RETENTION_DAYS=90
 
+# Refuse mailcow API keys at the MCP server (only mailbox users can connect) - y/n
+MCP_DISABLE_API_KEYS=n
+
 # Public base URL of mailcow for the MCP server and its OAuth metadata, when it differs from
 # https://MAILCOW_HOSTNAME[:HTTPS_PORT] (e.g. behind a reverse proxy). No trailing slash.
 #MCP_BASE_URL=https://mail.example.org

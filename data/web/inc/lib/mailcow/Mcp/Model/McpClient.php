@@ -54,13 +54,22 @@ class McpClient
         return $this->clientSecret === null;
     }
 
-    /** Hosts of the redirect URIs, shown on the consent page */
+    /**
+     * Where the redirect URIs lead, shown on the consent page: the host (and port) of https URIs, scheme and
+     * host of all others, so that cursor://claude.ai never reads as claude.ai
+     */
     public function redirectHosts(): array
     {
         $hosts = [];
         foreach ($this->redirectUris as $uri) {
-            $parts = parse_url($uri);
-            $hosts[] = (string)($parts['host'] ?? (($parts['scheme'] ?? '') . ':'));
+            $parts = parse_url($uri) ?: [];
+            $scheme = strtolower((string)($parts['scheme'] ?? ''));
+            $host = strtolower((string)($parts['host'] ?? '')) . (isset($parts['port']) ? ':' . $parts['port'] : '');
+            $hosts[] = match (true) {
+                $scheme === 'https' => $host,
+                $host !== '' => $scheme . '://' . $host,
+                default => $scheme . ':',
+            };
         }
         return array_values(array_unique($hosts));
     }

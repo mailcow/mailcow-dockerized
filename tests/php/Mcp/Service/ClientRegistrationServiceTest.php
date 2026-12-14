@@ -83,8 +83,8 @@ class ClientRegistrationServiceTest extends TestCase
     {
         $this->repo->method('count')->willReturn(0);
         $client = $this->service()->register(['redirect_uris' => ['https://a.example/cb'],
-            'client_name' => "  Evil\nAgent\x07 ", 'client_uri' => 'javascript:alert(1)']);
-        $this->assertSame('Evil Agent', $client->clientName);
+            'client_name' => "  Evil\nAgent\x07 \u{202E}lla\u{200B} ", 'client_uri' => 'javascript:alert(1)']);
+        $this->assertSame('Evil Agent lla', $client->clientName);
         $this->assertNull($client->clientUri);
     }
 
@@ -104,6 +104,15 @@ class ClientRegistrationServiceTest extends TestCase
             'userinfo' => [['https://user:pass@a.example/cb']],
             'no host' => [['https:///cb']],
             'too many' => [array_fill(0, 11, 'https://a.example/cb')],
+            'html in the path' => [['https://x.example/<img/src="x"/onerror=alert(1)>']],
+            'quote' => [['https://x.example/cb"onmouseover=x']],
+            'backslash host' => [['https://claude.ai\\@evil.example/cb']],
+            'backtick' => [['https://x.example/`cb`']],
+            'unicode host' => [['https://сlaude.ai/cb']],
+            'percent in host' => [['https://claude%2eai/cb']],
+            'host with underscore' => [['https://a_b.example/cb']],
+            'bad percent escape' => [['https://a.example/%zz']],
+            'userinfo on a private scheme' => [['cursor://claude.ai@evil/cb']],
             'not a string' => [[42]],
         ];
     }
@@ -123,6 +132,9 @@ class ClientRegistrationServiceTest extends TestCase
             ['http://[::1]:5000/cb'],
             ['cursor://anysphere.cursor-retrieval/oauth/callback'],
             ['com.example.app:/oauth2redirect'],
+            ['https://a.example:8443/cb?x=1&y=%20'],
+            ['https://[2001:db8::1]/cb'],
+            ['https://192.0.2.1/cb'],
         ];
     }
 
@@ -148,6 +160,41 @@ class ClientRegistrationServiceTest extends TestCase
     public function testRejectsMetadata(array $metadata): void
     {
         $this->expectRegistrationError('invalid_client_metadata', $metadata + ['redirect_uris' => ['https://a.example/cb']]);
+    }
+
+    public function testRefusesTooManyUnusedClientsFromOneNetwork(): void
+    {
+        $this->repo->method('count')->willReturn(0);
+        $this->repo->expects($this->once())->method('countUnusedFrom')->with('2001:db8:1:2::/64')
+            ->willReturn(ClientRegistrationService::MAX_UNUSED_PER_NETWORK);
+        $this->repo->expects($this->never())->method('insert');
+        $this->expectException(RegistrationError::class);
+        $this->service()->register(['redirect_uris' => ['https://a.example/cb']], '2001:db8:1:2:aaaa::7');
+    }
+
+    public function testStoresTheNetworkOfTheClient(): void
+    {
+        $this->repo->method('count')->willReturn(0);
+        $this->repo->method('countUnusedFrom')->willReturn(ClientRegistrationService::MAX_UNUSED_PER_NETWORK - 1);
+        $this->repo->expects($this->once())->method('insert')->with($this->isInstanceOf(McpClient::class), '192.0.2.7');
+        $this->service()->register(['redirect_uris' => ['https://a.example/cb']], '192.0.2.7');
+    }
+
+    public static function networks(): array
+    {
+        return [
+            ['192.0.2.7', '192.0.2.7'],
+            ['::ffff:192.0.2.7', '192.0.2.7'],
+            ['2001:db8:1:2:3:4:5:6', '2001:db8:1:2::/64'],
+            ['not an ip', null],
+            [null, null],
+        ];
+    }
+
+    #[DataProvider('networks')]
+    public function testNetwork(?string $ip, ?string $expected): void
+    {
+        $this->assertSame($expected, ClientRegistrationService::network($ip));
     }
 
     public function testRefusesNewClientsAboveTheLimit(): void
