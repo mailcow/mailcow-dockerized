@@ -27,6 +27,9 @@
     {% if acl.pushover == 1 %}
     <li class="nav-item" role="presentation"><button class="nav-link" role="tab" aria-selected="false" aria-controls="Pushover" role="tab" data-bs-toggle="tab" data-bs-target="#Pushover">Pushover API</button></li>
     {% endif %}
+    {% if mcp_enabled %}
+    <li class="nav-item" role="presentation"><button class="nav-link" role="tab" aria-selected="false" aria-controls="McpAgents" data-bs-toggle="tab" data-bs-target="#McpAgents">{{ lang.user.mcp_agents }}</button></li>
+    {% endif %}
   </ul>
 
   <div class="row">
@@ -40,6 +43,7 @@
         {% if acl.syncjobs == 1 %}{% include 'user/Syncjobs.twig' %}{% endif %}
         {% if acl.app_passwds == 1 %}{% include 'user/AppPasswds.twig' %}{% endif %}
         {% if acl.pushover == 1 %}{% include 'user/Pushover.twig' %}{% endif %}
+        {% if mcp_enabled %}{% include 'user/McpAgents.twig' %}{% endif %}
       </div>
     </div>
   </div>

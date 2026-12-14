@@ -5,11 +5,22 @@
   <div class="card-header">{{ lang.oauth2.authorize_app }}</div>
   <div class="card-body">
     {% if mailcow_cc_role == 'user' %}
+    {% if mcp_client %}
+    <p>{{ lang.oauth2.mcp_ask_permission|format(mcp_client.name|e)|raw }}</p>
+    <dl class="dl-horizontal">
+      <dt>{{ lang.oauth2.mcp_mailbox }}</dt>
+      <dd>{{ lang.oauth2.mcp_mailbox_desc }}</dd>
+      <dt>{{ lang.oauth2.mcp_redirect }}</dt>
+      <dd>{% for host in mcp_client.redirect_hosts %}<code>{{ host }}</code>{% if not loop.last %}, {% endif %}{% endfor %}</dd>
+    </dl>
+    <p class="text-muted">{{ lang.oauth2.mcp_hint }}</p>
+    {% else %}
     <p>{{ lang.oauth2.scope_ask_permission }}:</p>
     <dl class="dl-horizontal">
       <dt>{{ lang.oauth2.profile }}</dt>
       <dd>{{ lang.oauth2.profile_desc }}</dd>
     </dl>
+    {% endif %}
     <form class="form-horizontal" autocapitalize="none" autocorrect="off" role="form" method="post">
       <div class="row">
         <div class="col-sm-10 text-center">

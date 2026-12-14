@@ -1,0 +1,209 @@
+"""The MCP app end to end over HTTP (streamable HTTP, JSON responses) with a fake database and mailbox."""
+
+from __future__ import annotations
+
+import re
+from typing import Any
+
+import pytest
+from starlette.testclient import TestClient
+
+from mailcow_mcp import server as server_mod
+from mailcow_mcp.__main__ import build_app
+from mailcow_mcp.config import Config
+
+USER_TOKEN = "a" * 40
+API_KEY = "ABCDEF-123456-ABCDEF-123456-ABCDEF"
+FOREIGN_TOKEN = "b" * 40
+
+
+class FakeDb:
+    """Answers the queries of auth.py, audit.py and get_my_account."""
+
+    def __init__(self) -> None:
+        self.audit: list[tuple] = []
+
+    def fetch_one(self, sql: str, params: tuple = ()) -> dict[str, Any] | None:
+        if "FROM `oauth_access_tokens`" in sql:
+            if params[0] == USER_TOKEN:
+                return {"user_id": "alice@example.org", "expires_ts": 4102444800, "client_id": "mcp-abc",
+                        "client_name": "Claude", "name": "Alice"}
+            return None  # FOREIGN_TOKEN: a token of another OAuth2 app does not join mcp_clients
+        if "FROM `api`" in sql:
+            return {"id": 3, "access": "ro", "description": "ops"} if params[0] == API_KEY else None
+        if "FROM `mailbox`" in sql:
+            return {"username": params[0], "name": "Alice", "domain": "example.org", "quota": 1024, "created": "2026-01-01"}
+        raise AssertionError(sql)
+
+    def fetch_all(self, sql: str, params: tuple = ()) -> list[dict[str, Any]]:
+        if "FROM `alias`" in sql:
+            return [{"address": "a@example.org"}]
+        if "FROM `sender_acl`" in sql:
+            return []
+        raise AssertionError(sql)
+
+    def execute(self, sql: str, params: tuple = ()) -> int:
+        if sql.startswith("INSERT INTO `mcp_audit_log`"):
+            self.audit.append(params)
+            return 1
+        if sql.startswith("DELETE FROM `mcp_audit_log`"):
+            return 0
+        raise AssertionError(sql)
+
+
+class FakeMailbox:
+    calls: list[tuple] = []
+
+    def __init__(self, config, username, display_name=""):
+        self.username = username
+
+    def list_folders(self):
+        FakeMailbox.calls.append(("list_folders", self.username))
+        return [{"name": "INBOX", "messages": 2, "unseen": 1}]
+
+    def search(self, *args):
+        FakeMailbox.calls.append(("search", self.username) + args)
+        return {"folder": args[0], "total_matches": 1, "returned": 1, "messages": [{"uid": 7, "subject": "secret plans"}]}
+
+    def send(self, to, subject, body, *rest):
+        return {"message_id": "<x@example.org>", "from": self.username, "accepted": to, "refused": [], "saved_to": "Sent"}
+
+    def quota(self):
+        return {"used_bytes": 1, "limit_bytes": 2}
+
+
+class FakeApi:
+    """mailcow API answers: a single object for one result, {} for none (as the real API does)"""
+
+    calls: list[tuple] = []
+    answers: dict[tuple, Any] = {
+        ("domain", "all"): {"domain_name": "example.org"},
+        ("mailq", "all"): {},
+        ("alias", "all"): [{"address": "a@example.org", "domain": "example.org"}, {"address": "b@example.net", "domain": "example.net"}],
+    }
+
+    def __init__(self, config):
+        pass
+
+    async def get(self, api_key, client_ip, *parts):
+        FakeApi.calls.append((api_key, client_ip) + parts)
+        return FakeApi.answers.get(parts, {"ok": True})
+
+
+@pytest.fixture
+def env(monkeypatch):
+    db = FakeDb()
+    monkeypatch.setattr(server_mod, "Database", lambda config: db)
+    monkeypatch.setattr(server_mod, "Mailbox", FakeMailbox)
+    monkeypatch.setattr(server_mod, "MailcowApi", FakeApi)
+    import mailcow_mcp.__main__ as main_mod
+    real_build = server_mod.build_server
+    monkeypatch.setattr(main_mod, "build_server", lambda config: real_build(config, db))
+    config = Config.from_env({"SKIP_MCP": "n", "MAILCOW_HOSTNAME": "mail.example.org", "HTTPS_PORT": "443"})
+    with TestClient(build_app(config), base_url="https://mail.example.org") as client:
+        yield client, db
+
+
+def rpc(client: TestClient, token: str | None, method: str, params: dict | None = None):
+    headers = {"Accept": "application/json, text/event-stream", "Content-Type": "application/json",
+               "MCP-Protocol-Version": "2025-06-18", "X-Real-IP": "198.51.100.9"}
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
+    return client.post("/mcp", headers=headers, json={"jsonrpc": "2.0", "id": 1, "method": method, "params": params or {}})
+
+
+def tool_names(client, token) -> set[str]:
+    response = rpc(client, token, "tools/list")
+    assert response.status_code == 200, response.text
+    return {t["name"] for t in response.json()["result"]["tools"]}
+
+
+def test_unauthenticated_requests_point_to_the_metadata(env):
+    client, _ = env
+    response = rpc(client, None, "tools/list")
+    assert response.status_code == 401
+    assert "resource_metadata=" in response.headers["www-authenticate"]
+    assert "/.well-known/oauth-protected-resource/mcp" in response.headers["www-authenticate"]
+
+
+def test_protected_resource_metadata(env):
+    client, _ = env
+    for path in ("/.well-known/oauth-protected-resource/mcp", "/.well-known/oauth-protected-resource"):
+        meta = client.get(path).json()
+        assert meta["resource"] == "https://mail.example.org/mcp"
+        assert [s.rstrip("/") for s in meta["authorization_servers"]] == ["https://mail.example.org"]
+
+
+def test_tokens_of_other_oauth_apps_are_refused(env):
+    client, _ = env
+    assert rpc(client, FOREIGN_TOKEN, "tools/list").status_code == 401
+    assert rpc(client, "not-a-token", "tools/list").status_code == 401
+
+
+def test_each_kind_sees_only_its_tools(env):
+    client, _ = env
+    user_tools = tool_names(client, USER_TOKEN)
+    admin_tools = tool_names(client, API_KEY)
+    assert {"search_emails", "read_email", "send_email", "get_my_account"} <= user_tools
+    assert {"list_domains", "get_logs", "server_status"} <= admin_tools
+    assert not user_tools & admin_tools
+
+
+def test_tool_call_is_audited_without_content(env):
+    client, db = env
+    response = rpc(client, USER_TOKEN, "tools/call", {"name": "search_emails", "arguments": {"subject": "secret plans"}})
+    assert response.status_code == 200
+    result = response.json()["result"]
+    assert not result.get("isError")
+    assert FakeMailbox.calls[-1][1] == "alice@example.org"
+    username, client_id, client_name, tool, summary, status, ip = db.audit[-1]
+    assert (username, client_id, client_name, tool, status, ip) == ("alice@example.org", "mcp-abc", "Claude", "search_emails", "success", "198.51.100.9")
+    assert "criteria: subject" in summary and "secret" not in summary
+
+
+def test_admin_tool_is_denied_for_a_mailbox_token_and_audited(env):
+    client, db = env
+    response = rpc(client, USER_TOKEN, "tools/call", {"name": "list_domains", "arguments": {}})
+    assert response.json()["result"]["isError"] is True
+    assert db.audit[-1][3] == "list_domains" and db.audit[-1][5] == "denied"
+
+
+def test_send_email_summary_has_recipients_only(env):
+    client, db = env
+    response = rpc(client, USER_TOKEN, "tools/call", {"name": "send_email", "arguments": {
+        "to": ["bob@example.org"], "subject": "Hello", "body": "the body"}})
+    assert not response.json()["result"].get("isError")
+    summary = db.audit[-1][4]
+    assert "bob@example.org" in summary and "Hello" not in summary and "body" not in summary
+
+
+def test_get_my_account(env):
+    client, _ = env
+    response = rpc(client, USER_TOKEN, "tools/call", {"name": "get_my_account", "arguments": {}})
+    text = response.json()["result"]["content"][0]["text"]
+    assert re.search(r'"aliases":\s*\[\s*"a@example.org"', text)
+
+
+def call_tool(client, token, name, **arguments) -> dict[str, Any]:
+    result = rpc(client, token, "tools/call", {"name": name, "arguments": arguments}).json()["result"]
+    assert not result.get("isError"), result
+    return result["structuredContent"]
+
+
+def test_admin_lists_are_always_lists(env):
+    client, _ = env
+    assert call_tool(client, API_KEY, "list_domains") == {"domains": [{"domain_name": "example.org"}], "count": 1}
+    assert call_tool(client, API_KEY, "get_mail_queue") == {"messages": [], "count": 0}
+    aliases = call_tool(client, API_KEY, "list_aliases", domain="Example.ORG")
+    assert [a["address"] for a in aliases["aliases"]] == ["a@example.org"]
+    assert FakeApi.calls[-1][:2] == (API_KEY, "198.51.100.9")
+
+
+def test_server_status_is_one_audit_entry(env):
+    client, db = env
+    before = len(db.audit)
+    status = call_tool(client, API_KEY, "server_status")
+    assert set(status) == {"version", "containers", "vmail"}
+    assert len(db.audit) == before + 1
+    username, client_id, client_name, tool, _, status_, _ = db.audit[-1]
+    assert (username, client_id, client_name, tool, status_) == ("API", "api-key-3", "API key ops", "server_status", "success")

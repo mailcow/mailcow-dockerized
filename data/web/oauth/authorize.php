@@ -15,11 +15,20 @@ if (!$oauth2_server->validateAuthorizeRequest($request, $response)) {
   exit;
 }
 
+// Clients of the MCP server get mailbox access, the consent page names them and says so
+$mcp_client = \Mailcow\Mcp\McpModule::fromGlobals()->registration->describe((string)$request->query('client_id', $request->request('client_id')));
+
 if (!isset($_POST['authorized'])) {
   require_once $_SERVER['DOCUMENT_ROOT'] . '/inc/header.inc.php';
 
   $template = 'oauth/authorize.twig';
-  $template_data = [];
+  $template_data = [
+    'mcp_client' => ($mcp_client === null) ? null : [
+      'name' => $mcp_client->clientName,
+      'uri' => $mcp_client->clientUri,
+      'redirect_hosts' => $mcp_client->redirectHosts(),
+    ],
+  ];
 
   require_once $_SERVER['DOCUMENT_ROOT'] . '/inc/footer.inc.php';
   exit;
@@ -34,6 +43,9 @@ if (empty($_SESSION['mailcow_cc_username'])) {
 $is_authorized = ($_POST['authorized'] == '1');
 $oauth2_server->handleAuthorizeRequest($request, $response, $is_authorized, $_SESSION['mailcow_cc_username']);
 if ($is_authorized) {
+  if ($mcp_client !== null && $response->getStatusCode() == 302) {
+    \Mailcow\Mcp\McpModule::fromGlobals()->agents->recordConnect($mcp_client->clientId);
+  }
   unset($_SESSION['oauth2_request']);
   if ($GLOBALS['OAUTH2_FORGET_SESSION_AFTER_LOGIN'] === true) {
     session_unset();

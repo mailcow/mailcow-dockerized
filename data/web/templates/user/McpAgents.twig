@@ -1,0 +1,18 @@
+<div class="tab-pane fade" id="McpAgents" role="tabpanel" aria-labelledby="McpAgents">
+  <div class="card mb-4">
+    <div class="card-header d-flex fs-5">
+      <button class="btn d-md-none flex-grow-1 text-start" data-bs-target="#collapse-tab-McpAgents" data-bs-toggle="collapse" aria-controls="collapse-tab-McpAgents">
+        {{ lang.user.mcp_agents }}
+      </button>
+      <span class="d-none d-md-block">{{ lang.user.mcp_agents }}</span>
+    </div>
+    <div id="collapse-tab-McpAgents" class="card-body collapse" data-bs-parent="#user-content">
+      <p>{{ lang.user.mcp_agents_hint|format(mcp_url|e)|raw }}</p>
+      <h5 class="mt-4">{{ lang.user.mcp_agents_connected }}</h5>
+      <table id="mcp_agent_table" class="table table-striped dt-responsive w-100"></table>
+      <h5 class="mt-5">{{ lang.user.mcp_audit_log }}</h5>
+      <p class="text-muted">{{ lang.user.mcp_audit_hint }}</p>
+      <table id="mcp_audit_table" class="table table-striped dt-responsive w-100"></table>
+    </div>
+  </div>
+</div>

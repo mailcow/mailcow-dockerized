@@ -62,6 +62,9 @@ adapt_new_options() {
   "ACME_ACCOUNT_EMAIL"
   "NGINX_MAX_BODY_SIZE"
   "ACME_KEY_TYPE"
+  "SKIP_MCP"
+  "MCP_AUDIT_RETENTION_DAYS"
+  "MCP_BASE_URL"
   )
 
   sed -i --follow-symlinks '$a\' mailcow.conf
@@ -330,6 +333,21 @@ adapt_new_options() {
             echo '# Both keys are kept, switching requests the certificates for the other key. Some older devices only support RSA.' >> mailcow.conf
             echo '# With DANE, publish the TLSA records of both keys (see the DNS check in the mailcow UI), then switching is safe.' >> mailcow.conf
             echo "ACME_KEY_TYPE=${KEY_TYPE}" >> mailcow.conf
+            ;;
+        SKIP_MCP)
+            echo '# Skip the MCP server (mcp-mailcow): lets AI agents such as Claude work with mailboxes - y/n' >> mailcow.conf
+            echo '# Mailbox users connect an agent with the URL https://MAILCOW_HOSTNAME/mcp and log in with their mailbox,' >> mailcow.conf
+            echo '# admins can use a mailcow API key as bearer token. Users see their agents and an audit log under "AI agents".' >> mailcow.conf
+            echo 'SKIP_MCP=y' >> mailcow.conf
+            ;;
+        MCP_AUDIT_RETENTION_DAYS)
+            echo '# Days to keep the MCP audit log (tool calls of AI agents)' >> mailcow.conf
+            echo 'MCP_AUDIT_RETENTION_DAYS=90' >> mailcow.conf
+            ;;
+        MCP_BASE_URL)
+            echo '# Public base URL of mailcow for the MCP server and its OAuth metadata, when it differs from' >> mailcow.conf
+            echo '# https://MAILCOW_HOSTNAME[:HTTPS_PORT] (e.g. behind a reverse proxy). No trailing slash.' >> mailcow.conf
+            echo '#MCP_BASE_URL=https://mail.example.org' >> mailcow.conf
             ;;
         *)
             echo "${option}=" >> mailcow.conf
