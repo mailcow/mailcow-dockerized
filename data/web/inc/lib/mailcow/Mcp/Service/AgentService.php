@@ -1,0 +1,99 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Mailcow\Mcp\Service;
+
+use Mailcow\Core\AccessDenied;
+use Mailcow\Core\Context;
+use Mailcow\Core\UserError;
+use Mailcow\Mcp\Model\AuditEntry;
+use Mailcow\Mcp\Model\McpClient;
+use Mailcow\Mcp\Repository\AuditRepository;
+use Mailcow\Mcp\Repository\McpClientRepository;
+
+/**
+ * The agents (MCP clients) of the logged-in mailbox user and their audit log: list the connected agents,
+ * disconnect one (revokes the tokens of this mailbox only), read the own audit log.
+ * Admins read the audit log of all mailboxes; a mailbox user only the own one.
+ */
+class AgentService
+{
+    public const AUDIT_LIMIT = 1000;
+
+    public function __construct(private McpClientRepository $clients, private AuditRepository $audit, private Context $context,
+        private ?string $remoteIp = null)
+    {
+    }
+
+    /** @return McpClient[] agents connected to the own mailbox; [] for other roles */
+    public function connected(): array
+    {
+        return $this->isMailboxUser() ? $this->clients->connectedForUser((string)$this->context->username) : [];
+    }
+
+    /**
+     * Ends the sessions of an agent for the own mailbox and logs it.
+     *
+     * @throws UserError access_denied, mcp_client_unknown
+     */
+    public function disconnect(string $clientId): McpClient
+    {
+        $this->requireMailboxUser();
+        $client = $this->clients->find($clientId) ?? throw new UserError('mcp_client_unknown', [$clientId]);
+        $this->clients->revokeUser($clientId, (string)$this->context->username);
+        $this->log($client, AuditEntry::EVENT_DISCONNECT, 'Disconnected in the mailcow UI');
+        return $client;
+    }
+
+    /** Called after the mailbox user permitted a client on the consent page; does nothing for other OAuth2 apps */
+    public function recordConnect(string $clientId): void
+    {
+        $client = $this->clients->find($clientId);
+        if ($client === null || !$this->isMailboxUser()) {
+            return;
+        }
+        $this->log($client, AuditEntry::EVENT_CONNECT, 'Permitted on the consent page (redirect to ' . implode(', ', $client->redirectHosts()) . ')');
+    }
+
+    /**
+     * Newest audit entries: mailbox users see their own, admins those of all mailboxes or of $username.
+     *
+     * @return AuditEntry[]
+     */
+    public function auditLog(?string $username = null, int $limit = self::AUDIT_LIMIT): array
+    {
+        if ($this->context->hasAdminRights()) {
+            return $this->audit->latest($username, $limit);
+        }
+        if ($this->isMailboxUser() && ($username === null || $username === $this->context->username)) {
+            return $this->audit->latest((string)$this->context->username, $limit);
+        }
+        return [];
+    }
+
+    /** @throws AccessDenied */
+    public function requireMailboxUser(): void
+    {
+        if (!$this->isMailboxUser()) {
+            throw new AccessDenied();
+        }
+    }
+
+    private function isMailboxUser(): bool
+    {
+        return $this->context->isUser() && $this->context->username !== null && $this->context->username !== '';
+    }
+
+    private function log(McpClient $client, string $event, string $summary): void
+    {
+        $entry = new AuditEntry();
+        $entry->username = (string)$this->context->username;
+        $entry->clientId = $client->clientId;
+        $entry->clientName = $client->clientName;
+        $entry->event = $event;
+        $entry->summary = $summary;
+        $entry->remoteIp = $this->remoteIp;
+        $this->audit->add($entry);
+    }
+}
