@@ -76,6 +76,27 @@ class McpModule
         return !preg_match('/^([yY][eE][sS]|[yY])+$/', (string)($env['SKIP_MCP'] ?? 'y'));
     }
 
+    /**
+     * MCP_DENY_IMPERSONATED_CONSENT=y (mailcow.conf, default n): an admin or domain admin logged in as a mailbox
+     * may not connect MCP agents to it. Other OAuth2 apps are not affected.
+     */
+    public static function denyImpersonatedConsent(array $env): bool
+    {
+        return (bool)preg_match('/^(y|yes)$/i', trim((string)($env['MCP_DENY_IMPERSONATED_CONSENT'] ?? 'n')));
+    }
+
+    /** The session belongs to an admin or domain admin logged in as a mailbox ("dual login") */
+    public static function isImpersonated(array $session): bool
+    {
+        return !empty($session['dual-login']['username']);
+    }
+
+    /** The consent page refuses to connect the client: an MCP client, an impersonated mailbox and the option is on */
+    public static function impersonatedConsentDenied(array $env, array $session, bool $isMcpClient): bool
+    {
+        return $isMcpClient && self::denyImpersonatedConsent($env) && self::isImpersonated($session);
+    }
+
     /** The authorize controller of the mailcow OAuth2 server: PKCE, required (S256) for MCP clients */
     public static function authorizeController(Server $server, OAuth2Pdo $storage, PDO $pdo): McpAuthorizeController
     {

@@ -64,6 +64,7 @@ adapt_new_options() {
   "SKIP_MCP"
   "MCP_AUDIT_RETENTION_DAYS"
   "MCP_DISABLE_API_KEYS"
+  "MCP_DENY_IMPERSONATED_CONSENT"
   "MCP_BASE_URL"
   )
 
@@ -332,6 +333,10 @@ adapt_new_options() {
         MCP_DISABLE_API_KEYS)
             echo '# Refuse mailcow API keys at the MCP server (only mailbox users can connect) - y/n' >> mailcow.conf
             echo 'MCP_DISABLE_API_KEYS=n' >> mailcow.conf
+            ;;
+        MCP_DENY_IMPERSONATED_CONSENT)
+            echo '# Admins and domain admins logged in as a mailbox may not connect AI agents to it (consent page) - y/n' >> mailcow.conf
+            echo 'MCP_DENY_IMPERSONATED_CONSENT=n' >> mailcow.conf
             ;;
         MCP_BASE_URL)
             echo '# Public base URL of mailcow for the MCP server and its OAuth metadata, when it differs from' >> mailcow.conf

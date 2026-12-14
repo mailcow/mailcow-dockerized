@@ -346,6 +346,9 @@ MCP_AUDIT_RETENTION_DAYS=90
 # Refuse mailcow API keys at the MCP server (only mailbox users can connect) - y/n
 MCP_DISABLE_API_KEYS=n
 
+# Admins and domain admins logged in as a mailbox may not connect AI agents to it (consent page) - y/n
+MCP_DENY_IMPERSONATED_CONSENT=n
+
 # Public base URL of mailcow for the MCP server and its OAuth metadata, when it differs from
 # https://MAILCOW_HOSTNAME[:HTTPS_PORT] (e.g. behind a reverse proxy). No trailing slash.
 #MCP_BASE_URL=https://mail.example.org

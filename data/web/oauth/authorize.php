@@ -17,6 +17,8 @@ if (!$oauth2_server->validateAuthorizeRequest($request, $response)) {
 
 // Clients of the MCP server get mailbox access, the consent page names them and says so
 $mcp_client = \Mailcow\Mcp\McpModule::fromGlobals()->registration->describe((string)$request->query('client_id', $request->request('client_id')));
+// MCP_DENY_IMPERSONATED_CONSENT=y: an admin logged in as this mailbox may not connect an MCP agent to it
+$consent_denied = \Mailcow\Mcp\McpModule::impersonatedConsentDenied(getenv(), $_SESSION, $mcp_client !== null);
 
 if (!isset($_POST['authorized'])) {
   require_once $_SERVER['DOCUMENT_ROOT'] . '/inc/header.inc.php';
@@ -28,6 +30,7 @@ if (!isset($_POST['authorized'])) {
       'uri' => $mcp_client->clientUri,
       'redirect_hosts' => $mcp_client->redirectHosts(),
     ],
+    'consent_denied' => $consent_denied,
   ];
 
   require_once $_SERVER['DOCUMENT_ROOT'] . '/inc/footer.inc.php';
@@ -36,6 +39,13 @@ if (!isset($_POST['authorized'])) {
 
 if (empty($_SESSION['mailcow_cc_username'])) {
   header('Location: /?oauth');
+  exit;
+}
+
+if ($consent_denied) {
+  // No code and no audit entry: the client gets access_denied
+  $oauth2_server->handleAuthorizeRequest($request, $response, false, $_SESSION['mailcow_cc_username']);
+  $response->send();
   exit;
 }
 
