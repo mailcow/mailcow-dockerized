@@ -60,6 +60,8 @@ class DescriptionTest extends TestCase
             'a list' => ['[]'],
             'no service' => ['{"settings": {}}'],
             'service name' => ['{"service": "Acme!", "settings": {}}'],
+            'service name with a line break' => ['{"service": "acme\\n", "settings": {}}'],
+            'the scope of all services' => ['{"service": "global", "settings": {}}'],
             'no settings' => ['{"service": "acme"}'],
             'setting name' => ['{"service": "acme", "settings": {"lower": {"type": "bool"}}}'],
             'setting without type' => ['{"service": "acme", "settings": {"A": {"values": []}}}'],

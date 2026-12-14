@@ -728,6 +728,7 @@
         "sender_acl_invalid": "Sender ACL %s ist ungültig",
         "service_credential_unknown": "%s lässt sich hier für %s nicht setzen",
         "service_credential_https": "%s muss eine https-Adresse sein",
+        "service_credential_text": "%s darf nur Buchstaben, Ziffern und . _ ~ : + = @ , - enthalten",
         "service_setting_invalid": "Ungültiger Wert für %s",
         "service_setting_none": "Keine Einstellungen angegeben",
         "service_setting_unknown": "Unbekannte Einstellung %s",

@@ -26,12 +26,12 @@ final class Description
     public static function parse(string $json): ?self
     {
         $data = json_decode($json, true);
-        if (!is_array($data) || !is_string($data['service'] ?? null) || !preg_match('/^[a-z0-9][a-z0-9-]*$/', $data['service'])
-            || !is_array($data['settings'] ?? null) || !is_array($data['secrets'] ?? [])) {
+        if (!is_array($data) || !is_string($data['service'] ?? null) || !preg_match('/^[a-z0-9][a-z0-9-]*$/D', $data['service'])
+            || $data['service'] === 'global' || !is_array($data['settings'] ?? null) || !is_array($data['secrets'] ?? [])) {
             return null;
         }
         foreach ($data['settings'] as $name => $definition) {
-            if (!preg_match('/^[A-Z][A-Z0-9_]*$/', (string)$name) || !is_array($definition) || !is_string($definition['type'] ?? null)) {
+            if (!preg_match('/^[A-Z][A-Z0-9_]*$/D', (string)$name) || !is_array($definition) || !is_string($definition['type'] ?? null)) {
                 return null;
             }
         }

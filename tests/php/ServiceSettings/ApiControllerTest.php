@@ -109,6 +109,7 @@ class ApiControllerTest extends TestCase
         $client->response = null;
         $this->assertNull($client->command('acme', 'status'));
         $this->assertNull($client->command('../acme', 'status'));
+        $this->assertNull($client->command("acme\n", 'status'));
         $this->assertSame([
             ['acme-mailcow', ['cmd' => 'pm', 'task' => 'reload']],
             ['acme-mailcow', ['cmd' => 'pm', 'task' => 'run', 'job' => 'x']],

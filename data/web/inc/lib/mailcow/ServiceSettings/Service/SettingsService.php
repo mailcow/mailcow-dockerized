@@ -44,7 +44,7 @@ class SettingsService
         foreach ($this->definitions($description) as $name => $definition) {
             $type = $definition['type'];
             $current = is_array($reported[$name] ?? null) ? $reported[$name] : null;
-            $secret = $description->isSecret($name);
+            $secret = $description->isSecret($name) || in_array($type, [Types::SECRET, Types::CREDENTIALS], true);
             if (array_key_exists($name, $stored)) {
                 $value = $stored[$name];
                 $source = 'ui';
@@ -78,7 +78,7 @@ class SettingsService
      */
     public function save(string $service, array $values): bool
     {
-        $description = $this->description($service);
+        $description = $this->description($service, true);
         $definitions = $this->definitions($description);
         $normalized = [];
         foreach ($values as $name => $value) {
@@ -103,9 +103,10 @@ class SettingsService
             if (!empty($unknown)) {
                 throw new UserError('service_credential_unknown', [$unknown[0], (string)$selected]);
             }
-            $plain = $this->types->plainAddresses($definitions[$name], $value, $description->info, $selected);
-            if (!empty($plain)) {
-                throw new UserError('service_credential_https', [$plain[0]]);
+            $misfits = $this->types->misfits($definitions[$name], $value, $description->info, $selected);
+            if (!empty($misfits)) {
+                $field = array_key_first($misfits);
+                throw new UserError($misfits[$field] === Types::URL ? 'service_credential_https' : 'service_credential_text', [$field]);
             }
         }
         $this->settings->save($service, $normalized);
@@ -115,8 +116,8 @@ class SettingsService
     /** Deletes the stored values, mailcow.conf applies again; returns whether the container took that over */
     public function reset(string $service, array $names): bool
     {
-        $definitions = $this->definitions($this->description($service));
-        $names = array_values(array_unique(array_map('strval', $names)));
+        $definitions = $this->definitions($this->description($service, true));
+        $names = array_values(array_unique(array_map('strval', array_filter($names, 'is_scalar'))));
         foreach ($names as $name) {
             if (!isset($definitions[$name])) {
                 throw new UserError('service_setting_unknown', [$name]);
@@ -132,7 +133,7 @@ class SettingsService
     /** Runs the jobs of the service now (for acme: check and renew the certificates) */
     public function run(string $service): void
     {
-        $this->description($service);
+        $this->description($service, true);
         $answer = $this->pm->command($service, 'run');
         if (($answer['ok'] ?? false) !== true) {
             throw new UserError('service_unreachable', [$service]);
@@ -156,10 +157,10 @@ class SettingsService
         return $this->has($service) ? $this->descriptions->find($service)->info : [];
     }
 
-    /** For admins only */
-    private function description(string $service): Description
+    /** For admins only, a change not with a read-only API key */
+    private function description(string $service, bool $write = false): Description
     {
-        if (!$this->context->isAdmin()) {
+        if (!$this->context->isAdmin() || ($write && $this->context->isReadOnlyApi())) {
             throw new AccessDenied();
         }
         $description = $this->descriptions->find($service);

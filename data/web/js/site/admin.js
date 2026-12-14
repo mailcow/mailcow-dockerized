@@ -1253,10 +1253,12 @@ jQuery(function($){
     if (v.ACME_DNS_CHALLENGE === 'y' && !v.ACME_DNS_PROVIDER) {
       result.ACME_DNS_PROVIDER = true;
     }
-    // values without spaces, a url field only with an https address
+    // values without spaces, ' and \, a text field with names and IDs, a url field only with an https address
     $('#acme_dns_fields [data-dns-key]').each(function() {
       var value = $.trim($(this).val());
-      if (/\s/.test(value) || ($(this).data('dns-type') === 'url' && value !== '' && !/^https:\/\/[^\s"'`\\<>]+$/i.test(value))) {
+      var type = $(this).data('dns-type');
+      if (/[\s'\\]/.test(value) || (type === 'text' && !/^([A-Za-z0-9_][A-Za-z0-9._~:+=@,-]*)?$/.test(value))
+        || (type === 'url' && value !== '' && !/^https:\/\/[^\s"'`\\<>]+$/i.test(value))) {
         result['dns:' + $(this).data('dns-key')] = true;
       }
     });

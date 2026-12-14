@@ -179,6 +179,14 @@ CF_Token=t"], 'service_credential_unknown', ['CF_Token', 'dns_servercow']);
         $this->assertTrue($this->service()->save('acme', ['ACME_DNS_PROVIDER' => 'dns_pdns', 'ACME_DNS_CREDENTIALS' => "PDNS_Url=https://ns.example.org:8081\nPDNS_Token=t"]));
     }
 
+    public function testTextFieldsOfADnsApiTakeNoAddresses(): void
+    {
+        $this->repository->expects($this->once())->method('save');
+        $this->assertRefused(['ACME_DNS_PROVIDER' => 'dns_servercow', 'ACME_DNS_CREDENTIALS' => "SERVERCOW_API_Username=https://example.org/u\nSERVERCOW_API_Password=p"],
+            'service_credential_text', ['SERVERCOW_API_Username']);
+        $this->assertTrue($this->service()->save('acme', ['ACME_DNS_PROVIDER' => 'dns_servercow', 'ACME_DNS_CREDENTIALS' => "SERVERCOW_API_Username=dns+acme@example.org\nSERVERCOW_API_Password=p/w\"x"]));
+    }
+
     public function testAccessDataWithoutAKnownDnsApiIsLeftToTheContainer(): void
     {
         $this->repository->expects($this->once())->method('save')->with('acme', ['ACME_DNS_CREDENTIALS' => 'CF_Token=t']);
@@ -211,6 +219,38 @@ CF_Token=t"], 'service_credential_unknown', ['CF_Token', 'dns_servercow']);
         $this->pm->status = ['ok' => true, 'settings' => ['DEMO_TOKEN' => ['value' => 'reported', 'set' => true, 'source' => 'env']]];
         $this->assertSame(['name' => 'DEMO_TOKEN', 'type' => 'text', 'value' => null, 'source' => 'mailcow.conf', 'applied' => true, 'set' => true],
             $this->service()->get('demo')['settings'][0]);
+    }
+
+    public function testWriteOnlyTypesStayHiddenWhateverTheListSays(): void
+    {
+        $this->descriptions->add(['service' => 'demo', 'settings' => ['DEMO_KEY' => ['type' => 'secret'], 'DEMO_DATA' => ['type' => 'credentials']], 'secrets' => []]);
+        $this->repository->method('stored')->willReturn(['DEMO_KEY' => 'stored-key', 'DEMO_DATA' => 'A=stored']);
+        $result = $this->service()->get('demo');
+        $this->assertNull($this->row($result, 'DEMO_KEY')['value']);
+        $this->assertNull($this->row($result, 'DEMO_DATA')['value']);
+        $this->assertStringNotContainsString('stored', json_encode($result));
+    }
+
+    public function testReadOnlyApiKeysOnlyRead(): void
+    {
+        $context = new Context('admin', 'API', [], false, 'ro');
+        $this->repository->expects($this->never())->method('save');
+        $this->repository->expects($this->never())->method('delete');
+        $this->assertSame('acme', $this->service($context)->get('acme')['service']);
+        foreach (['save' => ['acme', ['LE_STAGING' => 'y']], 'reset' => ['acme', ['LE_STAGING']], 'run' => ['acme']] as $method => $args) {
+            try {
+                $this->service($context)->$method(...$args);
+                $this->fail("$method allowed for a read-only API key");
+            } catch (AccessDenied) {
+            }
+        }
+        $this->assertSame([['acme', 'status']], $this->pm->calls);
+    }
+
+    public function testResetIgnoresNamesThatAreNoText(): void
+    {
+        $this->repository->expects($this->once())->method('delete')->with('acme', ['LE_STAGING']);
+        $this->service()->reset('acme', ['LE_STAGING', ['ADDITIONAL_SAN']]);
     }
 
     public function testHas(): void

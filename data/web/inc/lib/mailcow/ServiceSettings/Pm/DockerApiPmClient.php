@@ -12,7 +12,7 @@ class DockerApiPmClient implements PmClient
 {
     public function command(string $service, string $task, array $args = []): ?array
     {
-        if (!preg_match('/^[a-z0-9-]+$/', $service)) {
+        if (!preg_match('/^[a-z0-9-]+$/D', $service)) {
             return null;
         }
         $answer = json_decode((string)$this->exec($service . '-mailcow', ['cmd' => 'pm', 'task' => $task] + $args), true);

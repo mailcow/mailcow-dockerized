@@ -20,15 +20,22 @@ class Types
     /** write-only: the API never returns the value */
     public const SECRET = 'secret';
     public const PEM = 'pem';
-    /** KEY=value lines, write-only, values without spaces; `names_from` names the entry of the description that maps the
-     * value of the setting `selected_by` to its fields (`fields`: name => type) */
+    /** KEY=value lines, write-only, values without spaces, single quotes and backslashes; `names_from` names the entry
+     * of the description that maps the value of the setting `selected_by` to its fields (`fields`: name => type) */
     public const CREDENTIALS = 'credentials';
 
     private const ALL = [self::BOOL, self::HOSTS, self::URL, self::EMAIL, self::TEXT, self::CHOICE, self::SECRET, self::PEM, self::CREDENTIALS];
 
     private const CERTIFICATE = '/-----BEGIN CERTIFICATE-----\n[A-Za-z0-9+\/=\n]+\n-----END CERTIFICATE-----/';
 
-    private const HOST_LABEL = '(\*|[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)';
+    private const HOST_LABEL = '[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?';
+
+    /** a name, a wildcard name (*.example.org) or name.* (the name in every mail domain) */
+    private const HOST = '/^(\*\.' . self::HOST_LABEL . '(\.' . self::HOST_LABEL . ')+|' . self::HOST_LABEL . '(\.' . self::HOST_LABEL . ')*(\.\*)?)$/D';
+
+    private const CHOICE_VALUE = '/^[A-Za-z0-9][A-Za-z0-9._-]*$/D';
+    /** value of a text field of access data: names, IDs, hosts, regions */
+    private const CREDENTIAL_TEXT = '/^([A-Za-z0-9_][A-Za-z0-9._~:+=@,-]*)?$/D';
 
     /** @param array{type: string} $definition */
     public function supports(array $definition): bool
@@ -48,7 +55,8 @@ class Types
         if (!is_array($values) && is_string($from) && is_array($info[$from] ?? null)) {
             $values = array_is_list($info[$from]) ? $info[$from] : array_keys($info[$from]);
         }
-        return is_array($values) ? array_values(array_map('strval', array_filter($values, 'is_scalar'))) : null;
+        return is_array($values) ? array_values(array_filter(array_map('strval', array_filter($values, 'is_scalar')),
+            fn(string $value): bool => (bool)preg_match(self::CHOICE_VALUE, $value))) : null;
     }
 
     /** @return string[] the names of normalized access data, without the values */
@@ -71,22 +79,25 @@ class Types
     }
 
     /**
-     * Names in normalized access data that are fields of the type url of the selected entry, but hold no https URL
+     * Names in normalized access data whose value does not fit the type of their field in the selected entry: url takes
+     * an https URL, text letters, digits and . _ ~ : + = @ , -
      *
      * @param array{type: string} $definition
-     * @return string[]
+     * @return array<string, string> name => type of the field
      */
-    public function plainAddresses(array $definition, string $value, array $info, ?string $selected): array
+    public function misfits(array $definition, string $value, array $info, ?string $selected): array
     {
         $fields = $this->fields($definition, $info, $selected) ?? [];
-        $plain = [];
+        $misfits = [];
         foreach (array_filter(explode("\n", $value), 'strlen') as $line) {
-            [$name, $address] = explode('=', $line, 2) + [1 => ''];
-            if (($fields[$name] ?? null) === 'url' && $address !== '' && $this->normalize(['type' => self::URL], $address) !== $address) {
-                $plain[] = $name;
+            [$name, $field] = explode('=', $line, 2) + [1 => ''];
+            $type = $fields[$name] ?? null;
+            if (($type === self::URL && $field !== '' && $this->normalize(['type' => self::URL], $field) !== $field)
+                || ($type === self::TEXT && !preg_match(self::CREDENTIAL_TEXT, $field))) {
+                $misfits[$name] = $type;
             }
         }
-        return $plain;
+        return $misfits;
     }
 
     /** name => type of the fields of the selected entry (`names_from`), null when nothing limits the names */
@@ -109,6 +120,9 @@ class Types
     {
         $type = $definition['type'] ?? null;
         if (is_array($value) && $type === self::HOSTS) {
+            if (count(array_filter($value, 'is_scalar')) !== count($value)) {
+                return null;
+            }
             $value = implode(',', array_map('strval', $value));
         }
         if (is_bool($value)) {
@@ -144,7 +158,7 @@ class Types
             case self::HOSTS:
                 $hosts = array_values(array_filter(array_map('trim', explode(',', strtolower($value))), 'strlen'));
                 foreach ($hosts as $host) {
-                    if (strlen($host) > 253 || !preg_match('/^' . self::HOST_LABEL . '(\.' . self::HOST_LABEL . ')*$/', $host)) {
+                    if (strlen($host) > 253 || !preg_match(self::HOST, $host)) {
                         return null;
                     }
                 }
@@ -154,9 +168,10 @@ class Types
                     return '';
                 }
                 return (filter_var($value, FILTER_VALIDATE_URL) !== false && str_starts_with(strtolower($value), 'https://')
-                    && !preg_match('/[\s"\'`\\\\]/', $value)) ? $value : null;
+                    && !preg_match('/[\s"\'`\\\\]/', $value) && !preg_match('#/\.\.?(/|\?|\#|$)|%2e#i', $value)) ? $value : null;
             case self::EMAIL:
-                return filter_var($value, FILTER_VALIDATE_EMAIL) !== false ? $value : null;
+                return (filter_var($value, FILTER_VALIDATE_EMAIL) !== false && preg_match('/^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+$/D', $value))
+                    ? $value : null;
             case self::TEXT:
                 return preg_match('/^[A-Za-z0-9._~:+\/=-]{0,256}$/', $value) ? $value : null;
             case self::SECRET:
@@ -172,7 +187,7 @@ class Types
         if ($value === '') {
             return '';
         }
-        if (strlen($value) > 65536 || !preg_match_all(self::CERTIFICATE, $value, $matches) || count($matches[0]) > 10
+        if (strlen($value) > 65535 || !preg_match_all(self::CERTIFICATE, $value, $matches) || count($matches[0]) > 10
             || trim((string)preg_replace(self::CERTIFICATE, '', $value)) !== '') {
             return null;
         }
@@ -194,7 +209,7 @@ class Types
                 continue;
             }
             if (!preg_match('/^([A-Za-z_][A-Za-z0-9_]{0,63})\s*=\s*(.*)$/', $line, $match)
-                || strlen($match[2]) > 1024 || preg_match('/[\s\x00-\x1f\x7f]/', $match[2])) {
+                || strlen($match[2]) > 1024 || preg_match('/[\s\x00-\x1f\x7f\'\\\\]/', $match[2])) {
                 return null;
             }
             $lines[] = $match[1] . '=' . $match[2];

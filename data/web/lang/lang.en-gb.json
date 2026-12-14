@@ -615,6 +615,7 @@
         "iam_sync_unavailable": "The identity provider cannot be synced (Keycloak and LDAP only)",
         "service_credential_unknown": "%s cannot be set here for %s",
         "service_credential_https": "%s must be an https address",
+        "service_credential_text": "%s takes letters, digits and . _ ~ : + = @ , - only",
         "service_setting_invalid": "Invalid value for %s",
         "service_setting_none": "No settings given",
         "service_setting_unknown": "Unknown setting %s",

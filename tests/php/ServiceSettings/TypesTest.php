@@ -86,6 +86,9 @@ class TypesTest extends TestCase
         $this->assertNull($types->normalize($credentials, 'CF_Token=a b'), 'a space inside the value');
         $this->assertNull($types->normalize($credentials, "CF_Token=a\tb"), 'a tab inside the value');
         $this->assertSame('CF_Token=ab', $types->normalize($credentials, ' CF_Token = ab '), 'spaces around the line and the sign');
+        $this->assertNull($types->normalize($credentials, "CF_Token=a'b"), 'a single quote inside the value');
+        $this->assertNull($types->normalize($credentials, 'CF_Token=a\\b'), 'a backslash inside the value');
+        $this->assertSame('PLESK_Pass=a$b"c`d', $types->normalize($credentials, 'PLESK_Pass=a$b"c`d'), 'other characters of a password');
         $this->assertNull($types->normalize($credentials, implode("\n", array_map(fn(int $i): string => "KEY_$i=x", range(1, 51)))), 'too many');
     }
 
@@ -109,15 +112,28 @@ class TypesTest extends TestCase
         $types = new Types();
         $definition = ['type' => Types::CREDENTIALS, 'names_from' => 'dns_apis', 'selected_by' => 'ACME_DNS_PROVIDER'];
         $info = self::INFO;
-        $this->assertSame([], $types->plainAddresses($definition, "PDNS_Url=https://ns.example.org:8081\nPDNS_Token=t", $info, 'dns_pdns'));
-        $this->assertSame([], $types->plainAddresses($definition, 'PDNS_Url=', $info, 'dns_pdns'), 'no address, the default of the API');
-        foreach (['http://ns.example.org:8081', 'ns.example.org:8081', 'file:///etc/hostname', 'ftp://ns.example.org', 'https://ns.example.org/"x', 'https://'] as $address) {
-            $this->assertSame(['PDNS_Url'], $types->plainAddresses($definition, "PDNS_Token=t\nPDNS_Url=$address", $info, 'dns_pdns'), $address);
+        $this->assertSame([], $types->misfits($definition, "PDNS_Url=https://ns.example.org:8081\nPDNS_Token=t", $info, 'dns_pdns'));
+        $this->assertSame([], $types->misfits($definition, 'PDNS_Url=', $info, 'dns_pdns'), 'no address, the default of the API');
+        foreach (['http://ns.example.org:8081', 'ns.example.org:8081', 'file:///etc/hostname', 'ftp://ns.example.org', 'https://ns.example.org/"x', 'https://', 'https://ns.example.org/../x'] as $address) {
+            $this->assertSame(['PDNS_Url' => 'url'], $types->misfits($definition, "PDNS_Token=t\nPDNS_Url=$address", $info, 'dns_pdns'), $address);
         }
-        $this->assertSame([], $types->plainAddresses($definition, 'PDNS_Token=http://x', $info, 'dns_pdns'), 'not an address field');
-        $this->assertSame([], $types->plainAddresses($definition, 'PDNS_Url=http://x', $info, 'dns_cf'), 'another API');
-        $this->assertSame([], $types->plainAddresses($definition, 'PDNS_Url=http://x', $info, null), 'the selecting value is not known');
-        $this->assertSame([], $types->plainAddresses(['type' => Types::CREDENTIALS], 'PDNS_Url=http://x', $info, 'dns_pdns'), 'nothing names addresses');
+        $this->assertSame([], $types->misfits($definition, 'PDNS_Token=http://x', $info, 'dns_pdns'), 'not an address field');
+        $this->assertSame([], $types->misfits($definition, 'PDNS_Url=http://x', $info, 'dns_cf'), 'another API');
+        $this->assertSame([], $types->misfits($definition, 'PDNS_Url=http://x', $info, null), 'the selecting value is not known');
+        $this->assertSame([], $types->misfits(['type' => Types::CREDENTIALS], 'PDNS_Url=http://x', $info, 'dns_pdns'), 'nothing names addresses');
+    }
+
+    public function testTextFieldsOfTheSelectedEntryTakeNamesAndIds(): void
+    {
+        $types = new Types();
+        $definition = ['type' => Types::CREDENTIALS, 'names_from' => 'dns_apis', 'selected_by' => 'ACME_DNS_PROVIDER'];
+        foreach (['', 'acme+dns@example.org', 'ns.example.org:8443', '2001:db8::1', '_acme-challenge.example.org:12345', 'eu-central-1', 'ab12CD34=='] as $text) {
+            $this->assertSame([], $types->misfits($definition, "CF_Account_ID=$text", self::INFO, 'dns_cf'), $text);
+        }
+        foreach (['https://example.org/ip', 'a/b', 'a\\tb', '"x"', '@/etc/hostname', '-x', 'a;b', 'a$b', 'a`b', 'a#b', 'a?b', 'a%2fb', '[::1]'] as $text) {
+            $this->assertSame(['CF_Account_ID' => 'text'], $types->misfits($definition, "CF_Token=t\nCF_Account_ID=$text", self::INFO, 'dns_cf'), $text);
+        }
+        $this->assertSame([], $types->misfits($definition, 'CF_Token=a/b"c', self::INFO, 'dns_cf'), 'a secret takes other characters');
     }
 
     public function testChoices(): void
@@ -160,6 +176,7 @@ class TypesTest extends TestCase
             'choice shell' => [$dnsApi, 'dns_cf;id', null],
             'choice from a list in the description' => [['type' => Types::CHOICE, 'values_from' => 'modes'], 'safe', 'safe'],
             'choice from a missing entry' => [['type' => Types::CHOICE, 'values_from' => 'other'], 'safe', null],
+            'choice an option could start with' => [['type' => Types::CHOICE, 'values' => ['-x', 'ok']], '-x', null],
             'hosts' => [$hosts, ' Mail.example.org, imap.* ,*.example.net,', 'mail.example.org,imap.*,*.example.net'],
             'hosts array' => [$hosts, ['a.example.org', 'b.example.org'], 'a.example.org,b.example.org'],
             'hosts empty' => [$hosts, '', ''],
@@ -167,14 +184,28 @@ class TypesTest extends TestCase
             'hosts shell' => [$hosts, 'a.example.org;id', null],
             'hosts dash at end' => [$hosts, 'a-.example.org', null],
             'hosts newline' => [$hosts, "a.example.org\nb.example.org", null],
+            'hosts star alone' => [$hosts, '*', null],
+            'hosts star inside' => [$hosts, 'a.*.example.org', null],
+            'hosts wildcard of a top level domain' => [$hosts, '*.org', null],
+            'hosts wildcard and every domain' => [$hosts, '*.mail.*', null],
+            'hosts list in a list' => [$hosts, [['a.example.org']], null],
             'url' => [$url, 'https://acme.example.org/directory', 'https://acme.example.org/directory'],
             'url empty' => [$url, '', ''],
             'url http' => [$url, 'http://acme.example.org/directory', null],
             'url quote' => [$url, 'https://acme.example.org/"x', null],
             'url no url' => [$url, 'acme.example.org', null],
+            'url with dots in a name' => [$url, 'https://acme.example.org/v1.2/directory', 'https://acme.example.org/v1.2/directory'],
+            'url dot segment' => [$url, 'https://acme.example.org/../acme-v02.api.letsencrypt.org/directory', null],
+            'url dot segment at the end' => [$url, 'https://acme.example.org/dir/..', null],
+            'url single dot segment' => [$url, 'https://acme.example.org/./dir', null],
+            'url encoded dot' => [$url, 'https://acme.example.org/%2E%2e/dir', null],
             'email' => [$email, 'admin@example.org', 'admin@example.org'],
             'email invalid' => [$email, 'admin', null],
             'email empty' => [$email, '', null],
+            'email with plus' => [$email, 'acme+le@example.org', 'acme+le@example.org'],
+            'email quote' => [$email, "o'brien@example.org", null],
+            'email backtick' => [$email, 'a`b@example.org', null],
+            'email quoted local part' => [$email, '"a b"@example.org', null],
             'eab key id' => [$text, 'kid-1:abc/DEF+=', 'kid-1:abc/DEF+='],
             'eab key id empty' => [$text, '', ''],
             'eab key id space' => [$text, 'kid 1', null],
