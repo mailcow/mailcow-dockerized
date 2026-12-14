@@ -36,6 +36,11 @@ The server is an OAuth 2.1 protected resource. Its authorization server is mailc
 
 Admins can use a mailcow API key as bearer token instead (disable with `MCP_DISABLE_API_KEYS=y`).
 
+An admin or domain admin who is logged in as a mailbox ("login as") can permit an agent on the consent page like
+the mailbox owner, as with every mailcow OAuth2 app; the agent keeps its token after the admin logs out. With
+`MCP_DENY_IMPERSONATED_CONSENT=y` the consent page refuses MCP clients in such a session (the client gets
+`access_denied`); other OAuth2 apps are not affected.
+
 ## Tools
 
 Mailbox users: `list_folders`, `search_emails`, `read_email`, `send_email`, `move_emails`, `mark_emails`,

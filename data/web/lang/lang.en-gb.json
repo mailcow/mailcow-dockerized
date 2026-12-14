@@ -1341,6 +1341,7 @@
         "deny": "Deny",
         "mcp_ask_permission": "The AI agent <b>%s</b> asks for access to your mailbox through the MCP server of this mailcow.",
         "mcp_hint": "Every action of the agent is recorded in your audit log. You can disconnect the agent at any time in your settings under \"AI agents\".",
+        "mcp_impersonated_denied": "You are logged in to this mailbox from an administrator account. Only the mailbox owner can connect AI agents, with their own login.",
         "mcp_mailbox": "Mailbox",
         "mcp_mailbox_desc": "Read and search your email, send email in your name, move, flag and delete messages, read your account details.",
         "mcp_name_hint": "The agent chose this name itself. Only permit access if you started the connection and know where it returns to.",
