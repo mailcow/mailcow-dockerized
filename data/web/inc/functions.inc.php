@@ -2691,7 +2691,7 @@ function identity_provider($_action = null, $_data = null, $_extra = null) {
           $code = curl_getinfo($curl, CURLINFO_HTTP_CODE);
           curl_close ($curl);
 
-          if ($code != 200) {
+          if ($code < 200 || $code >= 300) {
             return false;
           }
         break;

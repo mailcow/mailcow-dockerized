@@ -12774,7 +12774,7 @@ paths:
         Tests the connection data in `attr` without storing it; stored settings
         are not used, so send the secrets too. Keycloak must issue a
         client_credentials token and generic-oidc answer OPTIONS on `token_url`
-        (HTTP 200 within 7 s); LDAP must bind. The answer has no details, and a
+        (HTTP 2xx within 7 s); LDAP must bind. The answer has no details, and a
         missing or unknown `authsource` answers success without a test.
       operationId: testIdentityProvider
       tags:
