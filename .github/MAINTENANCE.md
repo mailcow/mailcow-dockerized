@@ -1,0 +1,128 @@
+# Maintenance updates
+
+Component and security updates can be released without waiting for the next staging release.
+They go as short-lived pull requests directly against `master`. The CI builds and tests them,
+a maintainer approves, and a workflow publishes the tested images. A maintainer then merges, creates the release
+and opens the back-merge into `staging`. With the repository variable `MAINT_AUTO_MERGE` set to `true` the workflow
+does these steps as well. A human always decides about the merge into `master`.
+
+Features and larger changes still go through `staging`.
+
+## Sources of maintenance pull requests
+
+| Branch | Opened by | Content |
+|---|---|---|
+| `maint/updates` | the update bot, every hour | patch versions of the components and of mariadb, redis, memcached and ofelia, new base images, fixable vulnerabilities |
+| `maint/<topic>` | a maintainer | anything urgent, branched from `origin/master` |
+
+Renovate only works on `staging`: minor and major updates. Patch updates of the components come from the bot
+and reach `staging` with the back-merge.
+
+A maintenance pull request must not change `.github/` or `helper-scripts/ci/`. Such changes go through `staging`.
+
+## Update bot
+
+`maintenance_updates.yml` runs `helper-scripts/ci/updates.py` every hour (minute 17, or by hand). It looks for:
+
+- patch versions within the current minor version: nginx (Docker Hub), ClamAV, SOGo together with SOPE,
+  postfix-tlspol (GitHub tags), rspamd (package pool, amd64 and arm64), and the images of others in
+  `docker-compose.yml` with the same suffix (`redis:7.4.12-alpine` -> `redis:7.4.13-alpine`)
+- fixable HIGH and CRITICAL vulnerabilities of the published images (Trivy, scanned again with every new Trivy database)
+- fresh builds: every image is built once a day (amd64, not pushed), at once when its base image or its published
+  image changed or the published image has new findings. A fresh build that fixes findings or brings a newer version
+  of its component gets a new tag, a fresh build with an older version is never proposed. This also catches packages
+  without a pinned version, e.g. unbound from Alpine edge, postfix from Debian or PHP from its base image.
+
+Everything goes into one commit on top of `master` in the branch `maint/updates` and one pull request. It lists
+every image with its old and new tag and the reason, and the fixed findings. The bot rebuilds the commit when
+`master` moves or something new comes up, and closes the pull request when nothing is left to update.
+New tags skip tags that exist in ghcr.io or are used in `docker-compose.yml` of `staging` or `nightly`.
+
+The bot leaves the pull request alone while
+
+- a maintainer approved its head commit (publishing runs)
+- it carries the label `hold`, or it is a draft
+- its last commit was pushed by somebody else (a fix by hand)
+
+Set `hold` before pushing a fix by hand. After a fix by hand the bot only takes over again when the pull request
+is closed, it then writes the branch anew within the hour.
+
+When the CI of an image fails (job `build <image> <arch>` or `image <image>`), the bot leaves the image out
+for a day and builds it fresh again. Other failures (unit tests, stack test) need a person, the pull request
+says so: re-run the failed jobs, or set `hold` and push a fix.
+
+The bot keeps the answers of its sources and the results of scans and fresh builds in the Actions cache.
+Without the cache it starts from scratch, that only costs time.
+
+## Image tags
+
+Every change below `data/Dockerfiles/<image>/` (or in a shared build context such as `pm` that the Dockerfile uses)
+needs a new tag of `ghcr.io/mailcow/<image>` in `docker-compose.yml`. A new tag without a change is a rebuild.
+The new tag must not exist in ghcr.io yet.
+
+- Images of a component (nginx, clamd, dovecot, phpfpm, postfix, postfix-tlspol, rspamd, sogo, unbound): `<version>-<revision>`.
+  The version has to be the version of the component in the built image (SOGo: `SOGO_VERSION` in the Dockerfile).
+  Same version: next revision (`1.30.7-1` -> `1.30.7-2`). New version: revision 1 (`1.30.8-1`).
+- Own images (acme, dockerapi, netfilter, olefy, watchdog): `<major>.<minor>`, counted up by 0.01 (`1.99` -> `2.00`).
+
+`python3 helper-scripts/ci/images.py next-tag --name <image> --tag <current> [--version <version>]` computes the next tag,
+`set-tag` writes it into `docker-compose.yml`.
+
+Tags published from `master` are taken. Before the images of a release are built from `staging`, check that its new tags
+do not exist yet (`python3 helper-scripts/ci/images.py digest --image ghcr.io/mailcow/<image>:<tag>` prints `null`).
+A conflict at an image tag in the back-merge means both sides changed the image: keep the change of `staging`
+and give it a tag above both.
+
+## CI (`maintenance_ci.yml`)
+
+Runs for pull requests against `master` from branches `maint/*` of this repository:
+
+1. Images to build and tag rules.
+2. Build of every changed image for amd64 and arm64 on native runners, pushed to `ghcr.io/<owner>/ci`.
+3. Manifest list, version in the tag, ClamAV test scan (clamd), Trivy comparison with the published image (job summary).
+4. Unit tests (CI helpers, PHP, netfilter).
+5. Stack test: a complete mailcow with the new images, checks web, API, mail flow, rspamd, IMAP, POP3, ManageSieve and SOGo.
+
+`helper-scripts/dev_tests/run_stack_test.sh` runs the stack test locally in a throwaway Docker daemon,
+`helper-scripts/dev_tests/run_ci_unit_tests.sh` the unit tests of the CI helpers.
+
+## Publish
+
+`maintenance_publish.yml` runs from `master` when the CI or `maintenance_trigger.yml` (approval) finished,
+and every hour (minute 47). It looks at all open maintenance pull requests and publishes the oldest one for which
+all of these hold:
+
+- the pull request is open, no draft, against `master`, from a branch `maint/*` of this repository
+- the last CI run of the head commit succeeded
+- a maintainer (role admin or maintain) approved exactly the head commit. GitHub does not allow approving your own
+  pull request, a pull request of a maintainer needs the approval of another one.
+- no maintainer requested changes
+- nothing below `.github/` or `helper-scripts/ci/` changed
+
+Then it:
+
+1. compares the images the pull request needs with the images the CI built and tested
+2. copies these images by digest to `ghcr.io/mailcow/<image>:<tag>` (no second build)
+3. merges the pull request (squash) and deletes its `maint/` branch
+4. creates the next release (`2026-12` -> `2026-12a`, `2026-11b` -> `2026-11c`) with the old and new tag of every changed image
+5. opens the pull request `master` -> `staging`. Merge it with a merge commit, `nightly` follows with the usual pull request from `staging`.
+
+Steps 3 to 5 only run with the repository variable `MAINT_AUTO_MERGE` set to `true`. Without it publishing stops
+after the copy and comments on the pull request that its images are published, with the next release name and text.
+A maintainer then does steps 3 to 5 by hand: merge (squash) and delete the branch, create the release on the merge
+commit, open the back-merge pull request. Merge only after this comment and only the commit it names: the new tags
+exist only after the copy, the images of a later push were never copied.
+Publish leaves a pull request with this comment for its head commit alone.
+
+A new push after the approval needs a new approval.
+
+## When something fails
+
+- Before the merge: fix the cause, the next run (at the latest the hourly one) tries again while the approval
+  is valid. Images that were already copied are kept, a second run accepts the same digest.
+  If the fix needs a new push, count these tags up once more, the copied tags stay unused (the bot does that by itself).
+  A new push needs a new approval.
+- After the merge: create the release or the back-merge pull request by hand.
+- Publish runs wait for each other. GitHub keeps only the newest waiting run, that is enough because every run
+  looks at all open maintenance pull requests.
+- A closed `maint/updates` pull request comes back within the hour as long as there is something to update. Use `hold` instead.
