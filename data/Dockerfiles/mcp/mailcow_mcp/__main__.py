@@ -17,6 +17,7 @@ from starlette.routing import Mount, Route
 
 from mcp.server.transport_security import TransportSecuritySettings
 
+from .auth import ClientIpMiddleware
 from .config import Config
 from .server import build_server
 
@@ -58,6 +59,8 @@ def build_app(config: Config) -> Starlette:
             tg.cancel_scope.cancel()
 
     app.router.lifespan_context = lifespan
+    # Outermost, so that the token check knows the client IP
+    app.add_middleware(ClientIpMiddleware)
     return app
 
 

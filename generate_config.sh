@@ -354,6 +354,13 @@ MCP_DISABLE_API_KEYS=n
 # Admins and domain admins logged in as a mailbox may not connect AI agents to it (consent page) - y/n
 MCP_DENY_IMPERSONATED_CONSENT=n
 
+# Hosts AI agents may return to after login, comma separated (e.g. claude.ai,chatgpt.com; localhost covers
+# local agents on any port). Empty: every agent may register.
+#MCP_ALLOWED_REDIRECT_HOSTS=claude.ai
+
+# Largest message (MB) read_email returns in full; larger ones show headers only
+MCP_MAX_READ_MB=25
+
 # Public base URL of mailcow for the MCP server and its OAuth metadata, when it differs from
 # https://MAILCOW_HOSTNAME[:HTTPS_PORT] (e.g. behind a reverse proxy). No trailing slash.
 #MCP_BASE_URL=https://mail.example.org

@@ -60,18 +60,26 @@ class McpClient
      */
     public function redirectHosts(): array
     {
-        $hosts = [];
-        foreach ($this->redirectUris as $uri) {
-            $parts = parse_url($uri) ?: [];
-            $scheme = strtolower((string)($parts['scheme'] ?? ''));
-            $host = strtolower((string)($parts['host'] ?? '')) . (isset($parts['port']) ? ':' . $parts['port'] : '');
-            $hosts[] = match (true) {
-                $scheme === 'https' => $host,
-                $host !== '' => $scheme . '://' . $host,
-                default => $scheme . ':',
-            };
-        }
-        return array_values(array_unique($hosts));
+        return array_values(array_unique(array_map([self::class, 'returnsTo'], $this->redirectUris)));
+    }
+
+    /** Where one redirect URI leads, as redirectHosts() shows it (and MCP_ALLOWED_REDIRECT_HOSTS names it) */
+    public static function returnsTo(string $uri): string
+    {
+        $parts = parse_url($uri) ?: [];
+        $scheme = strtolower((string)($parts['scheme'] ?? ''));
+        $host = strtolower((string)($parts['host'] ?? '')) . (isset($parts['port']) ? ':' . $parts['port'] : '');
+        return match (true) {
+            $scheme === 'https' => $host,
+            $host !== '' => $scheme . '://' . $host,
+            default => $scheme . ':',
+        };
+    }
+
+    /** The name has characters outside printable ASCII, which can imitate other names (e.g. a Cyrillic С in Claude) */
+    public function nameHasNonAscii(): bool
+    {
+        return (bool)preg_match('/[^\x20-\x7e]/', $this->clientName);
     }
 
     /** API representation (GET mcp-client) */

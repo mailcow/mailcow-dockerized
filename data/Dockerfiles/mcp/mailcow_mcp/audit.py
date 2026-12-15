@@ -35,7 +35,7 @@ class AuditLog:
         self._db.execute(
             "INSERT INTO `mcp_audit_log` (`username`, `client_id`, `client_name`, `event`, `tool`, `summary`, `status`, `remote_ip`)"
             " VALUES (%s, %s, %s, 'tool_call', %s, %s, %s, %s)",
-            (username[:255], client_id, (client_name or "")[:255], tool[:100], summary[:1000], status, (remote_ip or None) and remote_ip[:50]),
+            (username[:255], client_id, (client_name or "")[:255], tool[:100], summary[:16000], status, (remote_ip or None) and remote_ip[:50]),
         )
 
     def prune(self) -> int:

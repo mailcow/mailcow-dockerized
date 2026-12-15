@@ -22,7 +22,7 @@ class AuditRepository extends Repository
             'client_name' => mb_substr($entry->clientName, 0, 255),
             'event' => $entry->event,
             'tool' => $entry->tool,
-            'summary' => mb_substr($entry->summary, 0, 1000),
+            'summary' => mb_substr($entry->summary, 0, 16000),
             'status' => $entry->status,
             'remote_ip' => $entry->remoteIp,
         ]);
