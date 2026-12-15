@@ -66,7 +66,9 @@ class ClientRegistrationService
         if ($allowed === null) {
             return true;
         }
-        if (in_array(McpClient::returnsTo($uri), $allowed, true)) {
+        $target = McpClient::returnsTo($uri);
+        // "localhost" stands for http to a loopback address only (native apps, RFC 8252), never https://localhost
+        if ($target !== 'localhost' && in_array($target, $allowed, true)) {
             return true;
         }
         $parts = parse_url($uri) ?: [];
