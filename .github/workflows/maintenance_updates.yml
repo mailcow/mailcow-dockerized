@@ -1,0 +1,162 @@
+name: Maintenance updates
+
+# Every hour: patch versions of the components and of the images from Docker Hub, new base images and fixable
+# HIGH and CRITICAL vulnerabilities of the published images. Everything goes into one pull request maint/updates
+# against master (helper-scripts/ci/updates.py, see .github/MAINTENANCE.md). Maintenance CI and the approval of
+# a maintainer follow as for every maintenance pull request. Only the job "pull-request" gets the GitHub App.
+# All jobs work on the master commit the job "check" started from.
+
+on:
+  schedule:
+    - cron: "17 * * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: maintenance-updates
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    permissions:
+      contents: read
+    outputs:
+      master: ${{ steps.check.outputs.master }}
+      probe: ${{ steps.check.outputs.probe }}
+      count: ${{ steps.check.outputs.count }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/cache/restore@v6
+        with:
+          path: ${{ runner.temp }}/state
+          key: maintenance-updates-${{ github.run_id }}
+          restore-keys: maintenance-updates-
+      - name: Versions, base images and published images
+        id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 helper-scripts/ci/updates.py check --state "${RUNNER_TEMP}/state/state.json" \
+            --output "${RUNNER_TEMP}/check.json"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: check
+          path: ${{ runner.temp }}/check.json
+          if-no-files-found: error
+          overwrite: true
+
+  probe:
+    needs: check
+    if: needs.check.outputs.count != '0'
+    name: probe ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        name: ${{ fromJSON(needs.check.outputs.probe) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    permissions:
+      contents: read
+    env:
+      NAME: ${{ matrix.name }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.check.outputs.master }}
+          persist-credentials: false
+      - name: Fresh build, vulnerabilities and version
+        run: python3 helper-scripts/ci/updates.py probe --name "${NAME}" --output "probe-${NAME}.json"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: probe-${{ matrix.name }}
+          path: probe-${{ matrix.name }}.json
+          if-no-files-found: ignore
+          overwrite: true
+
+  collect:
+    needs: [ check, probe ]
+    if: ${{ !cancelled() && needs.check.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      pull-requests: read
+      actions: read
+    outputs:
+      action: ${{ steps.collect.outputs.action }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.check.outputs.master }}
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: check
+          path: ${{ runner.temp }}
+      # A failed test build leaves no result, updates.py counts it as failed and tries again after a day.
+      - uses: actions/download-artifact@v8
+        if: needs.check.outputs.count != '0'
+        continue-on-error: true
+        with:
+          pattern: probe-*
+          path: ${{ runner.temp }}/probes
+          merge-multiple: true
+      - name: Content of the pull request
+        id: collect
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p "${RUNNER_TEMP}/probes"
+          python3 helper-scripts/ci/updates.py collect --check "${RUNNER_TEMP}/check.json" \
+            --probes "${RUNNER_TEMP}/probes" --state "${RUNNER_TEMP}/state/state.json" --plan "${RUNNER_TEMP}/plan.json"
+      - uses: actions/cache/save@v6
+        if: ${{ !cancelled() && steps.collect.outputs.state == 'changed' }}
+        with:
+          path: ${{ runner.temp }}/state
+          key: maintenance-updates-${{ github.run_id }}-${{ github.run_attempt }}
+      - uses: actions/upload-artifact@v7
+        if: steps.collect.outputs.action != 'none'
+        with:
+          name: plan
+          path: ${{ runner.temp }}/plan.json
+          if-no-files-found: error
+          overwrite: true
+
+  pull-request:
+    needs: [ check, collect ]
+    if: ${{ !cancelled() && needs.collect.result == 'success' && needs.collect.outputs.action != 'none' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: release
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.check.outputs.master }}
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: plan
+          path: ${{ runner.temp }}
+      - uses: actions/create-github-app-token@v3
+        id: app
+        with:
+          client-id: ${{ vars.MAINT_APP_CLIENT_ID }}
+          private-key: ${{ secrets.MAINT_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+      - name: Branch and pull request
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          REVIEWERS: ${{ vars.MAINT_REVIEWERS }}
+        run: python3 helper-scripts/ci/updates.py apply --plan "${RUNNER_TEMP}/plan.json"
