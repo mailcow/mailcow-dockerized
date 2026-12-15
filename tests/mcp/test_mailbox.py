@@ -319,3 +319,12 @@ def test_read_survives_odd_charsets_and_markup(mailbox, raw):
 def test_reply_takes_only_well_formed_message_ids():
     from mailcow_mcp.mailbox import _MESSAGE_ID
     assert _MESSAGE_ID.findall("<a@b> junk <c d> <e@f>\r\n x <" + "g" * 300 + ">") == ["<a@b>", "<e@f>"]
+
+
+@pytest.mark.parametrize("raw,subject", [
+    (b"Subject: plain folded\r\n continues here\r\n\r\nx", "plain folded continues here"),
+    (b"Subject: Gr\xfc\xdfe\r\n\r\nx", "Gr\u00fc\u00dfe"),                   # raw latin-1
+    (b"Subject: =?utf-8?q?a?=\r\n =?utf-8?q?b?=\r\n\r\nx", "ab"),
+])
+def test_read_unfolds_and_decodes_headers(mailbox, raw, subject):
+    assert mailbox._message("INBOX", 1, raw, len(raw), False)["subject"] == subject
