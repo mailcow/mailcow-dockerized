@@ -118,6 +118,21 @@ class TagTest(unittest.TestCase):
         with self.assertRaises(images.Error):
             images.check_tag("postfix", "3.10.13-2", "3.10.14")
 
+    def test_order_of_tags(self):
+        ordered = ["1.14.5", "1.14.5-1", "1.14.5-2", "1.14.6-1", "1.14.10-1", "1.15.0-1"]
+        for older, newer in zip(ordered, ordered[1:]):
+            self.assertTrue(images.newer_tag(newer, older), (newer, older))
+            self.assertFalse(images.newer_tag(older, newer), (older, newer))
+        self.assertTrue(images.newer_tag("2.00", "1.99"))
+        self.assertTrue(images.newer_tag("1.10", "1.9"))
+        self.assertFalse(images.newer_tag("1.99", "1.99"))
+        for other in ("latest", "nightly-09112026", "1.30.7-alpine", ""):
+            self.assertIsNone(images.tag_key(other))
+            self.assertFalse(images.newer_tag(other, "1.99"))
+            self.assertFalse(images.newer_tag("1.99", other))
+        self.assertEqual(images.version_key("1.26.10"), (1, 26, 10))
+        self.assertIsNone(images.version_key(None))
+
     def test_next_release(self):
         self.assertEqual(images.next_release("2026-11b"), "2026-11c")
         self.assertEqual(images.next_release("2026-12"), "2026-12a")

@@ -38,6 +38,15 @@ every image with its old and new tag and the reason, and the fixed findings. The
 `master` moves or something new comes up, and closes the pull request when nothing is left to update.
 New tags skip tags that exist in ghcr.io or are used in `docker-compose.yml` of `staging` or `nightly`.
 
+Updates that `staging` carries already are left to the next release, the pull request lists them under
+"Left to staging":
+
+- a new version: `staging` has the same version or a later patch of the same minor version
+  (`nginx:1.30.9-1` covers nginx 1.30.9, a different minor version such as `1.31.0-1` does not)
+- a fresh build of the same version: `staging` has a newer tag of the image, it builds the image anyway
+
+Updates that fix CRITICAL findings always go to `master`.
+
 The bot leaves the pull request alone while
 
 - a maintainer approved its head commit (publishing runs)

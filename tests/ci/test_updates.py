@@ -11,6 +11,7 @@ from unittest import mock
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "helper-scripts", "ci"))
 import images  # noqa: E402
+import publish  # noqa: E402
 import updates  # noqa: E402
 from test_publish import REPO, FakeGitHub, review  # noqa: E402
 
@@ -449,12 +450,12 @@ class PlanTest(unittest.TestCase):
     def digest_of(self, image):
         return D1 if image in self.published else None
 
-    def plan(self, reserved=None):
+    def plan(self, reserved=None, carried=()):
         return updates.plan_items(self.files, self.data, self.state, updates.Sources(self.state, offline=True),
-                                  self.digest_of, self.warnings.append, reserved)
+                                  self.digest_of, self.warnings.append, reserved, carried)
 
     def test_nothing_to_do(self):
-        self.assertEqual(self.plan(), ([], {}, []))
+        self.assertEqual(self.plan(), ([], {}, [], []))
 
     def test_patch_versions_and_rebuilds_in_one_change(self):
         self.state["lookups"]["hub library/nginx 1.30."] = ["1.30.8-alpine"]
@@ -468,7 +469,7 @@ class PlanTest(unittest.TestCase):
         self.state["scans"]["nginx"] = scan_entry({"CVE-1 a": "CRITICAL"})
         self.state["probes"]["nginx"] = probe_entry(published_fixable=["CVE-1 a"])
         self.published.add("ghcr.io/mailcow/nginx:1.30.8-1")
-        items, changed, held = self.plan(reserved={"acme": {"2.00"}})
+        items, changed, held, skipped = self.plan(reserved={"acme": {"2.00"}})
         self.assertEqual([(i["image"], i["old"], i["new"], i["reasons"], i["fixed"]) for i in items], [
             ("ghcr.io/mailcow/acme", "1.99", "2.01", ["fixes 1 critical"], {"CVE-1 a": "CRITICAL"}),
             ("ghcr.io/mailcow/nginx", "1.30.7-1", "1.30.8-2", ["nginx 1.30.8"], {}),
@@ -478,18 +479,20 @@ class PlanTest(unittest.TestCase):
         self.assertEqual(changed["docker-compose.yml"], COMPOSE
                          .replace("acme:1.99", "acme:2.01").replace("nginx:1.30.7-1", "nginx:1.30.8-2")
                          .replace("unbound:1.26.2-1", "unbound:1.26.3-1").replace("mariadb:10.11.20", "mariadb:10.11.21"))
-        self.assertEqual((held, self.warnings), ([], []))
+        self.assertEqual((held, skipped, self.warnings), ([], [], []))
 
     def test_dropped_image_is_held_back_with_its_tag(self):
         self.state["lookups"]["hub library/nginx 1.30."] = ["1.30.8-alpine"]
         self.state["dropped"]["nginx"] = {"tag": "1.30.8-1", "until": NOW + HOUR}
-        self.assertEqual(self.plan(), ([], {}, [{"image": "ghcr.io/mailcow/nginx", "tag": "1.30.8-1", "until": NOW + HOUR}]))
+        held = [{"image": "ghcr.io/mailcow/nginx", "tag": "1.30.8-1", "until": NOW + HOUR}]
+        self.assertEqual(self.plan(), ([], {}, held, []))
         self.state["lookups"]["hub library/nginx 1.30."] = ["1.30.9-alpine"]
         self.assertEqual(self.plan()[0][0]["new"], "1.30.9-1")
 
     def test_dropped_image_without_a_new_test_build_is_held_back(self):
         self.state["dropped"]["acme"] = {"tag": "2.00", "until": NOW + HOUR}
-        self.assertEqual(self.plan(), ([], {}, [{"image": "ghcr.io/mailcow/acme", "tag": "2.00", "until": NOW + HOUR}]))
+        held = [{"image": "ghcr.io/mailcow/acme", "tag": "2.00", "until": NOW + HOUR}]
+        self.assertEqual(self.plan(), ([], {}, held, []))
 
     def test_broken_dockerfile_only_skips_its_image(self):
         self.files["data/Dockerfiles/sogo/Dockerfile"] = "FROM debian:bookworm\n"
@@ -504,6 +507,56 @@ class PlanTest(unittest.TestCase):
         self.assertEqual(updates.free_tag("postfix-tlspol", "1.14.5", "1.14.5", self.digest_of), "1.14.5-1")
         with self.assertRaises(updates.Error):
             updates.free_tag("acme", "1.99", None, lambda image: D1)
+
+    def staged(self, *changes):
+        text = COMPOSE
+        for old, new in changes:
+            text = text.replace(old, new)
+        return [(publish.compose_refs(text), "staging has")]
+
+    def test_versions_staging_carries_are_left_to_it(self):
+        self.state["lookups"]["hub library/nginx 1.30."] = ["1.30.9-alpine"]
+        self.state["lookups"]["hub library/redis 7.4."] = ["7.4.13-alpine"]
+        self.data["images"]["unbound"] = {"tag": "1.26.2-1", "digest": D1, "bases": {}}
+        self.state["probes"]["unbound"] = probe_entry(version="1.26.3")
+        self.assertEqual([i["image"] for i in self.plan(carried=self.staged())[0]],
+                         ["ghcr.io/mailcow/nginx", "ghcr.io/mailcow/unbound", "redis"])
+        carried = [({}, "#9 has")] + self.staged(
+            ("nginx:1.30.7-1", "nginx:1.30.10-2"), ("unbound:1.26.2-1", "unbound:1.26.3-1"),
+            ("redis:7.4.12-alpine", "redis:7.4.13-alpine")) + [({"redis": "7.4.14-alpine"}, "#7 had")]
+        self.assertEqual(self.plan(carried=carried), ([], {}, [], [
+            {"image": "ghcr.io/mailcow/nginx", "why": "nginx 1.30.9", "carried": "staging has 1.30.10-2"},
+            {"image": "ghcr.io/mailcow/unbound", "why": "Unbound 1.26.3 in a fresh build",
+             "carried": "staging has 1.26.3-1"},
+            {"image": "redis", "why": "patch version 7.4.13-alpine", "carried": "staging has 7.4.13-alpine"}]))
+
+    def test_other_versions_in_staging_do_not_count(self):
+        self.state["lookups"]["hub library/nginx 1.30."] = ["1.30.9-alpine"]
+        self.state["lookups"]["hub library/redis 7.4."] = ["7.4.13-alpine"]
+        for staged in ((("nginx:1.30.7-1", "nginx:1.31.0-1"), ("redis:7.4.12-alpine", "redis:8.0.1-alpine")),
+                       (("nginx:1.30.7-1", "nginx:1.30.8-3"), ("redis:7.4.12-alpine", "redis:7.4.13")),
+                       (("nginx:1.30.7-1", "nginx:latest"), ("redis:7.4.12-alpine", "redis:7.4.14-bookworm"))):
+            items, _, _, skipped = self.plan(carried=self.staged(*staged))
+            self.assertEqual(([i["new"] for i in items], skipped), (["1.30.9-1", "7.4.13-alpine"], []), staged)
+
+    def test_fresh_builds_wait_for_a_newer_tag_of_staging_unless_critical(self):
+        self.data["images"]["acme"] = {"tag": "1.99", "digest": D1, "bases": {}}
+        self.state["scans"]["acme"] = scan_entry({"CVE-1 a": "HIGH"})
+        self.state["probes"]["acme"] = probe_entry(published_fixable=["CVE-1 a"])
+        self.assertEqual([i["new"] for i in self.plan(carried=self.staged())[0]], ["2.00"])
+        newer = self.staged(("acme:1.99", "acme:2.00"))
+        self.assertEqual(self.plan(carried=newer),
+                         ([], {}, [], [{"image": "ghcr.io/mailcow/acme", "why": "fixes 1 high",
+                                        "carried": "staging has 2.00"}]))
+        self.state["scans"]["acme"] = scan_entry({"CVE-1 a": "CRITICAL"})
+        items, _, _, skipped = self.plan(reserved={"acme": {"2.00"}}, carried=newer)
+        self.assertEqual(([i["new"] for i in items], skipped), (["2.01"], []))
+        self.data["images"]["unbound"] = {"tag": "1.26.2-1", "digest": D1, "bases": {}}
+        self.state["scans"]["unbound"] = scan_entry({"CVE-2 b": "CRITICAL"})
+        self.state["probes"]["unbound"] = probe_entry(version="1.26.3", published_fixable=["CVE-2 b"])
+        items, _, _, skipped = self.plan(reserved={"acme": {"2.00"}, "unbound": {"1.26.3-1"}},
+                                         carried=self.staged(("unbound:1.26.2-1", "unbound:1.26.3-1")))
+        self.assertEqual(([i["new"] for i in items], skipped), (["2.01", "1.26.3-2"], []))
 
 
 class TextTest(unittest.TestCase):
@@ -520,6 +573,11 @@ class TextTest(unittest.TestCase):
         self.assertNotIn("@", body)
         self.assertNotIn("CI run failed", body)
         self.assertIn("\n**The last CI run failed outside the image builds**", updates.render_body(items, [], True))
+        self.assertNotIn("Left to staging", body)
+        body = updates.render_body(items, [], skipped=[{"image": "redis", "why": "patch version 7.4.13",
+                                                         "carried": "staging has 7.4.13"}])
+        self.assertIn("\nLeft to staging, they come with the next release:\n"
+                      "- redis: patch version 7.4.13, staging has 7.4.13\n", body)
 
     def test_findings_critical_first_and_the_rest_counted(self):
         found = {f"CVE-{i:02d} pkg": "HIGH" for i in range(20)}
@@ -531,6 +589,10 @@ class TextTest(unittest.TestCase):
     def test_close_comment_and_commit_message(self):
         self.assertIn("master has everything", updates.close_comment([]))
         self.assertIn("until 1970-01-01 01:00 UTC", updates.close_comment([{"until": 7200}, {"until": 3600}]))
+        skipped = [{"image": "redis"}]
+        self.assertIn("staging brings the remaining updates", updates.close_comment([], skipped))
+        self.assertTrue(updates.close_comment([{"until": 3600}], skipped).endswith(
+            "Staging brings the other updates with the next release."))
         items = [{"image": "mariadb", "old": "10.11.20", "new": "10.11.21", "reasons": ["patch version"]}]
         self.assertEqual(updates.commit_message(items),
                          f"{updates.TITLE}\n\n- mariadb 10.11.20 -> 10.11.21: patch version\n")
@@ -735,6 +797,8 @@ class CollectTest(unittest.TestCase):
     def setUp(self):
         self.repo = Repo()
         self.addCleanup(self.repo.cleanup)
+        self.staging = Repo()
+        self.addCleanup(self.staging.cleanup)
         self.gh = FakeGitHub()
         self.gh.add("GET", "/pulls", [])
         self.gh.add("GET", f"/commits/{HEAD}", BOT)
@@ -750,7 +814,7 @@ class CollectTest(unittest.TestCase):
 
     def collect(self, probes=None):
         return updates.collect(self.repo.root, self.data, probes or {}, self.gh.github(), NOW, lambda image: None,
-                               self.warnings.append)
+                               self.warnings.append, self.staging.root)
 
     def branch(self, written, based=True):
         self.gh.add("GET", "/git/ref/heads/maint/updates", {"object": {"sha": HEAD}})
@@ -861,10 +925,19 @@ class CollectTest(unittest.TestCase):
         self.assertEqual(self.collect()["action"], "write")
         self.assertEqual(self.state["dropped"], {})
 
-    def test_tags_of_staging_and_nightly_are_left_to_them(self):
-        self.gh.add("GET", "/contents/docker-compose.yml?ref=staging",
+    def test_tags_of_nightly_are_left_to_it(self):
+        self.gh.add("GET", "/contents/docker-compose.yml?ref=nightly",
                     content(COMPOSE.replace("nginx:1.30.7-1", "nginx:1.30.8-1")))
         self.assertEqual(self.collect()["items"][0]["new"], "1.30.8-2")
+
+    def test_updates_of_staging_are_left_to_it(self):
+        self.staging.write("docker-compose.yml", COMPOSE.replace("nginx:1.30.7-1", "nginx:1.30.8-1"))
+        plan = self.collect()
+        self.assertEqual((plan["action"], plan["items"], plan["reason"]), ("none", [], "nothing to update"))
+        self.gh.add("GET", "/pulls", [bot_pull()])
+        plan = self.collect()
+        self.assertEqual(plan["action"], "close")
+        self.assertIn("staging brings the remaining updates", plan["comment"])
 
     def test_results_of_the_test_builds_are_kept(self):
         self.state["lookups"].clear()
@@ -982,7 +1055,8 @@ class MainTest(unittest.TestCase):
             env = {"GITHUB_OUTPUT": output, "GITHUB_REPOSITORY": REPO, "GITHUB_STEP_SUMMARY": ""}
             with mock.patch.dict(os.environ, env), contextlib.redirect_stderr(io.StringIO()), \
                     mock.patch.object(updates, "collect", side_effect=updates.Error("GitHub answered 502")):
-                code = updates.main(["collect", "--check", check, "--probes", tmp, "--state", saved, "--plan", plan])
+                code = updates.main(["collect", "--check", check, "--probes", tmp, "--staging", tmp, "--state", saved,
+                                     "--plan", plan])
             self.assertEqual(code, 1)
             self.assertEqual(updates.load_state(saved), state)
             with open(output) as f:

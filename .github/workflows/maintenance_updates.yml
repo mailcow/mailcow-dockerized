@@ -4,7 +4,7 @@ name: Maintenance updates
 # HIGH and CRITICAL vulnerabilities of the published images. Everything goes into one pull request maint/updates
 # against master (helper-scripts/ci/updates.py, see .github/MAINTENANCE.md). Maintenance CI and the approval of
 # a maintainer follow as for every maintenance pull request. Only the job "pull-request" gets the GitHub App.
-# All jobs work on the master commit the job "check" started from.
+# All jobs work on the master commit the job "check" started from, collect also reads a checkout of staging.
 
 on:
   schedule:
@@ -98,6 +98,11 @@ jobs:
         with:
           ref: ${{ needs.check.outputs.master }}
           persist-credentials: false
+      - uses: actions/checkout@v7
+        with:
+          ref: staging
+          path: staging
+          persist-credentials: false
       - uses: actions/download-artifact@v8
         with:
           name: check
@@ -117,7 +122,8 @@ jobs:
         run: |
           mkdir -p "${RUNNER_TEMP}/probes"
           python3 helper-scripts/ci/updates.py collect --check "${RUNNER_TEMP}/check.json" \
-            --probes "${RUNNER_TEMP}/probes" --state "${RUNNER_TEMP}/state/state.json" --plan "${RUNNER_TEMP}/plan.json"
+            --probes "${RUNNER_TEMP}/probes" --staging staging --state "${RUNNER_TEMP}/state/state.json" \
+            --plan "${RUNNER_TEMP}/plan.json"
       - uses: actions/cache/save@v6
         if: ${{ !cancelled() && steps.collect.outputs.state == 'changed' }}
         with:

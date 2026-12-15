@@ -8,6 +8,7 @@ apply    writes the branch maint/updates and opens, updates or closes the pull r
 
 Patch versions come from Docker Hub, GitHub and the rspamd package pool. A published image is built again
 when a fresh build fixes HIGH or CRITICAL vulnerabilities or brings a new version of its component.
+Updates that staging carries already are left to the next release unless they fix CRITICAL findings.
 External programs get argument lists, never a shell. Values from outside are checked against strict patterns,
 GH_TOKEN is only sent to GitHub.
 """
@@ -35,8 +36,8 @@ import vulns  # noqa: E402
 BRANCH = "maint/updates"
 TITLE = "[Maintenance] Component and security updates"
 HOLD_LABEL = "hold"
-# Their docker-compose.yml names the tags of the next releases, the bot does not take them.
-RESERVED_BRANCHES = ("staging", "nightly")
+# Its docker-compose.yml, like the one of staging, names tags of later releases, the bot does not take them.
+NIGHTLY = "nightly"
 STATE_VERSION = 1
 TRIVY = os.path.join(os.path.dirname(os.path.abspath(__file__)), "trivy.sh")
 TRIVY_DB = "ghcr.io/aquasecurity/trivy-db:2"
@@ -63,6 +64,7 @@ OTHER_IMAGE_RE = re.compile(
     r"\s*image:\s*(?P<repo>(?:[a-z0-9][a-z0-9_-]*/)?[a-z0-9][a-z0-9._-]*)"
     r":(?P<version>\d+\.\d+\.\d+)(?P<suffix>-[a-z][a-z0-9.]*)?\s*"
 )
+OTHER_TAG_RE = re.compile(r"(?P<version>\d+\.\d+\.\d+)(?P<suffix>-[a-z][a-z0-9.]*)?")
 FROM_RE = re.compile(
     r"^[ \t]*FROM[ \t]+(?:--platform=\S+[ \t]+)?(?P<ref>\S+)(?:[ \t]+AS[ \t]+(?P<stage>\S+))?[ \t]*\r?$", re.I | re.M
 )
@@ -536,10 +538,6 @@ def probe(root, name, run=images.run, scan_image=scan):
     return {"name": name, "version": version, "fixable": fixable}
 
 
-def version_key(version):
-    return tuple(int(part) for part in version.split(".")) if images.VERSION_RE.fullmatch(str(version)) else None
-
-
 def rebuild(name, info, state):
     """A fresh build is better: it fixes findings of the published image or brings a newer version of the component.
 
@@ -551,7 +549,7 @@ def rebuild(name, info, state):
     version = probe.get("version")
     new_version = False
     if name in images.COMPONENT_VERSIONS:
-        built, published = version_key(version), version_key(images.tag_version(info["tag"]))
+        built, published = images.version_key(version), images.version_key(images.tag_version(info["tag"]))
         if not built or not published or built < published:
             return None
         new_version = built > published
@@ -579,19 +577,46 @@ def count_text(found):
     return " and ".join(part for part in parts if part) or "nothing"
 
 
-def plan_items(files, data, state, src, digest_of=images.registry_digest, warn=print, reserved=None):
-    """Items of the pull request, the changed files and the images held back after a failed CI build."""
+def carries(staged, new):
+    """A version in staging covers a new one: the same version or a later patch of the same minor version."""
+    have, want = images.version_key(staged), images.version_key(new)
+    return bool(have and want and have[:2] == want[:2] and have >= want)
+
+
+def other_carries(staged, new):
+    have, want = OTHER_TAG_RE.fullmatch(staged), OTHER_TAG_RE.fullmatch(new)
+    return bool(have and want and have.group("suffix") == want.group("suffix")
+                and carries(have.group("version"), want.group("version")))
+
+
+def staged_tag(carried, repo, test):
+    for refs, who in carried:
+        tag = refs.get(repo)
+        if tag and test(tag):
+            return f"{who} {tag}"
+    return None
+
+
+def plan_items(files, data, state, src, digest_of=images.registry_digest, warn=print, reserved=None, carried=()):
+    """Items of the pull request, the changed files, the images held back after a failed CI build and the updates
+    left to staging.
+
+    carried lists pairs of image references and who has them (staging). An update they carry comes with the next
+    release, unless it fixes CRITICAL findings: the same or a later patch version, and for a fresh build of the same
+    version a newer tag.
+    """
     reserved = reserved or {}
     compose = files[images.COMPOSE]
     tags = images.compose_images(compose)
     current = dict(files)
-    items, held = [], []
+    items, held, skipped = [], [], []
 
     def hold(name):
         entry = state["dropped"][name]
         held.append({"image": f"{images.REGISTRY}/{name}", "tag": entry["tag"], "until": entry["until"]})
 
     for name in sorted(tags):
+        image = f"{images.REGISTRY}/{name}"
         update = None
         if name in PINS:
             try:
@@ -611,6 +636,14 @@ def plan_items(files, data, state, src, digest_of=images.registry_digest, warn=p
             if name in state["dropped"]:
                 hold(name)
             continue
+        if "CRITICAL" not in fixed.values():
+            if update or better["new_version"]:
+                staged = staged_tag(carried, image, lambda tag: carries(images.tag_version(tag), version))
+            else:
+                staged = staged_tag(carried, image, lambda tag: images.newer_tag(tag, tags[name]))
+            if staged:
+                skipped.append({"image": image, "why": "; ".join(reasons), "carried": staged})
+                continue
         try:
             tag = free_tag(name, tags[name], version, digest_of, reserved.get(name, ()))
         except (Error, images.Error, OSError, ValueError) as e:
@@ -622,14 +655,17 @@ def plan_items(files, data, state, src, digest_of=images.registry_digest, warn=p
         if update:
             current.update(update["files"])
         current[images.COMPOSE] = images.set_tag(current[images.COMPOSE], name, tag)
-        items.append({"image": f"{images.REGISTRY}/{name}", "old": tags[name], "new": tag, "reasons": reasons,
-                      "fixed": fixed})
+        items.append({"image": image, "old": tags[name], "new": tag, "reasons": reasons, "fixed": fixed})
     for repo, update in sorted(other_updates(compose, src).items()):
+        staged = staged_tag(carried, repo, lambda tag: other_carries(tag, update["new"]))
+        if staged:
+            skipped.append({"image": repo, "why": f"patch version {update['new']}", "carried": staged})
+            continue
         current[images.COMPOSE] = set_other(current[images.COMPOSE], repo, update["old"], update["new"])
         items.append({"image": repo, "old": update["old"], "new": update["new"], "reasons": ["patch version"],
                       "fixed": {}})
     changed = {path: text for path, text in current.items() if text != files[path]}
-    return items, changed, held
+    return items, changed, held, skipped
 
 
 def utc(timestamp):
@@ -648,7 +684,7 @@ def findings_text(found):
     return ", ".join(shown) + (f" and {rest} more" if rest else "")
 
 
-def render_body(items, held, ci_failed=False):
+def render_body(items, held, ci_failed=False, skipped=()):
     fixed = {}
     for item in items:
         fixed.update({f"{item['image']} {key}": severity for key, severity in item["fixed"].items()})
@@ -668,16 +704,23 @@ def render_body(items, held, ci_failed=False):
     if held:
         lines += ["", "Left out after a failed CI build:"]
         lines += [f"- {entry['image']}:{entry['tag']}, next try after {utc(entry['until'])}" for entry in held]
+    if skipped:
+        lines += ["", "Left to staging, they come with the next release:"]
+        lines += [f"- {entry['image']}: {entry['why']}, {entry['carried']}" for entry in skipped]
     lines += ["", "Approve to publish (role maintain or admin). Until then the bot adds new updates every hour.",
               "The label `hold` stops the bot, for example before pushing a fix by hand."]
     return ("\n".join(lines) + "\n")[:MAX_BODY]
 
 
-def close_comment(held):
-    if not held:
-        return "Nothing left to update, master has everything of this pull request."
-    return ("The remaining updates failed in the CI and are left out until "
-            f"{utc(min(entry['until'] for entry in held))}, a new pull request follows then.")
+def close_comment(held, skipped=()):
+    parts = []
+    if held:
+        parts.append("The remaining updates failed in the CI and are left out until "
+                     f"{utc(min(entry['until'] for entry in held))}, a new pull request follows then.")
+    if skipped:
+        parts.append("Staging brings the other updates with the next release." if held else
+                     "Nothing left to update for master, staging brings the remaining updates with the next release.")
+    return " ".join(parts) or "Nothing left to update, master has everything of this pull request."
 
 
 def commit_message(items):
@@ -739,19 +782,23 @@ def compose_at(gh, ref):
     return base64.b64decode(data["content"]).decode("utf-8")
 
 
-def reserved_tags(gh, warn=print):
-    """Tags in docker-compose.yml of staging and nightly, they belong to the next releases."""
-    reserved = {}
-    for branch in RESERVED_BRANCHES:
-        try:
-            text = compose_at(gh, branch)
-            found = images.compose_images(text) if text is not None else {}
-        except (Error, images.Error, publish.Error, ValueError, KeyError) as e:
-            warn(f"tags of {branch}: {e}")
-            continue
-        for name, tag in found.items():
-            reserved.setdefault(name, set()).add(tag)
-    return reserved
+def refs_at(gh, ref, warn=print):
+    """Image references in docker-compose.yml of a branch or commit on GitHub, empty if it cannot be read."""
+    try:
+        return publish.compose_refs(compose_at(gh, ref) or "")
+    except (Error, publish.Error, ValueError, KeyError) as e:
+        warn(f"tags of {ref}: {e}")
+        return {}
+
+
+def mailcow_tags(*all_refs):
+    """{name: tags} of the mailcow images in compose references, they belong to later releases."""
+    tags = {}
+    for refs in all_refs:
+        for repo, tag in refs.items():
+            if repo.startswith(images.REGISTRY + "/"):
+                tags.setdefault(repo[len(images.REGISTRY) + 1:], set()).add(tag)
+    return tags
 
 
 def failed_images(gh, head):
@@ -820,8 +867,8 @@ def normalized(text):
     return (text or "").replace("\r\n", "\n").strip()
 
 
-def collect(root, data, probes, gh, now, digest_of=images.registry_digest, warn=print):
-    """Returns the plan for apply. Updates data["state"]."""
+def collect(root, data, probes, gh, now, digest_of=images.registry_digest, warn=print, staging_root=None):
+    """Returns the plan for apply. Updates data["state"]. staging_root is a checkout of staging."""
     head = images.git(root, "rev-parse", "HEAD").strip()
     if head != data["master"]:
         raise Error(f"the checkout is at {head[:12]}, the check ran at {data['master'][:12]}")
@@ -855,9 +902,12 @@ def collect(root, data, probes, gh, now, digest_of=images.registry_digest, warn=
             warn(f"{name} is left out for a day, its CI build failed")
         if ci_failed:
             warn(f"the last CI run of #{pull['number']} failed outside the image builds")
-    items, changed, held = plan_items(files, data, state, Sources(state, offline=True), digest_of, warn,
-                                      reserved_tags(gh, warn))
-    body = render_body(items, held, ci_failed)
+    with open(os.path.join(staging_root, images.COMPOSE), encoding="utf-8") as f:
+        carried = [(publish.compose_refs(f.read()), "staging has")]
+    reserved = mailcow_tags(*(refs for refs, _ in carried), refs_at(gh, NIGHTLY, warn))
+    items, changed, held, skipped = plan_items(files, data, state, Sources(state, offline=True), digest_of, warn,
+                                               reserved, carried)
+    body = render_body(items, held, ci_failed, skipped)
     plan = {"action": "none", "master": data["master"], "items": items, "title": TITLE, "body": body}
     if reason:
         plan["reason"] = f"#{pull['number']} is left alone: {reason}"
@@ -865,7 +915,7 @@ def collect(root, data, probes, gh, now, digest_of=images.registry_digest, warn=
         plan["reason"] = "nothing to update"
         if pull:
             plan.update(action="close", reason=f"nothing left to update, #{pull['number']} gets closed",
-                        comment=close_comment(held))
+                        comment=close_comment(held, skipped))
     else:
         branch = branch_state(gh, data["master"])
         wanted = {path: blob_sha(text) for path, text in changed.items()}
@@ -1034,6 +1084,7 @@ def main(argv=None):
     p = sub.add_parser("collect")
     p.add_argument("--check", required=True, help="output of check")
     p.add_argument("--probes", required=True, help="directory with the outputs of probe")
+    p.add_argument("--staging", required=True, help="checkout of staging")
     p.add_argument("--state", required=True, help="where to write the new state")
     p.add_argument("--plan", required=True)
     p = sub.add_parser("apply")
@@ -1066,7 +1117,8 @@ def main(argv=None):
         elif args.command == "collect":
             data = read_check(args.check)
             try:
-                plan = collect(root, data, read_probes(args.probes, data["probe"]), github(), now, warn=warn)
+                plan = collect(root, data, read_probes(args.probes, data["probe"]), github(), now, warn=warn,
+                               staging_root=args.staging)
             finally:
                 write_json(args.state, data["state"])
                 same = state_hash(data["state"]) == data["state_hash"]

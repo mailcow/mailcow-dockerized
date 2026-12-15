@@ -141,6 +141,23 @@ def check_tag(name, tag, version):
         raise Error(f"{REGISTRY}/{name}:{tag} contains version {version}, expected tag {version}-<revision>")
 
 
+def version_key(version):
+    return tuple(int(part) for part in version.split(".")) if VERSION_RE.fullmatch(str(version)) else None
+
+
+def tag_key(tag):
+    """Order of the tags of one image: 1.99 < 2.00, 1.14.5 < 1.14.5-1 < 1.14.5-2 < 1.14.6-1. None for other tags."""
+    match = COMPONENT_TAG_RE.fullmatch(str(tag))
+    version, revision = (match.group("version"), int(match.group("revision"))) if match else (str(tag), 0)
+    key = version_key(version)
+    return (key, revision) if key else None
+
+
+def newer_tag(tag, than):
+    new, old = tag_key(tag), tag_key(than)
+    return new is not None and old is not None and new > old
+
+
 def next_release(latest):
     """2026-11b -> 2026-11c, 2026-12 -> 2026-12a."""
     match = RELEASE_RE.fullmatch(latest or "")
