@@ -111,7 +111,8 @@ the helpers of the pushed commit:
 
 1. Images to build (changes since the branch left `master`) and tag rules.
 2. Build of every changed image for amd64 and arm64 on native runners, pushed to `ghcr.io/<owner>/ci`.
-3. Manifest list, version in the tag, ClamAV test scan (clamd), Trivy comparison with the published image (job summary).
+3. Manifest list (read back, it has to hold exactly both builds), version in the tag, ClamAV test scan (clamd),
+   Trivy comparison with the published image (job summary).
 4. Job `images`: the list of the built images in the artifact `images`.
 5. Unit tests (CI helpers, PHP, netfilter).
 6. Stack test: a complete mailcow with the new images, checks web, API, mail flow, rspamd, IMAP, POP3, ManageSieve and SOGo.

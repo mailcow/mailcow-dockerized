@@ -114,19 +114,32 @@ class BuildTest(unittest.TestCase):
 
 class ManifestTest(unittest.TestCase):
     BUILDS = [{"name": "nginx", "arch": "amd64", "digest": D1}, {"name": "nginx", "arch": "arm64", "digest": D2}]
+    AMD64 = {"digest": D1, "platform": {"architecture": "amd64", "os": "linux"}}
+    ARM64 = {"digest": D2, "platform": {"architecture": "arm64", "os": "linux", "variant": "v8"}}
+
+    def listed(self, entries=None, annotations=None, reads=None):
+        index = {"schemaVersion": 2, "manifests": [self.AMD64, self.ARM64] if entries is None else entries}
+        if annotations is not None:
+            index["annotations"] = annotations
+
+        def manifest_of(image, user, password, method):
+            if reads is not None:
+                reads.append((image, user, password, method))
+            return D3, index
+        return manifest_of
 
     def test_joins_both_architectures(self):
-        calls = []
+        calls, reads = [], []
 
         def run(argv, timeout=None):
             calls.append(argv)
             return 0, ""
 
-        result = build.manifest("nginx", "1.30.8-1", "owner", SHA, self.BUILDS, "u", "p", run,
-                                lambda image, user, password: D3)
+        result = build.manifest("nginx", "1.30.8-1", "owner", SHA, self.BUILDS, "u", "p", run, self.listed(reads=reads))
         self.assertEqual(result, {"name": "nginx", "tag": "1.30.8-1", "digest": D3, "amd64": f"ghcr.io/owner/ci@{D1}"})
         self.assertEqual(calls, [["docker", "buildx", "imagetools", "create", "--tag", f"ghcr.io/owner/ci:nginx-{SHA}",
                                   f"ghcr.io/owner/ci@{D1}", f"ghcr.io/owner/ci@{D2}"]])
+        self.assertEqual(reads, [(f"ghcr.io/owner/ci:nginx-{SHA}", "u", "p", "GET")])
 
     def test_annotates_the_sources(self):
         calls = []
@@ -137,13 +150,13 @@ class ManifestTest(unittest.TestCase):
 
         source = "f" * 64
         result = build.manifest("nginx", "1.30.8-1", "owner", SHA, self.BUILDS, run=run,
-                                digest_of=lambda image, user, password: D3, source=source)
+                                manifest_of=self.listed(annotations={"org.mailcow.source": source}), source=source)
         self.assertEqual(result["source"], source)
         self.assertEqual(calls[0][4:8], ["--annotation", f"index:org.mailcow.source={source}", "--tag",
                                          f"ghcr.io/owner/ci:nginx-{SHA}"])
         for bad in ("F" * 64, "f" * 63, "x=y"):
             with self.assertRaises(images.Error):
-                build.manifest("nginx", "1.30.8-1", "owner", SHA, self.BUILDS, run=run, digest_of=None, source=bad)
+                build.manifest("nginx", "1.30.8-1", "owner", SHA, self.BUILDS, run=run, manifest_of=None, source=bad)
         self.assertEqual(len(calls), 1)
 
     def test_rejects_incomplete_or_foreign_builds(self):
@@ -155,15 +168,36 @@ class ManifestTest(unittest.TestCase):
                        [self.BUILDS[0], dict(self.BUILDS[1], arch="riscv64")],
                        [self.BUILDS[0], dict(self.BUILDS[1], digest="sha256:abc")], [self.BUILDS[0], "x"]):
             with self.assertRaises((build.Error, images.Error)):
-                build.manifest("nginx", "1.30.8-1", "owner", SHA, builds, run=run, digest_of=None)
+                build.manifest("nginx", "1.30.8-1", "owner", SHA, builds, run=run, manifest_of=None)
 
     def test_push_failures(self):
         with self.assertRaises(build.Error):
             build.manifest("nginx", "1.30.8-1", "owner", SHA, self.BUILDS, run=lambda argv, timeout: (1, "denied"),
-                           digest_of=None)
+                           manifest_of=None)
         with self.assertRaises(build.Error):
             build.manifest("nginx", "1.30.8-1", "owner", SHA, self.BUILDS, run=lambda argv, timeout: (0, ""),
-                           digest_of=lambda image, user, password: None)
+                           manifest_of=lambda image, user, password, method: None)
+
+    def test_tag_moved_by_another_run_does_not_count(self):
+        source = "f" * 64
+        attestation = {"digest": D3, "platform": {"architecture": "unknown", "os": "unknown"}}
+        for entries, annotations in (
+                ([self.AMD64], None),
+                ([self.AMD64, self.ARM64, attestation], None),
+                ([self.AMD64, dict(self.ARM64, digest=D3)], None),
+                ([dict(self.AMD64, digest=D2), dict(self.ARM64, digest=D1)], None),
+                ([self.AMD64, self.AMD64, self.ARM64], None),
+                ([self.AMD64, dict(self.ARM64, platform={"architecture": "arm64", "os": "windows"})], None),
+                ([self.AMD64, dict(self.ARM64, platform={"architecture": ["arm64"], "os": "linux"})], None),
+                ([self.AMD64, "x"], None), ("x", None),
+                ([self.AMD64, self.ARM64], {"org.mailcow.source": source}), ([self.AMD64, self.ARM64], ["x"])):
+            with self.subTest(entries=entries, annotations=annotations), self.assertRaises(build.Error):
+                build.manifest("nginx", "1.30.8-1", "owner", SHA, self.BUILDS, run=lambda argv, timeout: (0, ""),
+                               manifest_of=self.listed(entries, annotations))
+        for annotations in (None, {}, {"org.mailcow.source": "e" * 64}):
+            with self.subTest(annotations=annotations), self.assertRaises(build.Error):
+                build.manifest("nginx", "1.30.8-1", "owner", SHA, self.BUILDS, run=lambda argv, timeout: (0, ""),
+                               manifest_of=self.listed(annotations=annotations), source=source)
 
 
 class PullTest(unittest.TestCase):

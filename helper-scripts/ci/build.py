@@ -86,7 +86,7 @@ def build(root, name, arch, owner, sha, builder, run=subprocess.run, push=True):
 
 
 def manifest(name, tag, owner, sha, builds, user=None, password=None, run=images.run,
-             digest_of=images.registry_digest, source=None):
+             manifest_of=images.registry_manifest, source=None):
     valid(images.NAME_RE, name, "image name")
     valid(images.TAG_RE, tag, f"tag of {name}")
     valid(SHA_RE, sha, "commit")
@@ -107,13 +107,32 @@ def manifest(name, tag, owner, sha, builds, user=None, password=None, run=images
                      *[f"{repo}@{digests[arch]}" for arch in ARCHES]], timeout=900)
     if code != 0:
         raise Error(f"creating {target} failed: {out.strip()[-500:]}")
-    digest = digest_of(target, user, password)
-    if digest is None:
+    found = manifest_of(target, user, password, method="GET")
+    if found is None:
         raise Error(f"{target} is missing after the push")
+    digest, index = found
+    check_list(target, index, digests, source)
     result = {"name": name, "tag": tag, "digest": digest, "amd64": f"{repo}@{digests['amd64']}"}
     if source is not None:
         result["source"] = source
     return result
+
+
+def check_list(image, index, digests, source):
+    """The list behind the tag has to hold exactly both builds and the annotation that manifest() set."""
+    entries = index.get("manifests")
+    found = {}
+    for entry in entries if isinstance(entries, list) else []:
+        platform = entry.get("platform") if isinstance(entry, dict) else None
+        arch = platform.get("architecture") if isinstance(platform, dict) and platform.get("os") == "linux" else None
+        if arch not in ARCHES or arch in found:
+            raise Error(f"{image} is not the manifest list of the builds")
+        found[arch] = entry.get("digest")
+    if found != digests:
+        raise Error(f"{image} is not the manifest list of the builds")
+    annotations = index.get("annotations") or {}
+    if not isinstance(annotations, dict) or annotations.get(images.SOURCE_ANNOTATION) != source:
+        raise Error(f"{image} does not carry the annotation of its sources")
 
 
 def read_images(path, digest):
