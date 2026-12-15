@@ -135,6 +135,7 @@ _CONTROL_RUN = re.compile("[\x00-\x1f\x7f-\x9f]+")
 # RFC 2047 encoded words (=?charset?B|Q?data?=) and the white space between two of them, which is not shown
 _ENCODED_WORD = re.compile(r"=\?([^?\s]{1,40})\?([bBqQ])\?([^?\s]*)\?=")
 _BETWEEN_WORDS = re.compile(r"\?=\s+=\?")
+_UNFOLD = re.compile(r"\r?\n(?=[ \t])")
 
 
 def _decode_word(m: re.Match[str]) -> str:
@@ -167,8 +168,13 @@ def _decode_header(value: Any) -> str:
     """A header value for display: encoded words decoded, line breaks, control and invisible characters removed"""
     if value is None:
         return ""
-    # 8-bit bytes in a raw header (UTF-8 without encoded words) arrive as surrogates
-    text = str(value)[:_HEADER_LIMIT].encode("utf-8", "surrogateescape").decode("utf-8", "replace")
+    # 8-bit bytes in a raw header arrive as surrogates: UTF-8, else the usual legacy charset (Windows-1252)
+    raw = str(value)[:_HEADER_LIMIT].encode("utf-8", "surrogateescape")
+    try:
+        text = raw.decode("utf-8")
+    except UnicodeDecodeError:
+        text = raw.decode("cp1252", errors="replace")
+    text = _UNFOLD.sub("", text)  # RFC 5322 unfolding removes the line break only
     text = _ENCODED_WORD.sub(_decode_word, _BETWEEN_WORDS.sub("?==?", text))
     return strip_invisible(_CONTROL_RUN.sub(" ", text).strip())[0]
 
