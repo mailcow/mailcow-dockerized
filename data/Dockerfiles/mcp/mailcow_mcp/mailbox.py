@@ -79,23 +79,28 @@ def _check_uids(uids: list[int]) -> str:
 # characters and every other format character (category Cf). Mail can carry text the agent reads and the user never sees.
 _INVISIBLE = re.compile("[" + "".join(re.escape(chr(c)) for c in range(sys.maxunicode + 1)
                                       if unicodedata.category(chr(c)) == "Cf") + "]")
-# Emoji tag sequences (flags of England, Scotland, Wales): black flag, tag letters, cancel tag
-_EMOJI_TAG_SEQUENCE = re.compile("\U0001F3F4[\U000E0020-\U000E007E]{1,16}\U000E007F")
+# Emoji tag sequences that render as a flag (England, Scotland, Wales): black flag, tag letters, cancel tag. Any
+# other tag sequence shows as a plain black flag, its tags are hidden text.
+_EMOJI_TAG_SEQUENCE = re.compile("\U0001F3F4(?:" + "|".join(
+    "".join(chr(0xE0000 + ord(c)) for c in flag) for flag in ("gbeng", "gbsct", "gbwls")) + ")\U000E007F")
 
 
 def _emoji_part(c: str) -> bool:
-    return bool(c) and (unicodedata.category(c) in ("So", "Sk") or 0x1F000 <= ord(c) <= 0x1FAFF or c == "️")
+    return bool(c) and (unicodedata.category(c) in ("So", "Sk") or 0x1F000 <= ord(c) <= 0x1FAFF or c == "\ufe0f")
 
 
-def _letter(c: str) -> bool:
-    return bool(c) and unicodedata.category(c)[0] in "LM"
+def _joining_letter(c: str) -> bool:
+    """A letter or mark of a script in which a zero-width non-joiner changes how text renders (Arabic, Persian,
+    Indic scripts), not Latin, Greek or Cyrillic"""
+    return (bool(c) and unicodedata.category(c)[0] in "LM"
+            and not unicodedata.name(c, "").startswith(("LATIN", "GREEK", "CYRILLIC")))
 
 
 def strip_invisible(text: str) -> tuple[str, int]:
     """text without invisible format characters, and how many were removed.
 
     Format characters that only shape visible text stay: a zero-width joiner inside an emoji, a zero-width non-joiner
-    between letters (Persian, Indic scripts) and emoji tag sequences. Soft hyphens and a leading byte order mark are
+    between letters of Arabic, Persian or Indic scripts and the tag sequences of the flags of England, Scotland, Wales. Soft hyphens and a leading byte order mark are
     removed without being counted: they hide nothing."""
     if not _INVISIBLE.search(text):
         return text, 0
@@ -109,10 +114,10 @@ def strip_invisible(text: str) -> tuple[str, int]:
         i, c = m.start(), m.group()
         before = text[i - 1] if i else ""
         after = text[i + 1] if i + 1 < len(text) else ""
-        if (i in keep or (c == "‍" and _emoji_part(before) and _emoji_part(after))
-                or (c == "‌" and _letter(before) and _letter(after))):
+        if (i in keep or (c == "\u200d" and _emoji_part(before) and _emoji_part(after))
+                or (c == "\u200c" and _joining_letter(before) and _joining_letter(after))):
             return c
-        if c != "­" and not (c == "﻿" and i == 0):
+        if c != "\u00ad" and not (c == "\ufeff" and i == 0):
             removed += 1
         return ""
     return _INVISIBLE.sub(replace, text), removed
@@ -173,7 +178,7 @@ def _css_unescape(value: str) -> str:
         if m.group(1) is None:
             return m.group(2)
         cp = int(m.group(1), 16)
-        return chr(cp) if 0 < cp <= sys.maxunicode and not 0xD800 <= cp <= 0xDFFF else "�"
+        return chr(cp) if 0 < cp <= sys.maxunicode and not 0xD800 <= cp <= 0xDFFF else "\ufffd"
     return _CSS_ESCAPE.sub(char, value)
 
 
