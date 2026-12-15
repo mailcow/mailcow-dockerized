@@ -101,7 +101,7 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@v7
         with:
-          ref: staging
+          ref: refs/heads/staging
           path: staging
           persist-credentials: false
       - uses: actions/download-artifact@v8

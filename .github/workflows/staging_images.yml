@@ -19,7 +19,7 @@ on:
 permissions: {}
 
 concurrency:
-  group: staging-images
+  group: staging-images-${{ github.ref }}
   cancel-in-progress: true
 
 defaults:
@@ -53,7 +53,7 @@ jobs:
           if [ "${REFRESH}" = "true" ]; then
             refresh=(--refresh)
           fi
-          python3 helper-scripts/ci/staging.py plan --master origin/master --head HEAD "${refresh[@]}"
+          python3 helper-scripts/ci/staging.py plan --master refs/remotes/origin/master --head HEAD "${refresh[@]}"
 
   build:
     needs: plan

@@ -508,13 +508,14 @@ class ChangesTest(unittest.TestCase):
                            + "  d:\n    image: memcached:1.6.46-alpine\n")
         self.git("checkout", "-q", "master")
         self.commit(self.COMPOSE.replace("redis:7.4.12-alpine", "redis:7.4.13-alpine"))
-        self.assertEqual(publish.changes(self.tmp.name, "master", head), [
+        self.assertEqual(publish.changes(self.tmp.name, "refs/heads/master", head), [
             {"image": "ghcr.io/mailcow/nginx", "old": "1.30.7-1", "new": "1.30.8-1"},
             {"image": "mariadb", "old": "10.11.20", "new": "10.11.21"},
             {"image": "memcached", "old": None, "new": "1.6.46-alpine"}])
-        self.assertEqual(publish.changes(self.tmp.name, "master", "master"), [])
-        with self.assertRaises(publish.images.Error):
-            publish.changes(self.tmp.name, "--output=x", head)
+        self.assertEqual(publish.changes(self.tmp.name, "refs/heads/master", "refs/heads/master"), [])
+        for base in ("--output=x", "master"):
+            with self.assertRaises(publish.images.Error):
+                publish.changes(self.tmp.name, base, head)
 
     def test_read_changes(self):
         path = os.path.join(self.tmp.name, "changes.json")

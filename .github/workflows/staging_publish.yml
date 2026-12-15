@@ -1,9 +1,9 @@
 name: Staging publish
 
 # Runs from master when "Staging images" finished for a push to staging or a start by hand. Copies the images of that
-# run by digest to ghcr.io/<owner>/<image>:<tag> after helper-scripts/ci/staging.py checked each one against the
-# current staging and master: staging still uses the tag with the same sources, master does not use it. No code of
-# staging runs here. See .github/MAINTENANCE.md.
+# run by digest to ghcr.io/<owner>/<image>:<tag> after helper-scripts/ci/staging.py checked the run (staging_images.yml
+# on a commit of staging) and each image against the current staging and master: staging still uses the tag with the
+# same sources, master does not use it. No code of staging runs here. See .github/MAINTENANCE.md.
 
 on:
   workflow_run:
@@ -48,9 +48,12 @@ jobs:
         env:
           REGISTRY_USER: ${{ vars.GHCR_PUSH_USER }}
           REGISTRY_PASSWORD: ${{ secrets.GHCR_PUSH_TOKEN }}
+          RUN_SHA: ${{ github.event.workflow_run.head_sha }}
+          RUN_PATH: ${{ github.event.workflow_run.path }}
         run: |
           docker login ghcr.io -u "${REGISTRY_USER}" --password-stdin <<< "${REGISTRY_PASSWORD}"
-          python3 helper-scripts/ci/staging.py publish --master origin/master --staging origin/staging \
+          python3 helper-scripts/ci/staging.py publish --master refs/remotes/origin/master \
+            --staging refs/remotes/origin/staging --run-sha "${RUN_SHA}" --run-path "${RUN_PATH}" \
             --images "${RUNNER_TEMP}/staging/images.json"
       - name: Log out
         if: always()

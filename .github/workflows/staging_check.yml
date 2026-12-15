@@ -36,7 +36,9 @@ jobs:
         id: rules
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
-        run: python3 helper-scripts/ci/staging.py check --master origin/master --base "${BASE_SHA}" --head HEAD
+        run: |
+          python3 helper-scripts/ci/staging.py check --master refs/remotes/origin/master --base "${BASE_SHA}" \
+            --head HEAD
 
   build:
     needs: rules

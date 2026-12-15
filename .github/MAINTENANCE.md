@@ -135,14 +135,17 @@ and of the shared build contexts the Dockerfile uses (`pm`). Their fingerprint i
 
 1. `staging_check.yml`, for every pull request against `staging`, also from forks: tag rules against `master` and a
    test build (amd64 and arm64, not pushed) with the version check of every image whose tag or sources the pull
-   request changes.
+   request changes. A tag that exists in ghcr.io but was not built by `staging` is reported here already.
 2. `staging_images.yml`, after every push to `staging`: builds the open tags that are missing in ghcr.io or carry
    other sources, for amd64 and arm64 into `ghcr.io/<owner>/ci`, checks the versions (ClamAV test scan for clamd),
    tests the complete stack and lists the images in the artifact `images`. Rule errors stop the run.
    Started by hand with `refresh` it builds every open tag again, for example to pick up fresh packages.
 3. `staging_publish.yml` runs from `master` afterwards (environment `release`) and copies these images by digest
-   to `ghcr.io/mailcow/<image>:<tag>`. It leaves out an image when `staging` moved on (other tag, other sources)
-   or `master` uses the tag. A tag of a new image that exists but was not built by `staging` stays untouched.
+   to `ghcr.io/mailcow/<image>:<tag>`, only from a run of `staging_images.yml` on a commit of `staging`. It leaves
+   out an image when `staging` moved on (other tag, other sources) or `master` uses the tag.
+
+A tag that exists but was not built by `staging` (no annotation `org.mailcow.source`, e.g. from a maintenance update
+or an old build by hand) stays untouched, `staging` needs another tag for it.
 
 Before a release: start `staging_images.yml` with `refresh`, wait for `Staging publish`, then merge `staging` into
 `master`. From then on `master` uses these tags and they stay as they are.

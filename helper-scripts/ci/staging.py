@@ -6,8 +6,11 @@ until a release: it has to be newer than the tag of master, and staging builds i
 
 check    tag rules for the images a pull request against staging changes, and the images to test build
 plan     open tags of staging that need a build: missing in ghcr.io, built from other sources, or all (--refresh)
-publish  copies the images a run of staging_images.yml built to their tags, after checking each one against the
-         current staging and master
+publish  copies the images a run of staging_images.yml on a commit of staging built to their tags, after checking
+         each one against the current staging and master
+
+A tag that exists but was not built by staging (no source annotation) is never touched, the image needs another tag.
+Git refs have to be full names or commits, see images.REF_RE.
 
 External programs get argument lists, never a shell. Values from outside are checked against strict patterns.
 Registry credentials come from REGISTRY_USER and REGISTRY_PASSWORD, the owner from GITHUB_REPOSITORY.
@@ -16,6 +19,7 @@ Registry credentials come from REGISTRY_USER and REGISTRY_PASSWORD, the owner fr
 import argparse
 import json
 import os
+import re
 import subprocess
 import sys
 
@@ -23,6 +27,10 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import build  # noqa: E402
 import images  # noqa: E402
 import publish  # noqa: E402
+
+
+WORKFLOW = ".github/workflows/staging_images.yml"
+SHA_RE = re.compile(r"[0-9a-f]{40}")
 
 
 class Error(Exception):
@@ -57,8 +65,12 @@ def survey(repo, master, ref):
     return found
 
 
-def check(repo, master, base, head):
-    """Images a pull request changes, their tag or sources differ from base. Returns (images to build, errors)."""
+def check(repo, master, base, head, owner, lookup=images.registry_annotations):
+    """Images a pull request changes, their tag or sources differ from base. Returns (images to build, errors).
+
+    A tag that exists and was not built by staging is reported already here. The lookup is anonymous (pull requests
+    from forks), a lookup that fails is left to plan after the merge.
+    """
     before = survey(repo, master, base)
     builds, errors = [], []
     for name, entry in survey(repo, master, head).items():
@@ -68,7 +80,15 @@ def check(repo, master, base, head):
         if entry["error"]:
             errors.append(entry["error"])
         elif entry["tag"] != entry["master"]:
-            builds.append({"name": name, "tag": entry["tag"]})
+            final = final_image(owner, name, entry["tag"])
+            try:
+                found = lookup(final, None, None)
+            except images.Error:
+                found = None
+            if foreign(found):
+                errors.append(f"{final} exists and was not built by staging, {name} needs another tag")
+            else:
+                builds.append({"name": name, "tag": entry["tag"]})
     return builds, errors
 
 
@@ -76,15 +96,13 @@ def final_image(owner, name, tag):
     return f"ghcr.io/{images.valid(images.NAME_RE, owner, 'owner')}/{name}:{tag}"
 
 
-def built_by_staging(found):
-    return found is not None and images.SOURCE_ANNOTATION in found["annotations"]
+def foreign(found):
+    """The tag exists and staging did not build it: a maintenance update, an old build by hand."""
+    return found is not None and images.SOURCE_ANNOTATION not in found["annotations"]
 
 
 def plan(repo, master, head, owner, refresh=False, user=None, password=None, lookup=images.registry_annotations):
-    """Open tags of head to build: missing, built from other sources, or all with refresh.
-
-    A tag of a new image that exists but was not built by staging stays untouched, it may come from an old release.
-    """
+    """Open tags of head to build: missing, built from other sources, or all with refresh."""
     builds, errors = [], []
     for name, entry in survey(repo, master, head).items():
         if entry["error"]:
@@ -94,12 +112,25 @@ def plan(repo, master, head, owner, refresh=False, user=None, password=None, loo
             continue
         final = final_image(owner, name, entry["tag"])
         found = lookup(final, user, password)
-        if found is not None and entry["master"] is None and not built_by_staging(found):
+        if foreign(found):
             errors.append(f"{final} exists and was not built by staging, {name} needs another tag")
             continue
         if refresh or found is None or found["annotations"].get(images.SOURCE_ANNOTATION) != entry["source"]:
             builds.append({"name": name, "tag": entry["tag"], "source": entry["source"]})
     return builds, errors
+
+
+def check_run(repo, staging, sha, path):
+    """The run has to come from staging_images.yml on a commit of staging, not from a file of the same name elsewhere."""
+    images.valid(SHA_RE, sha, "commit of the run")
+    images.valid(images.REF_RE, staging, "staging ref")
+    if str(path).split("@")[0] != WORKFLOW:
+        raise Error(f"the run comes from {path!r}, not from {WORKFLOW}")
+    code, out = images.run(["git", "-C", repo, "merge-base", "--is-ancestor", sha, staging])
+    if code == 1:
+        raise Error(f"{sha} is no commit of staging")
+    if code != 0:
+        raise Error(f"git merge-base failed: {out.strip()[-300:]}")
 
 
 def read_items(path):
@@ -135,9 +166,7 @@ def publish_items(repo, master, staging, items, owner, user=None, password=None,
             why = "staging has other sources now, a later run builds them"
         else:
             found = lookup(final, user, password)
-            why = None
-            if found is not None and entry["master"] is None and not built_by_staging(found):
-                why = "the tag exists and was not built by staging"
+            why = "the tag exists and was not built by staging" if foreign(found) else None
         if why:
             print(f"{final} left out: {why}")
             continue
@@ -179,17 +208,21 @@ def main(argv=None):
     p = sub.add_parser("publish")
     p.add_argument("--master", required=True)
     p.add_argument("--staging", required=True)
+    p.add_argument("--run-sha", required=True, help="head_sha of the run of staging_images.yml")
+    p.add_argument("--run-path", required=True, help="path of its workflow")
     p.add_argument("--images", required=True, help="images.json of the run of staging_images.yml")
     args = parser.parse_args(argv)
     root = os.getcwd()
     user, password = os.environ.get("REGISTRY_USER"), os.environ.get("REGISTRY_PASSWORD")
 
     try:
-        if args.command == "check":
-            return report(*check(root, args.master, args.base, args.head), "Test build")
         owner = build.owner_from_env()
+        if args.command == "check":
+            return report(*check(root, args.master, args.base, args.head, owner, images.registry_annotations),
+                          "Test build")
         if args.command == "plan":
             return report(*plan(root, args.master, args.head, owner, args.refresh, user, password), "Open tag")
+        check_run(root, args.staging, args.run_sha, args.run_path)
         copied = publish_items(root, args.master, args.staging, read_items(args.images), owner, user, password)
         publish.summary("Published: " + (", ".join(copied) or "nothing"))
     except (Error, build.Error, images.Error, OSError, ValueError, subprocess.TimeoutExpired) as e:

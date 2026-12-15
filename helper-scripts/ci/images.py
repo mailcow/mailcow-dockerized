@@ -31,7 +31,8 @@ MAX_MANIFEST = 1024 * 1024
 NAME_RE = re.compile(r"[a-z0-9][a-z0-9._-]*")
 TAG_RE = re.compile(r"[A-Za-z0-9_][A-Za-z0-9._-]{0,127}")
 VERSION_RE = re.compile(r"\d+(?:\.\d+)+")
-REF_RE = re.compile(r"[A-Za-z0-9_][A-Za-z0-9._/-]*")
+# HEAD, a commit or a full ref name: git takes a tag origin/master before the remote branch of that name.
+REF_RE = re.compile(r"HEAD|[0-9a-f]{40}|refs/(?:heads|remotes)/(?!.*\.\.)[A-Za-z0-9_][A-Za-z0-9._/-]*")
 DIGEST_RE = re.compile(r"sha256:[0-9a-f]{64}")
 SOURCE_RE = re.compile(r"[0-9a-f]{64}")
 OBJECT_RE = re.compile(r"[0-9a-f]{40}(?:[0-9a-f]{24})?")
@@ -193,10 +194,12 @@ def run(argv, timeout=120):
 
 
 def git(repo, *args):
-    code, out = run(["git", "-C", repo, *args])
-    if code != 0:
-        raise Error(f"git {args[0]} failed: {out.strip()}")
-    return out
+    """Output of git, its warnings stay out of it."""
+    result = subprocess.run(["git", "-C", repo, *args], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+                            errors="replace", timeout=120)
+    if result.returncode != 0:
+        raise Error(f"git {args[0]} failed: {(result.stderr or result.stdout).strip()}")
+    return result.stdout
 
 
 def git_show(repo, ref, path):

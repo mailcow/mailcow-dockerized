@@ -395,9 +395,26 @@ class DetectTest(unittest.TestCase):
         self.assertEqual((builds, errors), ([{"name": "olefy", "old": None, "tag": "1.16"}], []))
 
     def test_refs_are_checked(self):
-        for base, head in (("--output=/tmp/x", "HEAD"), ("HEAD", "-p"), ("HEAD~1", "HEAD")):
+        for base, head in (("--output=/tmp/x", "HEAD"), ("HEAD", "-p"), ("HEAD~1", "HEAD"), ("master", "HEAD")):
             with self.assertRaises(images.Error):
                 images.detect(self.repo, base, head)
+
+    def test_only_full_refs_and_commits(self):
+        for ref in ("HEAD", self.base, "refs/heads/master", "refs/remotes/origin/staging"):
+            self.assertTrue(images.REF_RE.fullmatch(ref), ref)
+        for ref in ("master", "origin/master", "refs/tags/x", "refs/heads/a..b", "refs/heads/", "HEAD~1", "-p",
+                    self.base[:12], self.base.upper()):
+            self.assertIsNone(images.REF_RE.fullmatch(ref), ref)
+
+    def test_a_tag_named_like_the_remote_branch_does_not_count(self):
+        self.git("checkout", "-q", "-b", "maint/unbound")
+        self.write("docker-compose.yml", COMPOSE.replace("unbound:1.26.2-1", "unbound:1.26.2-2"))
+        head = self.commit()
+        self.git("update-ref", "refs/remotes/origin/master", self.base)
+        self.git("tag", "origin/master", head)
+        self.assertEqual(images.git(self.repo, "rev-parse", "origin/master"), head + "\n")
+        self.assertEqual(images.detect(self.repo, "refs/remotes/origin/master", head),
+                         ([{"name": "unbound", "old": "1.26.2-1", "tag": "1.26.2-2"}], []))
 
 
 class SourceTest(DetectTest):

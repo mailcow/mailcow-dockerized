@@ -14,6 +14,8 @@ import staging  # noqa: E402
 
 D1 = "sha256:" + "1" * 64
 D2 = "sha256:" + "2" * 64
+MASTER = "refs/heads/master"
+STAGING = "refs/heads/staging"
 
 COMPOSE = """\
 services:
@@ -65,7 +67,7 @@ class Repo(unittest.TestCase):
         self.git("commit", "-q", "--allow-empty", "-m", "change")
         return self.git("rev-parse", "HEAD").strip()
 
-    def source(self, name, ref="staging"):
+    def source(self, name, ref=STAGING):
         return images.image_source(self.repo, ref, name, {"nginx", "acme", "unbound", "olefy"})
 
 
@@ -73,17 +75,17 @@ class SurveyTest(Repo):
     def test_released_and_open_tags(self):
         self.write("data/Dockerfiles/nginx/Dockerfile", "FROM nginx:1.30.8-alpine\n")
         self.commit(("nginx:1.30.7-1", "nginx:1.30.8-1"), ("unbound:1.26.2-1", "unbound:1.26.2-2"))
-        found = staging.survey(self.repo, "master", "staging")
+        found = staging.survey(self.repo, MASTER, STAGING)
         self.assertEqual({name: (e["tag"], e["master"], e["error"]) for name, e in found.items()}, {
             "acme": ("1.99", "1.99", None), "nginx": ("1.30.8-1", "1.30.7-1", None),
             "unbound": ("1.26.2-2", "1.26.2-1", None)})
         self.assertEqual(found["nginx"]["source"], self.source("nginx"))
-        self.assertNotEqual(found["nginx"]["source"], self.source("nginx", "master"))
+        self.assertNotEqual(found["nginx"]["source"], self.source("nginx", MASTER))
 
     def test_released_tags_keep_their_sources_and_open_tags_are_newer(self):
         self.write("data/Dockerfiles/pm/requirements.txt", "redis==7\n")
         self.commit(("nginx:1.30.7-1", "nginx:1.30.6-3"), ("unbound:1.26.2-1", "unbound:latest"))
-        found = staging.survey(self.repo, "master", "staging")
+        found = staging.survey(self.repo, MASTER, STAGING)
         self.assertIn("data/Dockerfiles/acme differs from master, which released ghcr.io/mailcow/acme:1.99",
                       found["acme"]["error"])
         self.assertEqual(found["nginx"]["error"], "ghcr.io/mailcow/nginx:1.30.6-3 has to be newer than 1.30.7-1, "
@@ -93,30 +95,66 @@ class SurveyTest(Repo):
     def test_new_images(self):
         self.write("data/Dockerfiles/olefy/Dockerfile", "FROM alpine:3.24\n")
         self.commit(extra=OLEFY + "    watchdog-mailcow:\n      image: ghcr.io/mailcow/watchdog:2.10\n")
-        found = staging.survey(self.repo, "master", "staging")
+        found = staging.survey(self.repo, MASTER, STAGING)
         self.assertEqual((found["olefy"]["master"], found["olefy"]["error"]), (None, None))
         self.assertEqual(found["watchdog"]["error"], "ghcr.io/mailcow/watchdog has no folder data/Dockerfiles/watchdog")
 
 
 class CheckTest(Repo):
+    def setUp(self):
+        super().setUp()
+        self.registry = {}
+        self.asked = []
+
+    def lookup(self, image, user, password):
+        self.asked.append((image, user, password))
+        found = self.registry.get(image)
+        if isinstance(found, Exception):
+            raise found
+        return found
+
+    def check(self, base, head):
+        return staging.check(self.repo, MASTER, base, head, "owner", self.lookup)
+
     def test_images_the_pull_request_changes(self):
         base = self.commit(("nginx:1.30.7-1", "nginx:1.30.6-1"))
         self.git("checkout", "-q", "-b", "feature")
         self.write("data/Dockerfiles/unbound/Dockerfile", "FROM alpine:3.24\nRUN true\n")
         self.write("data/Dockerfiles/pm/requirements.txt", "redis==7\n")
         head = self.commit(("unbound:1.26.2-1", "unbound:1.26.3-1"))
-        builds, errors = staging.check(self.repo, "master", base, head)
+        builds, errors = self.check(base, head)
         self.assertEqual(builds, [{"name": "unbound", "tag": "1.26.3-1"}])
         self.assertEqual(len(errors), 1)
         self.assertIn("ghcr.io/mailcow/acme:1.99", errors[0])
+        self.assertEqual(self.asked, [("ghcr.io/owner/unbound:1.26.3-1", None, None)])
 
     def test_open_tags_may_change_without_a_new_tag(self):
         self.write("data/Dockerfiles/nginx/Dockerfile", "FROM nginx:1.30.8-alpine\n")
         base = self.commit(("nginx:1.30.7-1", "nginx:1.30.8-1"))
         self.write("data/Dockerfiles/nginx/Dockerfile", "FROM nginx:1.30.8-alpine\nRUN true\n")
         head = self.commit()
-        self.assertEqual(staging.check(self.repo, "master", base, head), ([{"name": "nginx", "tag": "1.30.8-1"}], []))
-        self.assertEqual(staging.check(self.repo, "master", head, head), ([], []))
+        self.assertEqual(self.check(base, head), ([{"name": "nginx", "tag": "1.30.8-1"}], []))
+        self.assertEqual(self.check(head, head), ([], []))
+
+    def test_tags_from_elsewhere_are_reported(self):
+        base = self.git("rev-parse", "HEAD").strip()
+        head = self.commit(("unbound:1.26.2-1", "unbound:1.26.2-2"))
+        for found, expected in (({"digest": D1, "annotations": {}}, (
+                                    [], ["ghcr.io/owner/unbound:1.26.2-2 exists and was not built by staging, "
+                                         "unbound needs another tag"])),
+                                ({"digest": D1, "annotations": {"org.mailcow.source": "x"}},
+                                 ([{"name": "unbound", "tag": "1.26.2-2"}], [])),
+                                (images.Error("ghcr.io refused a token"), ([{"name": "unbound", "tag": "1.26.2-2"}], []))):
+            self.registry["ghcr.io/owner/unbound:1.26.2-2"] = found
+            self.assertEqual(self.check(base, head), expected)
+
+    def test_refs_have_to_be_full_names(self):
+        base = self.git("rev-parse", "HEAD").strip()
+        for master, ref in (("master", STAGING), (MASTER, "staging"), ("origin/master", STAGING)):
+            with self.assertRaises(images.Error):
+                staging.survey(self.repo, master, ref)
+        with self.assertRaises(images.Error):
+            staging.check(self.repo, MASTER, "staging", base, "owner", self.lookup)
 
 
 class PlanTest(Repo):
@@ -132,7 +170,7 @@ class PlanTest(Repo):
         return self.registry.get(image)
 
     def plan(self, refresh=False):
-        return staging.plan(self.repo, "master", "staging", "owner", refresh, "u", "p", self.lookup)
+        return staging.plan(self.repo, MASTER, STAGING, "owner", refresh, "u", "p", self.lookup)
 
     def built(self, name, tag, source):
         self.registry[f"ghcr.io/owner/{name}:{tag}"] = {"digest": D1, "annotations": {"org.mailcow.source": source}}
@@ -145,8 +183,15 @@ class PlanTest(Repo):
         self.built("nginx", "1.30.8-1", self.source("nginx"))
         self.assertEqual(self.plan(), ([], []))
         self.built("nginx", "1.30.8-1", "0" * 64)
-        self.registry["ghcr.io/owner/unbound:1.26.3-1"] = {"digest": D1, "annotations": {}}
+        self.built("unbound", "1.26.3-1", "0" * 64)
         self.assertEqual([b["name"] for b in self.plan()[0]], ["nginx", "unbound"])
+
+    def test_tags_of_existing_images_from_elsewhere_stay(self):
+        self.registry["ghcr.io/owner/unbound:1.26.3-1"] = {"digest": D1, "annotations": {}}
+        builds, errors = self.plan(refresh=True)
+        self.assertEqual(errors, ["ghcr.io/owner/unbound:1.26.3-1 exists and was not built by staging, "
+                                  "unbound needs another tag"])
+        self.assertEqual([b["name"] for b in builds], ["nginx"])
 
     def test_refresh_builds_every_open_tag(self):
         self.built("nginx", "1.30.8-1", self.source("nginx"))
@@ -187,7 +232,7 @@ class PublishTest(PlanTest):
 
     def publish(self, items):
         with contextlib.redirect_stdout(io.StringIO()) as out:
-            copied = staging.publish_items(self.repo, "master", "staging", items, "owner", "u", "p", self.run_cmd,
+            copied = staging.publish_items(self.repo, MASTER, STAGING, items, "owner", "u", "p", self.run_cmd,
                                            self.lookup, self.digest_of)
         return copied, out.getvalue()
 
@@ -227,13 +272,33 @@ class PublishTest(PlanTest):
         self.assertEqual((copied, self.calls), ([], []))
         self.assertIn("master uses this tag", out)
 
-    def test_tags_of_new_images_from_elsewhere_are_left_out(self):
+    def test_tags_from_elsewhere_are_left_out(self):
         self.write("data/Dockerfiles/olefy/Dockerfile", "FROM alpine:3.24\n")
         self.commit(extra=OLEFY)
         self.registry["ghcr.io/owner/olefy:1.16"] = {"digest": D1, "annotations": {}}
-        copied, out = self.publish([self.item("olefy", "1.16")])
+        self.registry["ghcr.io/owner/nginx:1.30.8-1"] = {"digest": D1, "annotations": {}}
+        copied, out = self.publish([self.item("olefy", "1.16"), self.item("nginx", "1.30.8-1")])
         self.assertEqual((copied, self.calls), ([], []))
-        self.assertIn("was not built by staging", out)
+        self.assertIn("olefy:1.16 left out: the tag exists and was not built by staging", out)
+        self.assertIn("nginx:1.30.8-1 left out: the tag exists and was not built by staging", out)
+
+    def test_run_has_to_come_from_staging(self):
+        on_staging = self.git("rev-parse", "HEAD").strip()
+        staging.check_run(self.repo, STAGING, on_staging, staging.WORKFLOW)
+        staging.check_run(self.repo, STAGING, on_staging, staging.WORKFLOW + "@refs/heads/staging")
+        self.git("checkout", "-q", "-b", "other")
+        elsewhere = self.commit(("nginx:1.30.8-1", "nginx:1.30.8-2"))
+        for sha, path, text in ((elsewhere, staging.WORKFLOW, "is no commit of staging"),
+                                (on_staging, ".github/workflows/other.yml", "not from"),
+                                (on_staging, ".github/workflows/staging_images.yml.yml", "not from"),
+                                (on_staging, None, "not from"),
+                                ("f" * 40, staging.WORKFLOW, "git merge-base failed")):
+            with self.assertRaises(staging.Error) as caught:
+                staging.check_run(self.repo, STAGING, sha, path)
+            self.assertIn(text, str(caught.exception))
+        for sha, ref in ((on_staging[:12], STAGING), (on_staging, "staging"), ("-p" + "0" * 38, STAGING)):
+            with self.assertRaises(images.Error):
+                staging.check_run(self.repo, ref, sha, staging.WORKFLOW)
 
     def test_failed_copies(self):
         self.digest_of = lambda image, user, password: D1
@@ -265,14 +330,16 @@ class MainTest(Repo):
         head = self.commit(("nginx:1.30.7-1", "nginx:1.30.8-1"))
         with tempfile.TemporaryDirectory() as tmp:
             output, summary = os.path.join(tmp, "output"), os.path.join(tmp, "summary")
-            env = {"GITHUB_OUTPUT": output, "GITHUB_STEP_SUMMARY": summary}
+            env = {"GITHUB_OUTPUT": output, "GITHUB_STEP_SUMMARY": summary, "GITHUB_REPOSITORY": "mailcow/mailcow-dockerized"}
             with mock.patch.dict(os.environ, env), mock.patch("os.getcwd", return_value=self.repo), \
+                    mock.patch.object(staging.images, "registry_annotations", return_value=None) as lookup, \
                     contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()) as err:
-                self.assertEqual(staging.main(["check", "--master", "master", "--base", base, "--head", head]), 0)
+                self.assertEqual(staging.main(["check", "--master", MASTER, "--base", base, "--head", head]), 0)
+                lookup.assert_called_once_with("ghcr.io/mailcow/nginx:1.30.8-1", None, None)
                 self.write("data/Dockerfiles/acme/Dockerfile", "FROM alpine:3.24\n")
                 broken = self.commit()
-                self.assertEqual(staging.main(["check", "--master", "master", "--base", base, "--head", broken]), 1)
-                self.assertEqual(staging.main(["check", "--master", "master", "--base", base, "--head=-p"]), 1)
+                self.assertEqual(staging.main(["check", "--master", MASTER, "--base", base, "--head", broken]), 1)
+                self.assertEqual(staging.main(["check", "--master", MASTER, "--base", base, "--head=-p"]), 1)
             with open(output) as f:
                 self.assertEqual(f.read().splitlines()[:2],
                                  ['images=[{"name": "nginx", "tag": "1.30.8-1"}]', "count=1"])
