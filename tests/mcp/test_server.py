@@ -83,14 +83,25 @@ class FakeApi:
         ("domain", "all"): {"domain_name": "example.org"},
         ("mailq", "all"): {},
         ("alias", "all"): [{"address": "a@example.org", "domain": "example.org"}, {"address": "b@example.net", "domain": "example.net"}],
+        ("alias", "7"): {"id": 7, "address": "a@example.org", "domain": "example.org"},
+        ("alias", "99"): {},
     }
+    # mailcow ignores an unknown domain in get/mailbox/all/<domain> and answers with all mailboxes
+    mailboxes = [{"username": "alice@example.org", "domain": "example.org"}, {"username": "bob@example.net", "domain": "example.net"}]
+    posts: list[tuple] = []
 
     def __init__(self, config):
         pass
 
     async def get(self, api_key, client_ip, *parts):
         FakeApi.calls.append((api_key, client_ip) + parts)
+        if parts[:2] == ("mailbox", "all"):
+            return FakeApi.mailboxes
         return FakeApi.answers.get(parts, {"ok": True})
+
+    async def post(self, api_key, client_ip, action, category, body):
+        FakeApi.posts.append((action, category, body))
+        return [{"type": "success", "msg": ["alias_removed"]}]
 
 
 @pytest.fixture
@@ -240,3 +251,33 @@ def test_admin_tool_with_a_valid_address(env):
     result = rpc(client, API_KEY, "tools/call", {"name": "get_mailbox", "arguments": {"address": "Alice.Smith+x@Example.org"}}).json()["result"]
     assert not result.get("isError"), result
     assert FakeApi.calls[-1][2:] == ("mailbox", "Alice.Smith+x@example.org")
+
+
+@pytest.mark.parametrize("domain,expected", [
+    ("nonexistent.example", []),
+    ("Example.ORG", ["alice@example.org"]),
+    (None, ["alice@example.org", "bob@example.net"]),
+])
+def test_list_mailboxes_filters_by_domain(env, domain, expected):
+    client, _ = env
+    arguments = {"domain": domain} if domain else {}
+    result = call_tool(client, API_KEY, "list_mailboxes", **arguments)
+    assert [m["username"] for m in result["mailboxes"]] == expected
+    assert result["count"] == len(expected)
+
+
+def test_delete_alias_of_an_unknown_id(env):
+    client, db = env
+    posts = len(FakeApi.posts)
+    result = rpc(client, API_KEY, "tools/call", {"name": "delete_alias", "arguments": {"alias_id": 99}}).json()["result"]
+    assert result["isError"] is True and "Alias 99 not found" in result["content"][0]["text"]
+    assert len(FakeApi.posts) == posts
+    assert db.audit[-1][3] == "delete_alias" and db.audit[-1][5] == "error"
+
+
+def test_delete_alias(env):
+    client, db = env
+    result = rpc(client, API_KEY, "tools/call", {"name": "delete_alias", "arguments": {"alias_id": 7}}).json()["result"]
+    assert not result.get("isError"), result
+    assert FakeApi.posts[-1] == ("delete", "alias", [7])
+    assert db.audit[-1][3] == "delete_alias" and db.audit[-1][5] == "success"
