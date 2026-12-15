@@ -1,0 +1,131 @@
+name: Maintenance publish
+
+# Runs from master when "Maintenance CI" or "Maintenance trigger" finished for a branch maint/*, and every hour.
+# helper-scripts/ci/publish.py looks at all open maintenance pull requests and picks the oldest one that may be
+# published, from the GitHub API alone. No code of a pull request runs here. Then: copy the tested images by digest
+# to their final tags, merge, create the next release and open the back-merge into staging. See .github/MAINTENANCE.md.
+# Merge, release and back-merge only run with the repository variable MAINT_AUTO_MERGE=true. Without it a comment
+# on the pull request hands these steps over to a maintainer.
+
+on:
+  workflow_run:
+    workflows: [ "Maintenance CI", "Maintenance trigger" ]
+    types: [ completed ]
+    branches: [ "maint/**" ]
+  schedule:
+    - cron: "47 * * * *"
+
+permissions: {}
+
+# One run at a time, release names count up. GitHub keeps only the newest waiting run, that is enough because
+# every run looks at all open maintenance pull requests.
+concurrency:
+  group: maintenance-publish
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: read
+      actions: read
+    outputs:
+      ready: ${{ steps.check.outputs.ready }}
+      pr: ${{ steps.check.outputs.pr }}
+      head: ${{ steps.check.outputs.head }}
+      run_id: ${{ steps.check.outputs.run_id }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Ready to publish
+        id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          AUTO_MERGE: ${{ vars.MAINT_AUTO_MERGE == 'true' }}
+        run: python3 helper-scripts/ci/publish.py check
+
+  publish:
+    needs: check
+    if: needs.check.outputs.ready == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    environment: release
+    permissions:
+      contents: read
+      actions: read
+    env:
+      PR: ${{ needs.check.outputs.pr }}
+      HEAD_SHA: ${{ needs.check.outputs.head }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Images the pull request needs
+        run: |
+          git fetch --no-tags origin "refs/pull/${PR}/head"
+          if [ "$(git rev-parse FETCH_HEAD)" != "${HEAD_SHA}" ]; then
+            echo "pull request #${PR} has new commits" >&2
+            exit 1
+          fi
+          python3 helper-scripts/ci/images.py detect --base HEAD --head "${HEAD_SHA}" > "${RUNNER_TEMP}/expected.json"
+          python3 helper-scripts/ci/publish.py changes --base HEAD --head "${HEAD_SHA}" > "${RUNNER_TEMP}/changes.json"
+      - uses: actions/download-artifact@v8
+        with:
+          name: images
+          path: ${{ runner.temp }}/ci
+          run-id: ${{ needs.check.outputs.run_id }}
+          github-token: ${{ github.token }}
+      - name: Images the CI tested
+        run: |
+          python3 helper-scripts/ci/publish.py images --expected "${RUNNER_TEMP}/expected.json" \
+            --artifact "${RUNNER_TEMP}/ci/images.json" > "${RUNNER_TEMP}/images.json"
+          cat "${RUNNER_TEMP}/images.json"
+      - name: Copy the images to their tags
+        env:
+          REGISTRY_USER: ${{ vars.GHCR_PUSH_USER }}
+          REGISTRY_PASSWORD: ${{ secrets.GHCR_PUSH_TOKEN }}
+        run: |
+          docker login ghcr.io -u "${REGISTRY_USER}" --password-stdin <<< "${REGISTRY_PASSWORD}"
+          python3 helper-scripts/ci/publish.py promote --images "${RUNNER_TEMP}/images.json"
+      - uses: actions/create-github-app-token@v3
+        id: app
+        with:
+          client-id: ${{ vars.MAINT_APP_CLIENT_ID }}
+          private-key: ${{ secrets.MAINT_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+      - name: Merge
+        id: merge
+        if: vars.MAINT_AUTO_MERGE == 'true'
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+        run: python3 helper-scripts/ci/publish.py merge --pr "${PR}" --head-sha "${HEAD_SHA}"
+      - name: Release
+        id: release
+        if: vars.MAINT_AUTO_MERGE == 'true'
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          MERGE_SHA: ${{ steps.merge.outputs.merge_sha }}
+        run: python3 helper-scripts/ci/publish.py release --pr "${PR}" --merge-sha "${MERGE_SHA}" --changes "${RUNNER_TEMP}/changes.json"
+      - name: Back-merge into staging
+        if: vars.MAINT_AUTO_MERGE == 'true'
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          RELEASE: ${{ steps.release.outputs.release }}
+        run: python3 helper-scripts/ci/publish.py backmerge --release "${RELEASE}"
+      - name: Hand over to a maintainer
+        if: vars.MAINT_AUTO_MERGE != 'true'
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+        run: python3 helper-scripts/ci/publish.py handover --pr "${PR}" --head-sha "${HEAD_SHA}" --changes "${RUNNER_TEMP}/changes.json"
+      - name: Log out
+        if: always()
+        run: docker logout ghcr.io
