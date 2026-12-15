@@ -29,10 +29,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - name: Setup Docker
-        run: |
-          curl -sSL https://get.docker.com/ | CHANNEL=stable sudo sh
-          sudo service docker start
+        with:
+          persist-credentials: false
       - name: Prepair Image Builds
         run: |
           cp helper-scripts/docker-compose.override.yml.d/BUILD_FLAGS/docker-compose.override.yml docker-compose.override.yml

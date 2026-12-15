@@ -88,7 +88,8 @@ top of `staging`. Merge that pull request like any other into `staging`, `stagin
 
 Every change below `data/Dockerfiles/<image>/` (or in a shared build context such as `pm` that the Dockerfile uses)
 needs a new tag of `ghcr.io/mailcow/<image>` in `docker-compose.yml`. A new tag without a change is a rebuild.
-The new tag must not exist in ghcr.io yet.
+The new tag must not exist in ghcr.io yet. The build contexts are real folders of the checkout, no symlinks, and
+`docker-compose.yml` uses no other images from ghcr.io.
 
 - Images of a component (nginx, clamd, dovecot, phpfpm, postfix, postfix-tlspol, rspamd, sogo, unbound): `<version>-<revision>`.
   The version has to be the version of the component in the built image (SOGo: `SOGO_VERSION` in the Dockerfile).

@@ -97,6 +97,23 @@ class BuildTest(unittest.TestCase):
         self.assertEqual(argv[argv.index("--build-context") + 1], "pm=data/Dockerfiles/pm")
         self.assertEqual(argv.count("--build-context"), 1)
 
+    def test_contexts_have_to_be_directories_of_the_checkout(self):
+        outside = tempfile.TemporaryDirectory()
+        self.addCleanup(outside.cleanup)
+
+        def move_out(*path):
+            os.rename(os.path.join(self.root, *path), os.path.join(outside.name, path[-1]))
+            os.symlink(os.path.join(outside.name, path[-1]), os.path.join(self.root, *path))
+
+        move_out("data", "Dockerfiles", "pm")
+        with self.assertRaisesRegex(build.Error, "data/Dockerfiles/pm is no directory of the checkout"):
+            build.build(self.root, "acme", "amd64", "owner", SHA, "mailcow-ci", self.fake_run())
+        build.build(self.root, "nginx", "amd64", "owner", SHA, "mailcow-ci", self.fake_run())
+        move_out("data")
+        with self.assertRaisesRegex(build.Error, "data/Dockerfiles/nginx is no directory of the checkout"):
+            build.build(self.root, "nginx", "amd64", "owner", SHA, "mailcow-ci", self.fake_run())
+        self.assertEqual(len(self.calls), 1)
+
     def test_failures(self):
         with self.assertRaises(build.Error):
             build.build(self.root, "nginx", "amd64", "owner", SHA, "mailcow-ci", self.fake_run(returncode=1))

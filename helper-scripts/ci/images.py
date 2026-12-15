@@ -84,7 +84,7 @@ def compose_images(text):
     for line in text.splitlines():
         match = IMAGE_LINE_RE.fullmatch(line)
         if not match or not match.group("ref").startswith(REGISTRY + "/"):
-            if line.lstrip().startswith("image:") and REGISTRY + "/" in line:
+            if line.lstrip().startswith("image:") and "ghcr.io/" in line.lower():
                 raise Error(f"unexpected image line in {COMPOSE}: {line.strip()!r}")
             continue
         name, _, tag = match.group("ref")[len(REGISTRY) + 1:].partition(":")
@@ -323,7 +323,7 @@ def registry_manifest(image, user=None, password=None, opener=urllib.request.url
     request = urllib.request.Request(f"https://ghcr.io/token?{query}")
     if user and password:
         basic = base64.b64encode(f"{user}:{password}".encode()).decode()
-        request.add_header("Authorization", f"Basic {basic}")
+        request.add_unredirected_header("Authorization", f"Basic {basic}")
     try:
         with opener(request, timeout=30) as response:
             token = json.load(response).get("token")
@@ -331,11 +331,9 @@ def registry_manifest(image, user=None, password=None, opener=urllib.request.url
         raise Error(f"ghcr.io refused a token for {path}: HTTP {e.code}")
     if not isinstance(token, str) or not token:
         raise Error(f"ghcr.io sent no token for {path}")
-    request = urllib.request.Request(
-        f"https://ghcr.io/v2/{path}/manifests/{match.group('tag')}",
-        method=method,
-        headers={"Authorization": f"Bearer {token}", "Accept": MANIFEST_TYPES},
-    )
+    request = urllib.request.Request(f"https://ghcr.io/v2/{path}/manifests/{match.group('tag')}", method=method,
+                                     headers={"Accept": MANIFEST_TYPES})
+    request.add_unredirected_header("Authorization", f"Bearer {token}")
     try:
         with opener(request, timeout=30) as response:
             digest = response.headers.get("Docker-Content-Digest")

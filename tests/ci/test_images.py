@@ -8,6 +8,7 @@ import sys
 import tempfile
 import unittest
 import urllib.error
+import urllib.request
 from unittest import mock
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "helper-scripts", "ci"))
@@ -59,6 +60,12 @@ class ComposeTest(unittest.TestCase):
             with self.assertRaises(images.Error):
                 images.compose_images(line + "\n")
         self.assertEqual(images.compose_images("      image: mariadb:10.11  # other image\n"), {})
+
+    def test_other_owners_on_ghcr_io_are_no_silent_others(self):
+        for line in ("      image: ghcr.io/mailcow-x/nginx:1.30.7-1", "      image: ghcr.io/other/nginx:1",
+                     "      image: GHCR.io/mailcow/nginx:1.30.7-1"):
+            with self.assertRaises(images.Error):
+                images.compose_images(line + "\n")
 
     def test_set_tag_command_keeps_the_file_on_errors(self):
         with tempfile.TemporaryDirectory() as tmp, contextlib.chdir(tmp):
@@ -245,6 +252,10 @@ class RegistryTest(unittest.TestCase):
         images.registry_digest("ghcr.io/mailcow/nginx:1.30.7-1", "user", "secret", opener=opener)
         self.assertTrue(calls[0].get_header("Authorization").startswith("Basic "))
         self.assertEqual(calls[1].get_header("Authorization"), "Bearer t")
+        for request in calls:
+            moved = urllib.request.HTTPRedirectHandler().redirect_request(
+                request, None, 302, "Found", {}, "https://elsewhere.example/x")
+            self.assertIsNone(moved.get_header("Authorization"))
 
     def test_missing_tag(self):
         opener, _ = self.opener(http_error(404))

@@ -84,7 +84,7 @@ class GitHub:
             "User-Agent": "mailcow-maintenance",
         })
         if self.token:
-            request.add_header("Authorization", f"Bearer {self.token}")
+            request.add_unredirected_header("Authorization", f"Bearer {self.token}")
         if data is not None:
             request.add_header("Content-Type", "application/json")
         try:

@@ -119,8 +119,9 @@ def hub_digest(ref, opener=urllib.request.urlopen):
         raise Error(f"Docker Hub sent no token for {repo}")
     request = urllib.request.Request(
         f"https://registry-1.docker.io/v2/{repo}/manifests/{match.group('tag')}", method="HEAD",
-        headers={"Authorization": f"Bearer {token}", "Accept": images.MANIFEST_TYPES, "User-Agent": "mailcow-maintenance"},
+        headers={"Accept": images.MANIFEST_TYPES, "User-Agent": "mailcow-maintenance"},
     )
+    request.add_unredirected_header("Authorization", f"Bearer {token}")
     try:
         with opener(request, timeout=30) as response:
             digest = response.headers.get("Docker-Content-Digest")

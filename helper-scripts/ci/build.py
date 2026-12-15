@@ -56,6 +56,15 @@ def contexts(root, name, names):
     return images.shared_contexts(dockerfile, dirs, names)
 
 
+def context_dir(root, name):
+    """data/Dockerfiles/<name> if it is a directory of the checkout, not a symlink."""
+    path = f"{images.DOCKERFILES}/{valid(images.NAME_RE, name, 'build context')}"
+    if not os.path.isdir(os.path.join(root, path)) \
+            or os.path.realpath(os.path.join(root, path)) != os.path.join(os.path.realpath(root), path):
+        raise Error(f"{path} is no directory of the checkout")
+    return path
+
+
 def build(root, name, arch, owner, sha, builder, run=subprocess.run, push=True):
     """Pushes the image by digest (OCI media types, manifest() annotates the list), or with push=False loads it."""
     valid(images.NAME_RE, name, "image name")
@@ -68,14 +77,15 @@ def build(root, name, arch, owner, sha, builder, run=subprocess.run, push=True):
     if name not in names:
         raise Error(f"{name} is no image in {images.COMPOSE}")
     target = f"{ci_repo(owner)}:{name}-{sha}-{arch}"
+    path = context_dir(root, name)
     with tempfile.TemporaryDirectory() as tmp:
         metadata = os.path.join(tmp, "metadata.json")
         argv = ["docker", "buildx", "build", "--builder", builder, "--progress", "plain", "--pull", "--no-cache",
                 "--provenance=false", "--platform", f"linux/{arch}", "--tag", target, "--metadata-file", metadata,
                 "--output", "type=registry,oci-mediatypes=true" if push else "type=docker"]
         for context in contexts(root, name, names):
-            argv += ["--build-context", f"{context}={images.DOCKERFILES}/{context}"]
-        argv.append(f"{images.DOCKERFILES}/{name}")
+            argv += ["--build-context", f"{context}={context_dir(root, context)}"]
+        argv.append(path)
         if run(argv, cwd=root).returncode != 0:
             raise Error(f"building {name} for {arch} failed")
         if not push:

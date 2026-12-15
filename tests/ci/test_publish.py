@@ -10,6 +10,7 @@ import unittest
 import unittest.mock
 import urllib.error
 import urllib.parse
+import urllib.request
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "helper-scripts", "ci"))
 import publish  # noqa: E402
@@ -591,6 +592,19 @@ class GitHubTest(unittest.TestCase):
         for bad in ("", "mailcow-maintenance", "lynn", f"{BOT_LOGIN} ", "-x[bot]"):
             with self.assertRaises(publish.images.Error):
                 publish.GitHub(REPO, "token", bot=bad)
+
+    def test_token_stays_off_redirects(self):
+        requests = []
+
+        def opener(request, timeout):
+            requests.append(request)
+            return Response(200, {})
+
+        publish.GitHub(REPO, "token", opener=opener).request("GET", "/pulls/1")
+        self.assertEqual(requests[0].get_header("Authorization"), "Bearer token")
+        moved = urllib.request.HTTPRedirectHandler().redirect_request(
+            requests[0], None, 301, "Moved Permanently", {}, "https://elsewhere.example/x")
+        self.assertIsNone(moved.get_header("Authorization"))
 
 
 class MainTest(unittest.TestCase):

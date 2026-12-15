@@ -9,6 +9,7 @@ import sys
 import tempfile
 import unittest
 import urllib.parse
+import urllib.request
 from unittest import mock
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "helper-scripts", "ci"))
@@ -218,6 +219,9 @@ class HttpTest(unittest.TestCase):
         self.assertEqual((requests[1].get_method(), requests[1].full_url),
                          ("HEAD", "https://registry-1.docker.io/v2/library/alpine/manifests/3.24"))
         self.assertEqual(requests[1].get_header("Authorization"), "Bearer t")
+        moved = urllib.request.HTTPRedirectHandler().redirect_request(
+            requests[1], None, 307, "Temporary Redirect", {}, "https://elsewhere.example/x")
+        self.assertIsNone(moved.get_header("Authorization"))
 
     def test_only_docker_hub_references(self):
         for ref in ("ghcr.io/mailcow/acme:1.99", "alpine", f"alpine:3.24@{D1}", "a/b/c:1", "${BASE}:1"):
