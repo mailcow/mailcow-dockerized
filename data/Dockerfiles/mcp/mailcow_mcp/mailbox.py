@@ -10,24 +10,32 @@ All functions block: call them through anyio.to_thread.
 
 from __future__ import annotations
 
+import base64
+import binascii
+import codecs
 import contextlib
 import datetime as dt
 import email
+import email.errors
 import email.policy
 import email.utils
 import html
 import html.parser
 import imaplib
+import logging
+import quopri
 import re
 import smtplib
 import ssl
 import sys
 import threading
 import unicodedata
-from email.message import EmailMessage
+from email.message import EmailMessage, Message
 from typing import Any, Iterator
 
 from . import imap_utf7
+
+log = logging.getLogger(__name__)
 from .config import Config
 
 HEADER_FIELDS = "FROM TO CC SUBJECT DATE MESSAGE-ID"
@@ -76,51 +84,21 @@ def _check_uids(uids: list[int]) -> str:
 
 
 # Characters that render as nothing or reorder text: Unicode tags ("ASCII smuggling"), bidi controls, zero-width
-# characters and every other format character (category Cf). Mail can carry text the agent reads and the user never sees.
+# characters and every other format character (category Cf). Mail can carry text the agent reads and the user never
+# sees, so all of them are removed, also where they only shape visible text (emoji sequences, Persian, Indic scripts).
 _INVISIBLE = re.compile("[" + "".join(re.escape(chr(c)) for c in range(sys.maxunicode + 1)
                                       if unicodedata.category(chr(c)) == "Cf") + "]")
-# Emoji tag sequences that render as a flag (England, Scotland, Wales): black flag, tag letters, cancel tag. Any
-# other tag sequence shows as a plain black flag, its tags are hidden text.
-_EMOJI_TAG_SEQUENCE = re.compile("\U0001F3F4(?:" + "|".join(
-    "".join(chr(0xE0000 + ord(c)) for c in flag) for flag in ("gbeng", "gbsct", "gbwls")) + ")\U000E007F")
-
-
-def _emoji_part(c: str) -> bool:
-    return bool(c) and (unicodedata.category(c) in ("So", "Sk") or 0x1F000 <= ord(c) <= 0x1FAFF or c == "\ufe0f")
-
-
-def _joining_letter(c: str) -> bool:
-    """A letter or mark of a script in which a zero-width non-joiner changes how text renders (Arabic, Persian,
-    Indic scripts), not Latin, Greek or Cyrillic"""
-    return (bool(c) and unicodedata.category(c)[0] in "LM"
-            and not unicodedata.name(c, "").startswith(("LATIN", "GREEK", "CYRILLIC")))
+# Removed without counting: common in ordinary mail and hiding nothing (soft hyphen, byte order mark, joiners)
+_HARMLESS_INVISIBLE = "\u00ad\ufeff\u200c\u200d"
 
 
 def strip_invisible(text: str) -> tuple[str, int]:
-    """text without invisible format characters, and how many were removed.
-
-    Format characters that only shape visible text stay: a zero-width joiner inside an emoji, a zero-width joiner or
-    non-joiner between letters (and viramas) of Arabic, Persian or Indic scripts and the tag sequences of the flags of England, Scotland, Wales. Soft hyphens and a leading byte order mark are
-    removed without being counted: they hide nothing."""
-    if not _INVISIBLE.search(text):
-        return text, 0
-    keep: set[int] = set()
-    for m in _EMOJI_TAG_SEQUENCE.finditer(text):
-        keep.update(range(m.start() + 1, m.end()))
-    removed = 0
-
-    def replace(m: re.Match[str]) -> str:
-        nonlocal removed
-        i, c = m.start(), m.group()
-        before = text[i - 1] if i else ""
-        after = text[i + 1] if i + 1 < len(text) else ""
-        if (i in keep or (c == "\u200d" and _emoji_part(before) and _emoji_part(after))
-                or (c in "\u200c\u200d" and _joining_letter(before) and _joining_letter(after))):
-            return c
-        if c != "\u00ad" and not (c == "\ufeff" and i == 0):
-            removed += 1
-        return ""
-    return _INVISIBLE.sub(replace, text), removed
+    """text without invisible format characters, and how many were removed (harmless ones not counted)"""
+    cleaned = _INVISIBLE.sub("", text)
+    removed = len(text) - len(cleaned)
+    if removed:
+        removed -= sum(text.count(c) for c in _HARMLESS_INVISIBLE)
+    return cleaned, removed
 
 
 # Control characters but tab and line breaks (terminal escapes, NUL, C1 controls)
@@ -148,13 +126,65 @@ def clean_data(value: Any) -> tuple[Any, int]:
     return value, 0
 
 
+# Longest header value decoded: the header parser of the email package needs memory and time far beyond the size of
+# a crafted header (thousands of encoded words), so headers are parsed the legacy way and only this much is decoded
+_HEADER_LIMIT = 4000
+_CONTROL_RUN = re.compile("[\x00-\x1f\x7f-\x9f]+")
+
+
+# RFC 2047 encoded words (=?charset?B|Q?data?=) and the white space between two of them, which is not shown
+_ENCODED_WORD = re.compile(r"=\?([^?\s]{1,40})\?([bBqQ])\?([^?\s]*)\?=")
+_BETWEEN_WORDS = re.compile(r"\?=\s+=\?")
+
+
+def _decode_word(m: re.Match[str]) -> str:
+    charset, encoding, data = m.group(1).split("*")[0], m.group(2).upper(), m.group(3)
+    try:
+        raw = (base64.b64decode(data + "=" * (-len(data) % 4)) if encoding == "B"
+               else quopri.decodestring(data.encode(), header=True))
+    except (ValueError, binascii.Error):
+        return m.group()
+    return _decode_bytes(raw, charset)
+
+
+# Python codecs that are no mail charset; punycode decodes in quadratic time
+_NOT_MAIL_CHARSETS = frozenset({"punycode", "idna", "unicode-escape", "raw-unicode-escape", "undefined"})
+
+
+def _decode_bytes(raw: bytes, charset: str | None) -> str:
+    """Text in the charset a sender declared; UTF-8 for an unknown one or a Python codec no mail uses"""
+    try:
+        codec = codecs.lookup(charset or "utf-8").name
+    except LookupError:
+        codec = "utf-8"
+    try:
+        return raw.decode("utf-8" if codec in _NOT_MAIL_CHARSETS else codec, errors="replace")
+    except LookupError:  # a bytes-to-bytes codec (base64, zlib, ...)
+        return raw.decode("utf-8", errors="replace")
+
+
 def _decode_header(value: Any) -> str:
-    return strip_invisible(str(value))[0] if value is not None else ""
+    """A header value for display: encoded words decoded, line breaks, control and invisible characters removed"""
+    if value is None:
+        return ""
+    # 8-bit bytes in a raw header (UTF-8 without encoded words) arrive as surrogates
+    text = str(value)[:_HEADER_LIMIT].encode("utf-8", "surrogateescape").decode("utf-8", "replace")
+    text = _ENCODED_WORD.sub(_decode_word, _BETWEEN_WORDS.sub("?==?", text))
+    return strip_invisible(_CONTROL_RUN.sub(" ", text).strip())[0]
 
 
-# CSS, as far as it decides whether a mail client shows text: inline styles, rules of <style> blocks (simple selectors
-# and descendant selectors), inherited font size, colours, visibility and opacity. A mail client may show less than
-# this model (anything it cannot tell is treated as shown); text it hides is left out of read_email.
+def _header(msg: Message, name: str) -> str:
+    """The first header of that name for display (raw value: compat32 turns 8-bit headers into Header objects)"""
+    for key, value in msg.raw_items():
+        if key.lower() == name.lower():
+            return _decode_header(value)
+    return ""
+
+
+# Hidden text in HTML mail. read_email leaves out text a mail client might not show, read coarsely and rather too
+# often than too rarely: hiding inline styles and <style> rules (matched by class, id or tag only, no cascade, rules
+# inside @media count too), inherited font size, text colour against the background colour (background images are
+# not assumed to load). Everything is bounded: one pass over the markup, no backtracking expressions.
 
 def _strip_css_comments(css: str) -> str:
     out, i = [], 0
@@ -182,91 +212,114 @@ def _css_unescape(value: str) -> str:
     return _CSS_ESCAPE.sub(char, value)
 
 
-def _declarations(block: str) -> dict[str, tuple[str, bool]]:
-    """CSS declarations: property -> (value, !important), lower case, comments and escapes resolved"""
-    result: dict[str, tuple[str, bool]] = {}
+# The properties that decide whether text shows; others are not kept
+_HIDING_VALUES = {"display": "none", "visibility": ("hidden", "collapse"), "mso-hide": "all", "content-visibility": "hidden"}
+_ANY_VALUE_HIDES = ("clip", "clip-path", "transform")
+_NEGATIVE_HIDES = ("text-indent", "margin", "margin-left", "margin-top", "margin-right")
+_SMALL_HIDES = ("height", "max-height", "width", "max-width")
+_PROPERTIES = frozenset([*_HIDING_VALUES, *_ANY_VALUE_HIDES, *_NEGATIVE_HIDES, *_SMALL_HIDES, "opacity", "filter",
+                         "position", "font-size", "color", "background", "background-color"])
+
+
+def _declarations(block: str) -> dict[str, str]:
+    """The relevant declarations of a style attribute or rule: lower case, comments and escapes resolved"""
+    result: dict[str, str] = {}
     for part in _strip_css_comments(block[:20_000]).split(";"):
         name, sep, value = part.partition(":")
         if not sep:
             continue
         name = _css_unescape(name).strip().lower()
-        value = _css_unescape(value).strip().lower()
-        important = value.endswith("important") and "!" in value
-        if important:
-            value = value[: value.rindex("!")].strip()
-        if name:
-            result[name] = (value, important)
+        if name in _PROPERTIES:
+            value = " ".join(_css_unescape(value).lower().split())
+            head = value[:-9].rstrip() if value.endswith("important") else ""
+            result[name] = head[:-1].rstrip() if head.endswith("!") else value
     return result
 
 
-_LENGTH = re.compile(r"([+-]?(?:\d+\.?\d*|\.\d+))(px|pt|pc|in|cm|mm|q|em|rem|ex|ch|%)?")
-_UNIT_PX = {None: 1.0, "px": 1.0, "pt": 4 / 3, "pc": 16.0, "in": 96.0, "cm": 96 / 2.54, "mm": 96 / 25.4, "q": 96 / 101.6}
-_FONT_KEYWORDS = {"xx-small": 9.0, "x-small": 10.0, "small": 13.0, "medium": 16.0, "large": 18.0, "x-large": 24.0,
-                  "xx-large": 32.0, "xxx-large": 48.0}
+_LENGTH = re.compile(r"([+-]?(?:\d+\.?\d*|\.\d+))(px|pt|em|rem|%)?")
 
 
-def _length(value: str | None, font: float) -> float | None:
-    """A CSS length in px (em, % relative to font); None for anything else"""
-    m = _LENGTH.fullmatch(value or "")
+def _length(value: str, font: float = 16.0) -> float | None:
+    """A CSS length in px (em and % of the font size); None for anything else"""
+    m = _LENGTH.fullmatch(value)
     if not m:
         return None
     number, unit = float(m.group(1)), m.group(2)
-    if unit in _UNIT_PX:
-        return number * _UNIT_PX[unit]
-    if unit == "rem":
-        return number * 16
-    if unit in ("ex", "ch"):
-        return number * font / 2
-    return number * font / (100 if unit == "%" else 1)
+    if unit in ("em", "%"):
+        return number * font / (100 if unit == "%" else 1)
+    return number * {"pt": 4 / 3, "rem": 16.0}.get(unit or "px", 1.0)
 
 
-def _font_size(value: str | None, parent: float) -> float:
-    if not value:
-        return parent
-    if value in _FONT_KEYWORDS:
-        return _FONT_KEYWORDS[value]
-    if value == "smaller":
-        return parent / 1.2
-    if value == "larger":
-        return parent * 1.2
-    size = _length(value, parent)
-    return parent if size is None or size < 0 else size
+def _hides(d: dict[str, str]) -> bool:
+    """The declarations may hide the content of their element (rather too often than too rarely)"""
+    if any(d.get(name, "").startswith(values) for name, values in _HIDING_VALUES.items()):
+        return True
+    if any(d.get(name, "none") not in ("none", "auto", "") for name in _ANY_VALUE_HIDES):
+        return True
+    if d.get("position") in ("absolute", "fixed") or "opacity" in d.get("filter", "") or "alpha" in d.get("filter", ""):
+        return True
+    opacity = _LENGTH.fullmatch(d.get("opacity", "1"))
+    if opacity and float(opacity.group(1)) / (100 if opacity.group(2) == "%" else 1) < 0.5:
+        return True
+    for name in _NEGATIVE_HIDES:
+        if any((px := _length(token)) is not None and px <= -50 for token in d.get(name, "").split()):
+            return True
+    return any((px := _length(d.get(name, ""))) is not None and px <= 2 and not d[name].endswith("%")
+               for name in _SMALL_HIDES)
 
 
 Color = tuple[float, float, float, float]
-_NAMED_COLORS = {
-    "white": "ffffff", "snow": "fffafa", "ivory": "fffff0", "ghostwhite": "f8f8ff", "floralwhite": "fffaf0",
-    "whitesmoke": "f5f5f5", "seashell": "fff5ee", "mintcream": "f5fffa", "azure": "f0ffff", "aliceblue": "f0f8ff",
-    "honeydew": "f0fff0", "linen": "faf0e6", "oldlace": "fdf5e6", "lavenderblush": "fff0f5", "beige": "f5f5dc",
-    "cornsilk": "fff8dc", "lightyellow": "ffffe0", "black": "000000", "silver": "c0c0c0", "gray": "808080",
-    "grey": "808080", "lightgray": "d3d3d3", "lightgrey": "d3d3d3", "gainsboro": "dcdcdc", "red": "ff0000",
-    "maroon": "800000", "yellow": "ffff00", "olive": "808000", "lime": "00ff00", "green": "008000", "aqua": "00ffff",
-    "cyan": "00ffff", "teal": "008080", "blue": "0000ff", "navy": "000080", "fuchsia": "ff00ff", "magenta": "ff00ff",
-    "purple": "800080", "orange": "ffa500",
-}
-_RGB = re.compile(r"rgba?\(\s*([\d.]+%?)[\s,]+([\d.]+%?)[\s,]+([\d.]+%?)(?:[\s,/]+([\d.]+%?))?\s*\)")
-_TRANSPARENT: Color = (0.0, 0.0, 0.0, 0.0)
+# CSS named colours, and windowtext (Outlook)
+_NAMED_COLORS = dict(item.split(":") for item in """aliceblue:f0f8ff antiquewhite:faebd7 aqua:00ffff aquamarine:7fffd4
+    azure:f0ffff beige:f5f5dc bisque:ffe4c4 black:000000 blanchedalmond:ffebcd blue:0000ff blueviolet:8a2be2 brown:a52a2a
+    burlywood:deb887 cadetblue:5f9ea0 chartreuse:7fff00 chocolate:d2691e coral:ff7f50 cornflowerblue:6495ed cornsilk:fff8dc
+    crimson:dc143c cyan:00ffff darkblue:00008b darkcyan:008b8b darkgoldenrod:b8860b darkgray:a9a9a9 darkgreen:006400
+    darkgrey:a9a9a9 darkkhaki:bdb76b darkmagenta:8b008b darkolivegreen:556b2f darkorange:ff8c00 darkorchid:9932cc
+    darkred:8b0000 darksalmon:e9967a darkseagreen:8fbc8f darkslateblue:483d8b darkslategray:2f4f4f darkslategrey:2f4f4f
+    darkturquoise:00ced1 darkviolet:9400d3 deeppink:ff1493 deepskyblue:00bfff dimgray:696969 dimgrey:696969
+    dodgerblue:1e90ff firebrick:b22222 floralwhite:fffaf0 forestgreen:228b22 fuchsia:ff00ff gainsboro:dcdcdc
+    ghostwhite:f8f8ff gold:ffd700 goldenrod:daa520 gray:808080 green:008000 greenyellow:adff2f grey:808080 honeydew:f0fff0
+    hotpink:ff69b4 indianred:cd5c5c indigo:4b0082 ivory:fffff0 khaki:f0e68c lavender:e6e6fa lavenderblush:fff0f5
+    lawngreen:7cfc00 lemonchiffon:fffacd lightblue:add8e6 lightcoral:f08080 lightcyan:e0ffff lightgoldenrodyellow:fafad2
+    lightgray:d3d3d3 lightgreen:90ee90 lightgrey:d3d3d3 lightpink:ffb6c1 lightsalmon:ffa07a lightseagreen:20b2aa
+    lightskyblue:87cefa lightslategray:778899 lightslategrey:778899 lightsteelblue:b0c4de lightyellow:ffffe0 lime:00ff00
+    limegreen:32cd32 linen:faf0e6 magenta:ff00ff maroon:800000 mediumaquamarine:66cdaa mediumblue:0000cd
+    mediumorchid:ba55d3 mediumpurple:9370db mediumseagreen:3cb371 mediumslateblue:7b68ee mediumspringgreen:00fa9a
+    mediumturquoise:48d1cc mediumvioletred:c71585 midnightblue:191970 mintcream:f5fffa mistyrose:ffe4e1 moccasin:ffe4b5
+    navajowhite:ffdead navy:000080 oldlace:fdf5e6 olive:808000 olivedrab:6b8e23 orange:ffa500 orangered:ff4500
+    orchid:da70d6 palegoldenrod:eee8aa palegreen:98fb98 paleturquoise:afeeee palevioletred:db7093 papayawhip:ffefd5
+    peachpuff:ffdab9 peru:cd853f pink:ffc0cb plum:dda0dd powderblue:b0e0e6 purple:800080 rebeccapurple:663399 red:ff0000
+    rosybrown:bc8f8f royalblue:4169e1 saddlebrown:8b4513 salmon:fa8072 sandybrown:f4a460 seagreen:2e8b57 seashell:fff5ee
+    sienna:a0522d silver:c0c0c0 skyblue:87ceeb slateblue:6a5acd slategray:708090 slategrey:708090 snow:fffafa
+    springgreen:00ff7f steelblue:4682b4 tan:d2b48c teal:008080 thistle:d8bfd8 tomato:ff6347 turquoise:40e0d0
+    violet:ee82ee wheat:f5deb3 white:ffffff whitesmoke:f5f5f5 yellow:ffff00 yellowgreen:9acd32 windowtext:000000""".split())
+_NUM = r"(\d+\.?\d*|\.\d+)"
+_FUNCTION = re.compile(rf"(rgba?|hsla?)\(\s*{_NUM}(%|deg)?[\s,]+{_NUM}%?[\s,]+{_NUM}%?(?:[\s,/]+{_NUM}(%)?)?\s*\)")
 
 
-def _color(value: str | None, legacy: bool = False) -> Color | None:
-    """A CSS colour; None if unknown. legacy: an HTML attribute (bgcolor="ffffff" without #)"""
-    v = (value or "").strip().lower()
+def _color(value: str, legacy: bool = False) -> Color | None:
+    """A colour as r, g, b (0-255), alpha (0-1); None if unknown. legacy: an HTML attribute (bgcolor="ffffff")"""
+    v = value.strip().lower()
     if v == "transparent":
-        return _TRANSPARENT
-    v = "#" + _NAMED_COLORS[v] if v in _NAMED_COLORS else v
-    if legacy and re.fullmatch(r"[0-9a-f]{6}", v):
-        v = "#" + v
-    if v.startswith("#") and re.fullmatch(r"#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})", v):
+        return (0.0, 0.0, 0.0, 0.0)
+    v = "#" + _NAMED_COLORS[v] if v in _NAMED_COLORS else "#" + v if legacy and len(v) == 6 else v
+    if re.fullmatch(r"#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})", v):
         h = v[1:] if len(v) > 5 else "".join(c * 2 for c in v[1:])
         return (int(h[0:2], 16), int(h[2:4], 16), int(h[4:6], 16), int(h[6:8], 16) / 255 if len(h) == 8 else 1.0)
-    m = _RGB.fullmatch(v)
-    if m:
-        def channel(x: str) -> float:
-            return min(255.0, float(x[:-1]) * 2.55 if x.endswith("%") else float(x))
-        alpha = m.group(4)
-        a = 1.0 if alpha is None else min(1.0, float(alpha[:-1]) / 100 if alpha.endswith("%") else float(alpha))
-        return (channel(m.group(1)), channel(m.group(2)), channel(m.group(3)), a)
-    return None
+    m = _FUNCTION.fullmatch(v)
+    if not m:
+        return None
+    kind, a, unit, b, c = m.group(1), float(m.group(2)), m.group(3), float(m.group(4)), float(m.group(5))
+    alpha = 1.0 if m.group(6) is None else min(1.0, float(m.group(6)) / (100 if m.group(7) else 1))
+    if kind.startswith("rgb"):
+        scale = 2.55 if unit == "%" else 1.0
+        return (min(255.0, a * scale), min(255.0, b * scale), min(255.0, c * scale), alpha)
+    light, sat = min(c, 100) / 100, min(b, 100) / 100
+    chroma = (1 - abs(2 * light - 1)) * sat
+    def channel(n: int) -> float:
+        k = (n + a / 30) % 12
+        return 255 * (light - chroma / 2 * max(-1.0, min(k - 3, 9 - k, 1.0)))
+    return (channel(0), channel(8), channel(4), alpha)
 
 
 def _luminance(c: Color) -> float:
@@ -276,263 +329,132 @@ def _luminance(c: Color) -> float:
     return 0.2126 * lin(c[0]) + 0.7152 * lin(c[1]) + 0.0722 * lin(c[2])
 
 
-def _too_faint(fg: Color, bg: Color) -> bool:
-    """Text colour on the background is (close to) invisible: contrast ratio below 1.2 (white on white)"""
-    a = fg[3]
-    shown = tuple(fg[i] * a + bg[i] * (1 - a) for i in range(3)) + (1.0,)
+def _readable(fg: Color, bg: Color) -> bool:
+    """Contrast ratio of the text colour (blended by its alpha) on the background of at least 1.5"""
+    shown = (*(fg[i] * fg[3] + bg[i] * (1 - fg[3]) for i in range(3)), 1.0)
     light, dark = sorted((_luminance(shown), _luminance(bg)), reverse=True)  # type: ignore[arg-type]
-    return (light + 0.05) / (dark + 0.05) < 1.2
+    return (light + 0.05) / (dark + 0.05) >= 1.5
 
 
-_WHITE: Color = (255.0, 255.0, 255.0, 1.0)
-_BLACK: Color = (0.0, 0.0, 0.0, 1.0)
-_LINK: Color = (0.0, 0.0, 238.0, 1.0)
-_SCALE = re.compile(r"scale[xyz3d]*\(\s*([+-]?[\d.]+)")
+class _State:
+    """What an element passes on to its content"""
+    __slots__ = ("removed", "font", "fg", "bg", "shows_text")
+
+    def __init__(self, removed: bool, font: float, fg: Color, bg: Color):
+        self.removed, self.font, self.fg, self.bg = removed, font, fg, bg
+        self.shows_text = not removed and font >= 6 and _readable(fg, bg)
 
 
-class _Style:
-    """What an element passes on to its content: removed (display:none and the like, not undone by children),
-    visibility, opacity, font size in px, text and background colour (None: unknown, e.g. a background image)"""
-    __slots__ = ("removed", "visible", "opacity", "font", "fg", "bg", "shows_text")
-
-    def __init__(self, removed: bool = False, visible: bool = True, opacity: float = 1.0, font: float = 16.0,
-                 fg: Color | None = _BLACK, bg: Color | None = _WHITE):
-        self.removed, self.visible, self.opacity, self.font, self.fg, self.bg = removed, visible, opacity, font, fg, bg
-        self.shows_text = (not removed and visible and opacity >= 0.1 and font >= 4
-                           and not (fg is not None and bg is not None and _too_faint(fg, bg)))
-
-    def child(self, tag: str, values: dict[str, str], decls: dict[str, tuple[str, bool]]) -> "_Style":
-        def d(name: str) -> str:
-            return decls.get(name, ("", False))[0]
-        removed = (self.removed or "hidden" in values or values.get("aria-hidden", "").strip().lower() == "true"
-                   or d("display") == "none" or d("mso-hide") == "all" or d("content-visibility") == "hidden")
-        clip = d("clip")
-        if clip.startswith("rect(") and all(float(n) <= 1 for n in re.findall(r"[\d.]+", clip) if n != "."):
-            removed = True
-        clip_path = d("clip-path")
-        if "inset(50%" in clip_path or re.search(r"circle\(\s*0", clip_path):
-            removed = True
-        if any(float(n) < 0.1 for n in _SCALE.findall(d("transform")) if n not in ("", ".", "+", "-")):
-            removed = True
-        hides_overflow = any(d(o) in ("hidden", "clip") for o in ("overflow", "overflow-x", "overflow-y"))
-        for dimension in ("height", "max-height", "width", "max-width"):
-            px = _length(d(dimension), self.font)
-            if px is not None and (px <= 0 or (px <= 2 and hides_overflow)):
-                removed = True
-        if d("position") in ("absolute", "fixed") and any(
-                (px := _length(d(side), self.font)) is not None and px <= -100 for side in ("left", "top", "right")):
-            removed = True
-        indent = _length(d("text-indent"), self.font)
-        if indent is not None and indent <= -100:
-            removed = True
-        if any((px := _length(d(m), self.font)) is not None and px <= -1000 for m in ("margin-left", "margin-top")):
-            removed = True
-
-        visibility = d("visibility")
-        visible = False if visibility in ("hidden", "collapse") else True if visibility == "visible" else self.visible
-        opacity = self.opacity
-        for raw in (d("opacity"), *re.findall(r"opacity\(\s*([\d.]+%?)", d("filter"))):
-            try:
-                opacity *= float(raw[:-1]) / 100 if raw.endswith("%") else float(raw)
-            except ValueError:
-                pass
-        font = _font_size(d("font-size"), self.font)
-
-        fg = self.fg
-        color = d("color") or (values.get("color", "") if tag == "font" else "")
-        if color and color not in ("inherit", "initial", "unset", "currentcolor"):
-            fg = _color(color, legacy=(tag == "font" and not d("color")))
-        elif tag == "a" and "href" in values:
-            fg = _LINK
-        bg = self.bg
-        image = d("background-image")
-        background = d("background")
-        if "url(" in image or "gradient(" in image or "url(" in background or "gradient(" in background \
-                or values.get("background"):
-            bg = None
-        else:
-            # the shorthand: its colour is the token that parses as one (others are positions, repeat, ...)
-            shorthand = next((token for token in re.split(r"\s+(?![^(]*\))", background) if _color(token)), "")
-            for value, legacy in ((values.get("bgcolor", ""), True), (shorthand, False), (d("background-color"), False)):
-                if value and value not in ("inherit", "initial", "unset", "none"):
-                    new = _color(value, legacy)
-                    if new is None:
-                        bg = None
-                    elif new[3] >= 0.9:
-                        bg = new
-        return _Style(removed, visible, opacity, font, fg, bg)
-
-
-_COMPOUND = re.compile(r"(\*|[a-z][a-z0-9-]*)?((?:[.#][a-z0-9_-]+)*)", re.IGNORECASE)
-
-
-def _compound(text: str) -> tuple[str | None, frozenset[str], str | None] | None:
-    """tag, classes, id of a simple selector such as div.a.b#c; None for anything else (pseudo classes, attributes)"""
-    m = _COMPOUND.fullmatch(text)
-    if not m or not text:
-        return None
-    tag = (m.group(1) or "").lower()
-    return (tag if tag not in ("", "*") else None, frozenset(re.findall(r"\.([\w-]+)", m.group(2))),
-            (re.findall(r"#([\w-]+)", m.group(2)) or [None])[0])
-
-
-class _Rule:
-    __slots__ = ("order", "target", "ancestors", "decls")
-
-    def __init__(self, order: int, target: Any, ancestors: list[Any], decls: dict[str, tuple[str, bool]]):
-        self.order, self.target, self.ancestors, self.decls = order, target, ancestors, decls
-
-
-def _matches(compound: Any, tag: str, classes: frozenset[str], ident: str | None) -> bool:
-    want_tag, want_classes, want_id = compound
-    return (want_tag is None or want_tag == tag) and want_classes <= classes and (want_id is None or want_id == ident)
+_ROOT = _State(False, 16.0, (0.0, 0.0, 0.0, 1.0), (255.0, 255.0, 255.0, 1.0))
+_INTERACTIVE = (":hover", ":focus", ":active", ":visited", "::")
 
 
 class _TextExtractor(html.parser.HTMLParser):
-    """HTML to text in one pass (no backtracking regular expressions on untrusted markup). Text a mail client would
-    not show (see _Style) is left out and counted in hidden_parts."""
-    SKIP = {"script", "style", "head", "title", "noscript", "template"}
+    """HTML to text in one pass. Text a mail client might not show is left out and counted in hidden_parts."""
+    SKIP = {"script", "style", "head", "title", "noscript", "template", "svg", "math"}
     BREAK = {"br", "p", "div", "tr", "li", "h1", "h2", "h3", "h4", "h5", "h6", "table", "blockquote", "pre", "hr"}
     VOID = {"area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "param", "source", "track", "wbr"}
-    MAX_RULES = 500
     MAX_CSS = 200_000
-    # Ancestor steps for descendant selectors in all; beyond, they match without looking at ancestors (hides more)
-    ANCESTOR_BUDGET = 2_000_000
 
     def __init__(self) -> None:
         super().__init__(convert_charrefs=True)
         self.parts: list[str] = []
         self.hidden_parts = 0
-        # open elements: tag, classes, id, style
-        self._stack: list[tuple[str, frozenset[str], str | None, _Style]] = []
-        self._root = _Style()
+        self._stack: list[tuple[str, _State]] = []  # open elements
         self._css: list[str] = []
         self._css_size = 0
-        self._rules: dict[Any, list[_Rule]] = {}
-        self._rule_count = 0
-        self._candidates: dict[Any, list[_Rule]] = {}  # rules whose last part matches an element (tag, classes, id)
-        self._merged: dict[Any, dict[str, tuple[str, bool]]] = {}
-        self._budget = self.ANCESTOR_BUDGET
-        self._foreign = 0  # open svg/math elements, where <x/> closes x
+        # <style> rules by key (("t", tag), ("c", class), ("i", id), "*"): declarations merged in order, hides
+        self._rules: dict[Any, tuple[dict[str, str], bool]] = {}
 
-    def _add_rules(self, css: str) -> None:
-        self._candidates.clear()
-        self._merged.clear()
-        open_blocks: list[str] = []
-        text = ""
-        for token in re.split(r"([{}])", _strip_css_comments(css)):
-            if token == "{":
-                open_blocks.append(text)
-                text = ""
-            elif token == "}":
-                if open_blocks:
-                    selectors = open_blocks.pop()
-                    # rules inside @media and other at-rules apply only sometimes: not taken into account
-                    if not open_blocks and not selectors.lstrip().startswith("@"):
-                        self._add_rule(selectors, _declarations(text))
-                text = ""
-            else:
-                text = token
+    def _add_rule(self, selectors: str, block: str) -> None:
+        decls = _declarations(block)
+        if not decls:
+            return
+        hides = _hides(decls)
+        for selector in _css_unescape(selectors).lower().split(","):
+            # [class=x] and [class~=x] stand for .x; other attribute selectors are not matched
+            selector = re.sub(r"\[class~?=[\"']?([\w-]+)[\"']?\]", r".\1", selector)
+            last = re.split(r"[\s>+~]+", selector.strip())[-1]
+            if not last or "[" in last or "]" in last or any(p in last for p in _INTERACTIVE):
+                continue  # other attribute selectors, styles shown only on interaction, pseudo elements
+            last = last.split(":")[0]
+            keys = ([("c", c) for c in re.findall(r"\.([\w-]+)", last)] + [("i", i) for i in re.findall(r"#([\w-]+)", last)]
+                    or [("t", m.group()) if (m := re.match(r"[a-z][a-z0-9-]*", last)) else "*"])
+            for key in keys:
+                merged, hid = self._rules.get(key, ({}, False))
+                self._rules[key] = ({**merged, **decls}, hid or hides)
 
-    def _add_rule(self, selectors: str, decls: dict[str, tuple[str, bool]]) -> None:
-        for selector in selectors.split(","):
-            if self._rule_count >= self.MAX_RULES:
-                return
-            parts = [p for p in re.split(r"\s*[>+~]\s*|\s+", _css_unescape(selector).strip()) if p]
-            compounds = [_compound(p) for p in parts]
-            if not compounds or compounds[-1] is None:
-                continue
-            target = compounds[-1]
-            ancestors = [c for c in compounds[:-1] if c is not None]
-            key = (("c", min(target[1])) if target[1] else ("i", target[2]) if target[2]
-                   else ("t", target[0]) if target[0] else "*")
-            self._rules.setdefault(key, []).append(_Rule(self._rule_count, target, ancestors, decls))
-            self._rule_count += 1
-
-    def _has_ancestors(self, ancestors: list[Any]) -> bool:
-        if not ancestors:
-            return True
-        self._budget -= 1  # every check costs, also on an empty stack
-        if self._budget <= 0:
-            return True
-        want = len(ancestors) - 1
-        for tag, classes, ident, _ in reversed(self._stack):
-            self._budget -= 1
-            if _matches(ancestors[want], tag, classes, ident):
-                want -= 1
-                if want < 0:
-                    return True
-        return False
-
-    def _style_of(self, tag: str, values: dict[str, str], classes: frozenset[str], ident: str | None) -> _Style:
-        decls: dict[str, tuple[str, bool]] = {}
+    def _state(self, tag: str, values: dict[str, str]) -> _State:
+        parent = self._stack[-1][1] if self._stack else _ROOT
+        removed = parent.removed or tag in self.SKIP or "hidden" in values or "true" in values.get("aria-hidden", "")
+        decls: dict[str, str] = {}
         if self._rules:
-            signature = (tag, classes, ident)
-            rules = self._candidates.get(signature)
-            if rules is None:
-                found: list[_Rule] = []
-                for key in [("t", tag), *(("c", c) for c in classes), ("i", ident), "*"]:
-                    found.extend(r for r in self._rules.get(key, ()) if _matches(r.target, tag, classes, ident))
-                rules = sorted(set(found), key=lambda r: r.order)
-                if len(self._candidates) < 10_000:
-                    self._candidates[signature] = rules
-            # which descendant rules apply depends on the ancestors, until the budget is spent (then all apply)
-            applying: Any = "all" if self._budget <= 0 else tuple(
-                r.order for r in rules if r.ancestors and self._has_ancestors(r.ancestors))
-            merged = self._merged.get((signature, applying))
-            if merged is None:
-                merged = {}
-                for rule in rules:
-                    if not rule.ancestors or applying == "all" or rule.order in applying:
-                        for name, (value, important) in rule.decls.items():
-                            if important or not merged.get(name, ("", False))[1]:
-                                merged[name] = (value, important)
-                if len(self._merged) < 10_000:
-                    self._merged[(signature, applying)] = merged
-            decls = dict(merged)
-        for name, (value, important) in _declarations(values.get("style", "")).items():
-            if important or not decls.get(name, ("", False))[1]:
-                decls[name] = (value, important)
-        parent = self._stack[-1][3] if self._stack else self._root
-        style = parent.child(tag, values, decls)
-        if tag in self.SKIP:
-            style.shows_text, style.removed = False, True
-        return style
+            keys = ["*", ("t", tag), *(("c", c) for c in values.get("class", "").lower().split()),
+                    ("i", values.get("id", "").lower())]
+            for key in keys:
+                if key in self._rules:
+                    rule, hides = self._rules[key]
+                    decls.update(rule)
+                    removed = removed or hides
+        inline = _declarations(values.get("style", ""))
+        decls.update(inline)
+        removed = removed or _hides(inline)
+
+        font = parent.font
+        size = _LENGTH.fullmatch(decls.get("font-size", ""))
+        if size:
+            font = max(0.0, _length(size.group(), parent.font) or 0.0)
+        fg = parent.fg
+        for value in (values.get("color", "") if tag == "font" else "", decls.get("color", "")):
+            fg = _color(value, legacy=True) or fg
+        bg = parent.bg
+        background = decls.get("background", "").split()
+        for value, legacy in ((values.get("bgcolor", ""), True), (background[0] if background else "", False),
+                              (decls.get("background-color", ""), False)):
+            color = _color(value, legacy) if value else None
+            if color is not None and color[3] >= 0.9:
+                bg = color
+        return _State(removed, font, fg, bg)
 
     def handle_starttag(self, tag: str, attrs: Any) -> None:
         if tag in self.BREAK:
             self.parts.append("\n")
-        if tag in self.VOID:
-            return
-        values = {name.lower(): (value or "") for name, value in attrs}
-        classes = frozenset(values.get("class", "").split())
-        ident = values.get("id") or None
-        if tag in ("svg", "math"):
-            self._foreign += 1
-        self._stack.append((tag, classes, ident, self._style_of(tag, values, classes, ident)))
+        if tag not in self.VOID:
+            values = {name.lower(): (value or "") for name, value in attrs}
+            self._stack.append((tag, self._state(tag, values)))
 
     def handle_startendtag(self, tag: str, attrs: Any) -> None:
-        if tag in self.VOID:
-            self.handle_starttag(tag, attrs)
-        elif self._foreign or tag in ("svg", "math"):
-            self.handle_starttag(tag, attrs)
+        # <div/> is an open <div> in HTML: what follows is its content. <svg/> and <math/> close themselves.
+        self.handle_starttag(tag, attrs)
+        if tag in ("svg", "math"):
             self.handle_endtag(tag)
-        else:
-            # <div/> is an open <div> in HTML: what follows is its content
-            self.handle_starttag(tag, attrs)
 
     def handle_endtag(self, tag: str) -> None:
         if tag in self.BREAK:
             self.parts.append("\n")
         if tag == "style" and self._css:
-            self._add_rules("".join(self._css))
+            self._parse_css("".join(self._css))
             self._css = []
         # close up to the matching element; an end tag without a start tag is ignored
         for i in range(len(self._stack) - 1, -1, -1):
             if self._stack[i][0] == tag:
-                self._foreign -= sum(1 for t, *_ in self._stack[i:] if t in ("svg", "math"))
                 del self._stack[i:]
                 return
+
+    def _parse_css(self, css: str) -> None:
+        """The top level rules of a <style> block ("selectors { declarations }"). Rules in @media and other at-rules
+        apply only sometimes, typically the mobile or desktop version of a newsletter: a client shows that text."""
+        text, selectors, depth = "", "", 0
+        for token in re.split(r"([{}])", _strip_css_comments(css)):
+            if token == "{":
+                if depth == 0:
+                    selectors = text
+                depth += 1
+            elif token == "}":
+                if depth == 1 and selectors and not selectors.lstrip().startswith("@"):
+                    self._add_rule(selectors, text)
+                depth = max(0, depth - 1)
+            text = token if token not in ("{", "}") else ""
 
     def handle_data(self, data: str) -> None:
         top = self._stack[-1] if self._stack else None
@@ -541,7 +463,7 @@ class _TextExtractor(html.parser.HTMLParser):
                 self._css.append(data[: self.MAX_CSS - self._css_size])
                 self._css_size += len(data)
             return
-        if top is None or top[3].shows_text:
+        if top is None or top[1].shows_text:
             self.parts.append(data)
         elif data.strip() and top[0] not in self.SKIP:
             self.hidden_parts += 1
@@ -574,7 +496,66 @@ def parse_address(value: str, what: str) -> str:
     return parsed[0][1]
 
 
-def _size(part: email.message.EmailMessage) -> int:
+_MAX_BOUNDARIES = 1000
+_MESSAGE_ID = re.compile(r"<[^<>\s\"\\]{1,250}>")
+
+
+def _parse(raw: bytes) -> Message:
+    """Parse a message the legacy way (compat32): the modern header parser of the email package takes memory and
+    time far beyond the size of crafted headers. Header values are decoded by _decode_header. A message with
+    thousands of MIME parts takes the parser long: it reads up to the _MAX_BOUNDARIES-th boundary line."""
+    pos = 0
+    for _ in range(_MAX_BOUNDARIES):
+        pos = raw.find(b"\n--", pos) + 1
+        if not pos:
+            break
+    else:
+        raw = raw[:pos]
+    try:
+        return email.message_from_bytes(raw, policy=email.policy.compat32)
+    except RecursionError:
+        raise MailboxError("The message nests too many parts to be read") from None
+
+
+_MAX_PARTS = 500
+_MAX_DEPTH = 20
+
+
+def _leaves(msg: Message) -> list[Message]:
+    """The parts that are no multipart, in order, at most _MAX_PARTS of them from at most _MAX_DEPTH levels (a crafted
+    message can nest thousands). An attached message (message/rfc822) is one part."""
+    leaves: list[Message] = []
+    stack: list[tuple[Message, int]] = [(msg, 0)]
+    while stack and len(leaves) < _MAX_PARTS:
+        part, depth = stack.pop()
+        children = part.get_payload() if part.get_content_maintype() == "multipart" else None
+        if isinstance(children, list):
+            if depth < _MAX_DEPTH:
+                stack.extend((child, depth + 1) for child in reversed(children[:_MAX_PARTS]))
+        else:
+            leaves.append(part)
+    return leaves
+
+
+def _is_attachment(part: Message) -> bool:
+    disposition = str(part.get("Content-Disposition", "")).split(";")[0].strip().lower()
+    return disposition == "attachment" or part.get_content_maintype() != "text" or bool(part.get_param("name"))
+
+
+def _text_of(part: Message) -> str:
+    payload = part.get_payload(decode=True)
+    return _decode_bytes(payload, part.get_content_charset()) if isinstance(payload, bytes) else ""
+
+
+def _filename(part: Message) -> str:
+    try:
+        name = part.get_filename()
+    except (ValueError, LookupError, UnicodeError, email.errors.MessageError):
+        name = None
+    return _decode_header(name) if name else ""
+
+
+def _size(part: Message) -> int:
     """Size of an attachment, estimated from its encoded form (decoding every attachment costs memory)"""
     payload = part.get_payload(decode=False)
     if not isinstance(payload, str):
@@ -724,17 +705,17 @@ class Mailbox:
             uid = re.search(r"UID (\d+)", meta)
             if not uid:
                 continue
-            msg = email.message_from_bytes(raw, policy=email.policy.default)
+            msg = _parse(raw)
             flags = re.search(r"FLAGS \(([^)]*)\)", meta)
             size = re.search(r"RFC822\.SIZE (\d+)", meta)
             flag_list = flags.group(1).split() if flags else []
             found[int(uid.group(1))] = {
                 "uid": int(uid.group(1)),
-                "date": _decode_header(msg.get("Date")),
-                "from": _decode_header(msg.get("From")),
-                "to": _decode_header(msg.get("To")),
-                "cc": _decode_header(msg.get("Cc")) or None,
-                "subject": _decode_header(msg.get("Subject")),
+                "date": _header(msg, "Date"),
+                "from": _header(msg, "From"),
+                "to": _header(msg, "To"),
+                "cc": _header(msg, "Cc") or None,
+                "subject": _header(msg, "Subject"),
                 "unread": "\\Seen" not in flag_list,
                 "flagged": "\\Flagged" in flag_list,
                 "answered": "\\Answered" in flag_list,
@@ -776,41 +757,47 @@ class Mailbox:
             _FULL_FETCHES.release()
 
     def _message(self, folder: str, uid: int, raw: bytes, size: int, too_large: bool) -> dict[str, Any]:
-        msg = email.message_from_bytes(raw, policy=email.policy.default)
-        body, body_format, hidden_parts = "", "text", 0
+        msg = _parse(raw)
+        body, body_format, hidden_parts, unreadable = "", "text", 0, False
+        leaves = [] if too_large else _leaves(msg)
+        texts = [p for p in leaves if not _is_attachment(p)]
         # The HTML part when there is one: what mail clients show the user. A plain text alternative can say
         # something else, which the user would never see.
-        part = None if too_large else msg.get_body(preferencelist=("html", "plain"))
+        part = (next((p for p in texts if p.get_content_subtype() == "html"), None)
+                or next((p for p in texts if p.get_content_subtype() == "plain"), None))
         if part is not None:
-            try:
-                content = part.get_content()
-            except (LookupError, UnicodeError):
-                content = part.get_payload(decode=True).decode("utf-8", errors="replace")
+            content = _text_of(part)
             if part.get_content_subtype() == "html":
-                body, hidden_parts = html_to_text_details(content)
                 body_format = "text (converted from HTML)"
+                try:
+                    body, hidden_parts = html_to_text_details(content)
+                except Exception:  # noqa: BLE001 - untrusted markup: show nothing rather than fail open
+                    log.exception("HTML of message %s could not be converted", uid)
+                    unreadable = True
             else:
-                body = content
-        body, invisible = strip_invisible(body)
+                body = content[: self._config.max_body_chars * 2]
+        body, invisible = strip_invisible(_CONTROL.sub("", body))
         truncated = len(body) > self._config.max_body_chars
         attachments = None if too_large else [
-            {"filename": strip_invisible(att.get_filename() or "")[0], "content_type": att.get_content_type(), "size": _size(att)}
-            for att in msg.iter_attachments()]
+            {"filename": _filename(p), "content_type": p.get_content_type(), "size": _size(p)}
+            for p in leaves if p not in texts]
         removed = []
         if hidden_parts:
             removed.append(f"{hidden_parts} hidden HTML text parts")
         if invisible:
             removed.append(f"{invisible} invisible characters")
+        if unreadable:
+            removed.append("the HTML part, which could not be read")
         result = {
             "folder": folder,
             "uid": uid,
-            "message_id": _decode_header(msg.get("Message-ID")),
-            "date": _decode_header(msg.get("Date")),
-            "from": _decode_header(msg.get("From")),
-            "to": _decode_header(msg.get("To")),
-            "cc": _decode_header(msg.get("Cc")) or None,
-            "reply_to": _decode_header(msg.get("Reply-To")) or None,
-            "subject": _decode_header(msg.get("Subject")),
+            "message_id": _header(msg, "Message-ID"),
+            "date": _header(msg, "Date"),
+            "from": _header(msg, "From"),
+            "to": _header(msg, "To"),
+            "cc": _header(msg, "Cc") or None,
+            "reply_to": _header(msg, "Reply-To") or None,
+            "subject": _header(msg, "Subject"),
             "body_format": body_format,
             "body": body[: self._config.max_body_chars],
             "body_truncated": truncated,
@@ -915,14 +902,14 @@ class Mailbox:
         with self.imap() as conn:
             if reply_to_uid is not None:
                 self._select(conn, reply_to_folder or "INBOX", readonly=False)
-                original = email.message_from_bytes(self._fetch_raw(conn, reply_to_uid, "HEADER"), policy=email.policy.default)
-                parent_id = _decode_header(original.get("Message-ID"))
+                original = _parse(self._fetch_raw(conn, reply_to_uid, "HEADER"))
+                # only well-formed message ids of the original (a sender can put anything in these headers)
+                parent_id = _MESSAGE_ID.findall(_header(original, "Message-ID"))[:1]
                 if parent_id:
-                    msg["In-Reply-To"] = parent_id
-                    refs = _decode_header(original.get("References"))
-                    msg["References"] = (refs + " " + parent_id).strip()
+                    msg["In-Reply-To"] = parent_id[0]
+                    msg["References"] = " ".join((_MESSAGE_ID.findall(_header(original, "References")) + parent_id)[-20:])
                 if not subject:
-                    subject = _decode_header(original.get("Subject"))
+                    subject = _header(original, "Subject")[:500]
                     if not re.match(r"(?i)^(re|aw|sv):", subject):
                         subject = "Re: " + subject
                 conn.uid("STORE", str(reply_to_uid), "+FLAGS.SILENT", "(\\Answered)")
