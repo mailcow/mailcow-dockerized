@@ -25,14 +25,64 @@ class ClientRegistrationService
     public const UNUSED_HOURS = 1;
     /** Unused clients one IPv4 address or IPv6 /64 may have registered within UNUSED_HOURS */
     public const MAX_UNUSED_PER_NETWORK = 10;
+    /** Unused clients of one IPv4 /24 or IPv6 /48 (a single site has 65536 /64s) */
+    public const MAX_UNUSED_PER_BLOCK = 30;
     private const MAX_REDIRECT_URIS = 10;
     /** `oauth_clients`.`redirect_uri` is VARCHAR(2000), the URIs are stored space separated */
     private const MAX_REDIRECT_LENGTH = 2000;
     private const BLOCKED_SCHEMES = ['javascript', 'data', 'file', 'vbscript', 'about', 'blob', 'ftp', 'ws', 'wss'];
     private const LOOPBACK_HOSTS = ['localhost', '127.0.0.1', '[::1]', '::1'];
 
-    public function __construct(private McpClientRepository $repo, private int $maxClients = 1000)
+    /**
+     * @param string[]|null $allowedRedirectHosts MCP_ALLOWED_REDIRECT_HOSTS: where agents may return to, null for anywhere
+     */
+    public function __construct(private McpClientRepository $repo, private int $maxClients = 1000,
+                                private ?array $allowedRedirectHosts = null)
     {
+    }
+
+    /**
+     * MCP_ALLOWED_REDIRECT_HOSTS (mailcow.conf): where agents may return to, as the consent page shows it - a host
+     * (and port) for https, scheme://host or scheme: for other schemes; "localhost" stands for http to a loopback
+     * address on any port. Separated by commas or spaces; null (unset or empty) allows every valid redirect URI.
+     *
+     * @return string[]|null
+     */
+    public static function allowedRedirectHostsFromEnv(array $env): ?array
+    {
+        $hosts = [];
+        foreach (preg_split('/[\s,;]+/', strtolower((string)($env['MCP_ALLOWED_REDIRECT_HOSTS'] ?? ''))) ?: [] as $entry) {
+            $entry = rtrim(preg_replace('#^https://#', '', $entry), '/');
+            if ($entry !== '') {
+                $hosts[] = $entry;
+            }
+        }
+        return $hosts === [] ? null : array_values(array_unique($hosts));
+    }
+
+    /** The redirect URI leads to one of $allowed (see allowedRedirectHostsFromEnv); null allows all */
+    public static function isAllowedRedirect(string $uri, ?array $allowed): bool
+    {
+        if ($allowed === null) {
+            return true;
+        }
+        if (in_array(McpClient::returnsTo($uri), $allowed, true)) {
+            return true;
+        }
+        $parts = parse_url($uri) ?: [];
+        return in_array('localhost', $allowed, true) && strtolower((string)($parts['scheme'] ?? '')) === 'http'
+            && in_array(strtolower((string)($parts['host'] ?? '')), self::LOOPBACK_HOSTS, true);
+    }
+
+    /** All redirect URIs of the client lead to allowed targets (clients registered before the list was set) */
+    public function redirectsAllowed(McpClient $client): bool
+    {
+        foreach ($client->redirectUris as $uri) {
+            if (!self::isAllowedRedirect($uri, $this->allowedRedirectHosts)) {
+                return false;
+            }
+        }
+        return true;
     }
 
     /**
@@ -52,16 +102,34 @@ class ClientRegistrationService
 
         $this->repo->deleteUnused(self::UNUSED_HOURS);
         $remoteNet = self::network($remoteIp);
-        if ($remoteNet !== null && $this->repo->countUnusedFrom($remoteNet) >= self::MAX_UNUSED_PER_NETWORK) {
+        $remoteBlock = self::block($remoteIp);
+        if (($remoteNet !== null && $this->repo->countUnusedFrom($remoteNet) >= self::MAX_UNUSED_PER_NETWORK)
+            || ($remoteBlock !== null && $this->repo->countUnusedFromBlock($remoteBlock) >= self::MAX_UNUSED_PER_BLOCK)) {
             throw new RegistrationError('invalid_client_metadata', 'Too many registrations, try again later');
         }
-        if ($this->repo->count() >= $this->maxClients) {
+        // Only clients nobody connected count: agents in use never keep new ones out
+        if ($this->repo->countUnused() >= $this->maxClients) {
+            error_log('MCP client registration refused: ' . $this->maxClients . ' unused clients registered within the last '
+                . self::UNUSED_HOURS . ' hour(s)');
             throw new RegistrationError('invalid_client_metadata', 'The server does not accept new clients at the moment');
         }
         $client->clientId = 'mcp-' . bin2hex(random_bytes(12));
         $client->clientSecret = ($client->tokenEndpointAuthMethod === McpClient::AUTH_NONE) ? null : bin2hex(random_bytes(24));
-        $this->repo->insert($client, $remoteNet);
+        $this->repo->insert($client, $remoteNet, $remoteBlock);
         return $client;
+    }
+
+    /** The /24 of an IPv4 address or the /48 of an IPv6 address; null for no IP */
+    public static function block(?string $ip): ?string
+    {
+        $net = self::network($ip);
+        if ($net === null) {
+            return null;
+        }
+        if (!str_ends_with($net, '/64')) {
+            return (string)inet_ntop(substr((string)inet_pton($net), 0, 3) . "\0") . '/24';
+        }
+        return inet_ntop(substr((string)inet_pton(substr($net, 0, -3)), 0, 6) . str_repeat("\0", 10)) . '/48';
     }
 
     /** The IPv4 address, or the /64 of an IPv6 address (one host usually has a whole /64); null for no IP */
@@ -101,6 +169,10 @@ class ClientRegistrationService
         foreach ($uris as $uri) {
             if (!is_string($uri) || !self::isValidRedirectUri($uri)) {
                 throw new RegistrationError('invalid_redirect_uri', 'Invalid redirect URI: ' . (is_string($uri) ? mb_substr($uri, 0, 200) : gettype($uri)));
+            }
+            if (!self::isAllowedRedirect($uri, $this->allowedRedirectHosts)) {
+                throw new RegistrationError('invalid_redirect_uri', 'This server only accepts agents that return to: '
+                    . implode(', ', $this->allowedRedirectHosts ?? []));
             }
             $valid[] = $uri;
         }

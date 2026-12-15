@@ -1639,6 +1639,7 @@ function init_db_schema()
           "client_uri" => "VARCHAR(2000) DEFAULT NULL",
           "token_endpoint_auth_method" => "VARCHAR(32) NOT NULL DEFAULT 'client_secret_basic'",
           "remote_net" => "VARCHAR(50) DEFAULT NULL",
+          "remote_block" => "VARCHAR(50) DEFAULT NULL",
           "created" => "DATETIME(0) NOT NULL DEFAULT NOW(0)"
         ),
         "keys" => array(
@@ -1646,7 +1647,8 @@ function init_db_schema()
             "" => array("client_id")
           ),
           "key" => array(
-            "remote_net" => array("remote_net", "created")
+            "remote_net" => array("remote_net", "created"),
+            "remote_block" => array("remote_block", "created")
           ),
           "fkey" => array(
             "fk_mcp_clients_oauth_client" => array(
@@ -1668,7 +1670,7 @@ function init_db_schema()
           "client_name" => "VARCHAR(255) NOT NULL DEFAULT ''",
           "event" => "ENUM('connect', 'disconnect', 'tool_call') NOT NULL",
           "tool" => "VARCHAR(100) DEFAULT NULL",
-          "summary" => "VARCHAR(1000) NOT NULL DEFAULT ''",
+          "summary" => "TEXT NOT NULL",
           "status" => "ENUM('success', 'error', 'denied') NOT NULL DEFAULT 'success'",
           "remote_ip" => "VARCHAR(50) DEFAULT NULL",
           "created" => "DATETIME(0) NOT NULL DEFAULT NOW(0)"

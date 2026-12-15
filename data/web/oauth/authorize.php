@@ -16,9 +16,18 @@ if (!$oauth2_server->validateAuthorizeRequest($request, $response)) {
 }
 
 // Clients of the MCP server get mailbox access, the consent page names them and says so
-$mcp_client = \Mailcow\Mcp\McpModule::fromGlobals()->registration->describe((string)$request->query('client_id', $request->request('client_id')));
-// MCP_DENY_IMPERSONATED_CONSENT=y: an admin logged in as this mailbox may not connect an MCP agent to it
-$consent_denied = \Mailcow\Mcp\McpModule::impersonatedConsentDenied(getenv(), $_SESSION, $mcp_client !== null);
+$mcp_module = \Mailcow\Mcp\McpModule::fromGlobals();
+$mcp_client = $mcp_module->registration->describe((string)$request->query('client_id', $request->request('client_id')));
+// Reasons to refuse an MCP client on the consent page (language key of the message), null to ask the user
+$consent_denied = null;
+if ($mcp_client !== null && !$mcp_module->registration->redirectsAllowed($mcp_client)) {
+  // MCP_ALLOWED_REDIRECT_HOSTS was set after the client registered
+  $consent_denied = 'mcp_redirect_not_allowed';
+}
+elseif (\Mailcow\Mcp\McpModule::impersonatedConsentDenied(getenv(), $_SESSION, $mcp_client !== null)) {
+  // MCP_DENY_IMPERSONATED_CONSENT=y: an admin logged in as this mailbox may not connect an MCP agent to it
+  $consent_denied = 'mcp_impersonated_denied';
+}
 
 if (!isset($_POST['authorized'])) {
   require_once $_SERVER['DOCUMENT_ROOT'] . '/inc/header.inc.php';
@@ -29,6 +38,7 @@ if (!isset($_POST['authorized'])) {
       'name' => $mcp_client->clientName,
       'uri' => $mcp_client->clientUri,
       'redirect_hosts' => $mcp_client->redirectHosts(),
+      'name_non_ascii' => $mcp_client->nameHasNonAscii(),
     ],
     'consent_denied' => $consent_denied,
   ];
@@ -54,7 +64,7 @@ $is_authorized = ($_POST['authorized'] == '1');
 $oauth2_server->handleAuthorizeRequest($request, $response, $is_authorized, $_SESSION['mailcow_cc_username']);
 if ($is_authorized) {
   if ($mcp_client !== null && $response->getStatusCode() == 302) {
-    \Mailcow\Mcp\McpModule::fromGlobals()->agents->recordConnect($mcp_client->clientId);
+    $mcp_module->agents->recordConnect($mcp_client->clientId);
   }
   unset($_SESSION['oauth2_request']);
   if ($GLOBALS['OAUTH2_FORGET_SESSION_AFTER_LOGIN'] === true) {

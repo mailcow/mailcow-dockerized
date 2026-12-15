@@ -28,7 +28,8 @@ use PDO;
  *   process_get_return(McpModule::fromGlobals()->agentApi->getAgents());              // json_api.php (mailbox user)
  *   $oauth2_server->setAuthorizeController(McpModule::authorizeController(...));      // prerequisites.inc.php
  *
- * $config: enabled (SKIP_MCP is not y), issuer (public base URL), max_clients, remote_ip (for the audit log).
+ * $config: enabled (SKIP_MCP is not y), issuer (public base URL), max_clients, allowed_redirect_hosts
+ * (MCP_ALLOWED_REDIRECT_HOSTS), remote_ip (for the audit log).
  */
 class McpModule
 {
@@ -45,7 +46,7 @@ class McpModule
     public static function create(PDO $pdo, Context $context, array $config): self
     {
         $repo = new McpClientRepository($pdo);
-        $registration = new ClientRegistrationService($repo, (int)($config['max_clients'] ?? 1000));
+        $registration = new ClientRegistrationService($repo, (int)($config['max_clients'] ?? 1000), $config['allowed_redirect_hosts'] ?? null);
         $clients = new McpClientService($repo, $context);
         $agents = new AgentService($repo, new AuditRepository($pdo), $context, $config['remote_ip'] ?? null);
         $oauth = new McpOAuthController($registration, new MetadataService((string)$config['issuer']), (bool)$config['enabled']);
@@ -67,6 +68,7 @@ class McpModule
             'enabled' => self::isEnabled($env),
             'issuer' => MetadataService::issuerFromEnv($env),
             'max_clients' => 1000,
+            'allowed_redirect_hosts' => ClientRegistrationService::allowedRedirectHostsFromEnv($env),
         ];
     }
 
