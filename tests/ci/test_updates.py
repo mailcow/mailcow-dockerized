@@ -1,5 +1,6 @@
 import base64
 import contextlib
+import hashlib
 import io
 import json
 import os
@@ -14,7 +15,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "helper-s
 import images  # noqa: E402
 import publish  # noqa: E402
 import updates  # noqa: E402
-from test_publish import REPO, FakeGitHub, ci_run, review  # noqa: E402
+from test_publish import BOT_LOGIN, REPO, FakeGitHub, ci_run, review  # noqa: E402
 
 MASTER = "1" * 40
 HEAD = "2" * 40
@@ -23,9 +24,6 @@ TARGET_HEAD = "8" * 40
 D1, D2, D3 = ("sha256:" + c * 64 for c in "abc")
 NOW = 1_800_000_000
 HOUR = updates.HOUR
-BOT = {"author": {"login": "mailcow-maintenance[bot]", "type": "Bot"},
-       "commit": {"author": {"email": "1+mailcow-maintenance[bot]@users.noreply.github.com"}}}
-HUMAN = {"author": {"login": "lynn", "type": "User"}, "commit": {"author": {"email": "lynn@example.org"}}}
 
 COMPOSE = """services:
     unbound-mailcow:
@@ -91,6 +89,12 @@ def staging_pull(labels=()):
     return {"number": 9, "draft": False, "title": updates.STAGING_TITLE, "body": "", "base": {"ref": "staging"},
             "labels": [{"name": name} for name in labels],
             "head": {"sha": TARGET_HEAD, "ref": updates.STAGING_BRANCH, "repo": {"full_name": REPO}}}
+
+
+def pushed(gh, branch=updates.BRANCH, sha=HEAD, login=BOT_LOGIN):
+    """The last push to branch on GitHub."""
+    query = urllib.parse.urlencode({"ref": f"refs/heads/{branch}", "direction": "desc", "per_page": 1})
+    gh.add("GET", f"/activity?{query}", [{"activity_type": "force_push", "after": sha, "actor": {"login": login}}])
 
 
 def content(text):
@@ -364,19 +368,29 @@ class StateTest(unittest.TestCase):
                                                                                   "pull": 7},
                      "redis": {"from": "7.4.12", "to": "7.4.13", "pull": True}, "sogo": {"from": "1", "to": "2"}},
         }
-        state = updates.clean_state(json.loads(json.dumps(data)))
+        state = updates.clean_state(json.loads(json.dumps(data)), NOW)
         self.assertEqual(state["lookups"], {"hub library/nginx 1.30.": ["1.30.8-alpine"]})
         for kind in ("scans", "probes", "probe_errors", "dropped", "left"):
             self.assertEqual(list(state[kind]), ["acme"], kind)
 
     def test_other_versions_and_broken_files_start_fresh(self):
-        self.assertEqual(updates.clean_state({"version": 99, "lookups": {"a": ["b"]}}), updates.new_state())
+        self.assertEqual(updates.clean_state({"version": 99, "lookups": {"a": ["b"]}}, NOW), updates.new_state())
         with tempfile.TemporaryDirectory() as tmp:
             path = os.path.join(tmp, "state.json")
-            self.assertEqual(updates.load_state(path), updates.new_state())
+            self.assertEqual(updates.load_state(path, NOW), updates.new_state())
             with open(path, "w") as f:
                 f.write("{")
-            self.assertEqual(updates.load_state(path), updates.new_state())
+            self.assertEqual(updates.load_state(path, NOW), updates.new_state())
+
+    def test_times_from_the_future_do_not_survive(self):
+        data = {"version": updates.STATE_VERSION,
+                "probes": {"acme": probe_entry(time=NOW), "nginx": probe_entry(time=NOW + 1)},
+                "probe_errors": {"acme": {"time": NOW, "published": D1}, "nginx": {"time": NOW + 1, "published": D1}},
+                "dropped": {"acme": {"until": NOW + updates.DAY, "tag": "2.00"},
+                            "nginx": {"until": NOW + updates.DAY + 1, "tag": "1.30.8-1"}}}
+        state = updates.clean_state(data, NOW)
+        for kind in ("probes", "probe_errors", "dropped"):
+            self.assertEqual(list(state[kind]), ["acme"], kind)
 
 
 class NeedProbeTest(unittest.TestCase):
@@ -779,14 +793,14 @@ class ReadTest(unittest.TestCase):
     def test_result_of_check(self):
         data = {"master": MASTER, "images": {"acme": {"tag": "1.99", "digest": D1, "bases": {"alpine:3.24": None}}},
                 "probe": ["acme", "other"], "state": {"version": 1, "lookups": {"a": ["b"]}}, "state_hash": "h"}
-        result = updates.read_check(self.write("check.json", data))
+        result = updates.read_check(self.write("check.json", data), NOW)
         self.assertEqual((result["probe"], result["state"]["lookups"]), (["acme"], {"a": ["b"]}))
         for change in ({"master": "main"}, {"probe": "acme"},
                        {"images": {"acme": {"tag": "1.99", "digest": "sha256:1", "bases": {}}}},
                        {"images": {"Acme": {"tag": "1.99", "digest": D1, "bases": {}}}},
                        {"images": {"acme": {"tag": "1.99", "digest": D1, "bases": {"alpine:3.24": "latest"}}}}):
             with self.assertRaises((updates.Error, images.Error)):
-                updates.read_check(self.write("check.json", dict(data, **change)))
+                updates.read_check(self.write("check.json", dict(data, **change)), NOW)
 
     def test_results_of_the_test_builds(self):
         self.write("probe-acme.json", {"name": "acme", "version": None, "fixable": {"CVE-1 a": "HIGH", "x": "LOW"}})
@@ -837,7 +851,7 @@ class CollectTest(unittest.TestCase):
         self.addCleanup(self.staging.cleanup)
         self.gh = FakeGitHub()
         self.gh.add("GET", "/pulls", [])
-        self.gh.add("GET", f"/commits/{HEAD}", BOT)
+        pushed(self.gh)
         self.gh.add("GET", "/pulls/7/reviews", [])
         self.gh.add("GET", "/collaborators/lynn/permission", {"role_name": "admin"})
         self.gh.add("GET", "/collaborators/helper/permission", {"role_name": "write"})
@@ -908,18 +922,35 @@ class CollectTest(unittest.TestCase):
 
     def test_frozen_pull_requests_stay_as_they_are(self):
         self.state["lookups"].clear()
-        for pull, reviews, commit, reason in (
-                (bot_pull(labels=["hold"]), [], BOT, "label hold"),
-                (bot_pull(draft=True), [], BOT, "draft"),
-                (bot_pull(), [review("lynn", "APPROVED", HEAD)], BOT, "approved by lynn"),
-                (bot_pull(), [], HUMAN, "the last commit was pushed by hand"),
-                (bot_pull(labels=["staging", "hold"]), [], BOT, "label hold"),
-                (bot_pull(labels=["staging"]), [], HUMAN, "the last commit was pushed by hand")):
+        by_hand = "the last commit was pushed by hand"
+        for pull, reviews, push, reason in (
+                (bot_pull(labels=["hold"]), [], (BOT_LOGIN, HEAD), "label hold"),
+                (bot_pull(draft=True), [], (BOT_LOGIN, HEAD), "draft"),
+                (bot_pull(), [review("lynn", "APPROVED", HEAD)], (BOT_LOGIN, HEAD), "approved by lynn"),
+                (bot_pull(), [], ("lynn", HEAD), by_hand),
+                (bot_pull(), [], ("other-app[bot]", HEAD), by_hand),
+                (bot_pull(), [], (BOT_LOGIN, PARENT), by_hand),
+                (bot_pull(labels=["staging", "hold"]), [], (BOT_LOGIN, HEAD), "label hold"),
+                (bot_pull(labels=["staging"]), [], ("lynn", HEAD), by_hand)):
             self.gh.add("GET", "/pulls", [pull])
             self.gh.add("GET", "/pulls/7/reviews", reviews)
-            self.gh.add("GET", f"/commits/{HEAD}", commit)
+            pushed(self.gh, login=push[0], sha=push[1])
             plan = self.collect()
             self.assertEqual((plan["action"], plan["reason"]), ("none", f"#7 is left alone: {reason}"))
+
+    def test_only_a_push_of_the_bot_counts_not_the_author_of_the_commit(self):
+        self.state["lookups"].clear()
+        self.gh.add("GET", "/pulls", [bot_pull()])
+        self.gh.add("GET", f"/commits/{HEAD}", {"author": {"login": BOT_LOGIN, "type": "Bot"}, "commit": {
+            "author": {"email": f"1+{BOT_LOGIN}@users.noreply.github.com"}}})
+        pushed(self.gh, login="lynn")
+        self.assertEqual(self.collect()["reason"], "#7 is left alone: the last commit was pushed by hand")
+        query = [c[2] for c in self.gh.calls if c[1] == "/activity"][-1]
+        self.assertEqual(urllib.parse.parse_qs(query),
+                         {"ref": ["refs/heads/maint/updates"], "direction": ["desc"], "per_page": ["1"]})
+        gh = publish.GitHub(REPO, "token", opener=self.gh.opener)
+        pushed(self.gh)
+        self.assertEqual(updates.frozen(gh, bot_pull()), "the last commit was pushed by hand")
 
     def test_images_that_failed_in_ci_are_left_out_for_a_day(self):
         self.gh.add("GET", "/pulls", [bot_pull()])
@@ -988,7 +1019,7 @@ class CollectTest(unittest.TestCase):
     def label_staging(self, *changes):
         self.state["lookups"]["hub library/mariadb 10.11."] = ["10.11.21"]
         self.gh.add("GET", "/pulls", [bot_pull(labels=["staging"])])
-        self.gh.add("GET", f"/commits/{HEAD}", dict(BOT, parents=[{"sha": PARENT}]))
+        self.gh.add("GET", f"/commits/{HEAD}", {"parents": [{"sha": PARENT}]})
         text = COMPOSE
         for old, new in changes or (("nginx:1.30.7-1", "nginx:1.30.8-1"), ("mariadb:10.11.20", "mariadb:10.11.21")):
             text = text.replace(old, new)
@@ -1027,7 +1058,8 @@ class CollectTest(unittest.TestCase):
         sha = self.staging.head
         self.label_staging(("nginx:1.30.7-1", "nginx:1.30.8-1"))
         self.gh.add("GET", "/pulls", [bot_pull(labels=["staging"]), staging_pull()])
-        self.gh.add("GET", f"/commits/{TARGET_HEAD}", dict(BOT, parents=[{"sha": "a" * 40}]))
+        self.gh.add("GET", f"/commits/{TARGET_HEAD}", {"parents": [{"sha": "a" * 40}]})
+        pushed(self.gh, updates.STAGING_BRANCH, TARGET_HEAD)
         self.gh.add("GET", f"/contents/docker-compose.yml?ref={'a' * 40}", content(COMPOSE))
         self.gh.add("GET", f"/contents/docker-compose.yml?ref={TARGET_HEAD}",
                     content(COMPOSE.replace("mariadb:10.11.20", "mariadb:10.11.21")))
@@ -1099,7 +1131,7 @@ class CollectTest(unittest.TestCase):
 
     def test_move_needs_a_single_commit_of_the_bot(self):
         self.label_staging()
-        self.gh.add("GET", f"/commits/{HEAD}", dict(BOT, parents=[{"sha": PARENT}, {"sha": MASTER}]))
+        self.gh.add("GET", f"/commits/{HEAD}", {"parents": [{"sha": PARENT}, {"sha": MASTER}]})
         with self.assertRaisesRegex(updates.Error, "no single commit of the bot"):
             self.collect()
         self.assertEqual(self.state["left"], {})
@@ -1133,7 +1165,7 @@ class ApplyTest(unittest.TestCase):
     def setUp(self):
         self.gh = FakeGitHub()
         self.gh.add("GET", "/pulls", [])
-        self.gh.add("GET", f"/commits/{HEAD}", BOT)
+        pushed(self.gh)
         self.gh.add("GET", "/pulls/7/reviews", [])
         self.gh.add("POST", "/git/blobs", {"sha": "4" * 40}, status=201)
         self.gh.add("GET", f"/git/commits/{MASTER}", {"tree": {"sha": "5" * 40}})
@@ -1237,7 +1269,7 @@ class ApplyTest(unittest.TestCase):
 
     def test_move_into_the_open_pull_request_against_staging(self):
         self.gh.add("GET", "/pulls", [bot_pull(labels=["staging"]), staging_pull()])
-        self.gh.add("GET", f"/commits/{TARGET_HEAD}", BOT)
+        pushed(self.gh, updates.STAGING_BRANCH, TARGET_HEAD)
         self.gh.add("GET", "/git/ref/heads/maint/updates-staging", {"object": {"sha": TARGET_HEAD}})
         self.gh.add("PATCH", "/git/refs/heads/maint/updates-staging", {})
         self.gh.add("PATCH", "/pulls/9", {})
@@ -1264,8 +1296,9 @@ class ApplyTest(unittest.TestCase):
         for pulls in ([bot_pull()], [bot_pull(labels=["staging"]), staging_pull()],
                       [dict(bot_pull(labels=["staging"]), head=dict(bot_pull()["head"], sha=PARENT))]):
             self.gh.add("GET", "/pulls", pulls)
-            self.gh.add("GET", f"/commits/{PARENT}", BOT)
+            pushed(self.gh, sha=pulls[0]["head"]["sha"])
             self.assertIn("changed after the check", updates.apply(self.gh.github(), plan))
+        pushed(self.gh)
         self.gh.add("GET", "/pulls", [bot_pull(labels=["staging", "hold"])])
         self.assertEqual(updates.apply(self.gh.github(), plan), "#7 is left alone: label hold")
         self.gh.add("GET", "/pulls", [bot_pull(labels=["staging"])])
@@ -1307,10 +1340,50 @@ class MainTest(unittest.TestCase):
                 code = updates.main(["collect", "--check", check, "--probes", tmp, "--staging", tmp, "--state", saved,
                                      "--plan", plan])
             self.assertEqual(code, 1)
-            self.assertEqual(updates.load_state(saved), state)
+            self.assertEqual(updates.load_state(saved, NOW), state)
             with open(output) as f:
                 self.assertEqual(f.read(), "state=changed\n")
             self.assertFalse(os.path.exists(plan))
+
+    def test_collect_seals_the_plan(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            check = os.path.join(tmp, "check.json")
+            updates.write_json(check, {"master": MASTER, "images": {}, "probe": [], "state": updates.new_state(),
+                                       "state_hash": ""})
+            output, saved, path = (os.path.join(tmp, name) for name in ("output", "state.json", "plan.json"))
+            plan = {"action": "none", "master": MASTER, "items": [], "title": updates.TITLE, "body": "",
+                    "reason": "nothing to update"}
+            env = {"GITHUB_OUTPUT": output, "GITHUB_REPOSITORY": REPO, "GITHUB_STEP_SUMMARY": ""}
+            with mock.patch.dict(os.environ, env), contextlib.redirect_stdout(io.StringIO()), \
+                    mock.patch.object(updates, "collect", return_value=plan):
+                code = updates.main(["collect", "--check", check, "--probes", tmp, "--staging", tmp, "--state", saved,
+                                     "--plan", path])
+            self.assertEqual(code, 0)
+            with open(output) as f:
+                outputs = dict(line.split("=", 1) for line in f.read().splitlines())
+            self.assertEqual(images.read_sealed(path, outputs["digest"]), plan)
+
+    def test_apply_takes_only_the_sealed_plan_for_the_checkout(self):
+        repo = Repo()
+        self.addCleanup(repo.cleanup)
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        path = os.path.join(tmp.name, "plan.json")
+
+        def apply(plan, digest=None, bot=BOT_LOGIN):
+            updates.write_json(path, plan)
+            with open(path, "rb") as f:
+                digest = digest or "sha256:" + hashlib.sha256(f.read()).hexdigest()
+            env = {"GITHUB_REPOSITORY": REPO, "GITHUB_STEP_SUMMARY": "", "MAINT_BOT_LOGIN": bot}
+            with mock.patch.dict(os.environ, env), mock.patch("os.getcwd", return_value=repo.root), \
+                    contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+                return updates.main(["apply", "--plan", path, "--digest", digest])
+
+        plan = {"action": "none", "master": repo.head}
+        self.assertEqual(apply(plan), 0)
+        self.assertEqual(apply(plan, digest=D1), 1)
+        self.assertEqual(apply(dict(plan, master=MASTER)), 1)
+        self.assertEqual(apply(plan, bot=""), 1)
 
 
 if __name__ == "__main__":

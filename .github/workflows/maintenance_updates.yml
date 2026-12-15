@@ -5,7 +5,8 @@ name: Maintenance updates
 # against master (helper-scripts/ci/updates.py, see .github/MAINTENANCE.md). Maintenance CI and the approval of
 # a maintainer follow as for every maintenance pull request. The label "staging" moves the updates to the pull request
 # maint/updates-staging against staging instead. Only the job "pull-request" gets the GitHub App.
-# All jobs work on the master commit the job "check" started from, collect also reads a checkout of staging.
+# All jobs check out the commit of the run, collect also staging. The job "check" restores the Actions cache, nothing
+# of it chooses code: pull-request takes only the plan whose digest collect put out.
 
 on:
   schedule:
@@ -29,7 +30,6 @@ jobs:
     permissions:
       contents: read
     outputs:
-      master: ${{ steps.check.outputs.master }}
       probe: ${{ steps.check.outputs.probe }}
       count: ${{ steps.check.outputs.count }}
     steps:
@@ -72,7 +72,6 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: ${{ needs.check.outputs.master }}
           persist-credentials: false
       - name: Fresh build, vulnerabilities and version
         run: python3 helper-scripts/ci/updates.py probe --name "${NAME}" --output "probe-${NAME}.json"
@@ -94,10 +93,10 @@ jobs:
       actions: read
     outputs:
       action: ${{ steps.collect.outputs.action }}
+      digest: ${{ steps.collect.outputs.digest }}
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: ${{ needs.check.outputs.master }}
           persist-credentials: false
       - uses: actions/checkout@v7
         with:
@@ -120,6 +119,7 @@ jobs:
         id: collect
         env:
           GH_TOKEN: ${{ github.token }}
+          MAINT_BOT_LOGIN: ${{ vars.MAINT_BOT_LOGIN }}
         run: |
           mkdir -p "${RUNNER_TEMP}/probes"
           python3 helper-scripts/ci/updates.py collect --check "${RUNNER_TEMP}/check.json" \
@@ -149,7 +149,6 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: ${{ needs.check.outputs.master }}
           persist-credentials: false
       - uses: actions/download-artifact@v8
         with:
@@ -165,5 +164,7 @@ jobs:
       - name: Branch and pull request
         env:
           GH_TOKEN: ${{ steps.app.outputs.token }}
+          MAINT_BOT_LOGIN: ${{ vars.MAINT_BOT_LOGIN }}
           REVIEWERS: ${{ vars.MAINT_REVIEWERS }}
-        run: python3 helper-scripts/ci/updates.py apply --plan "${RUNNER_TEMP}/plan.json"
+          PLAN_DIGEST: ${{ needs.collect.outputs.digest }}
+        run: python3 helper-scripts/ci/updates.py apply --plan "${RUNNER_TEMP}/plan.json" --digest "${PLAN_DIGEST}"

@@ -47,6 +47,7 @@ REPO_RE = re.compile(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+")
 SHA_RE = re.compile(r"[0-9a-f]{40}")
 BRANCH_RE = re.compile(r"[A-Za-z0-9_][A-Za-z0-9._/-]{0,200}")
 LOGIN_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9-]{0,38}(\[bot\])?")
+BOT_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9-]{0,38}\[bot\]")
 NUMBER_RE = re.compile(r"[1-9][0-9]{0,9}")
 REF_LINE_RE = re.compile(r"\s*image:\s*(?P<repo>[a-z0-9][a-z0-9._/-]*):(?P<tag>[A-Za-z0-9_][A-Za-z0-9._-]{0,127})\s*")
 REPO_REF_RE = re.compile(r"[a-z0-9][a-z0-9._/-]*")
@@ -65,10 +66,12 @@ def timestamp(value):
 
 
 class GitHub:
-    def __init__(self, repo, token, opener=urllib.request.urlopen):
+    def __init__(self, repo, token, opener=urllib.request.urlopen, bot=None):
+        """bot is the login of the GitHub App of the maintenance workflows (repository variable MAINT_BOT_LOGIN)."""
         self.repo = valid(REPO_RE, repo, "repository")
         self.token = token
         self.opener = opener
+        self.bot = None if bot is None else valid(BOT_RE, bot, "MAINT_BOT_LOGIN")
 
     def request(self, method, path, body=None):
         """Returns (status, data, link header). Errors from GitHub raise, 404 and 422 are returned."""

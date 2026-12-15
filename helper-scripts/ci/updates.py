@@ -384,7 +384,7 @@ def bases_ok(bases):
         for ref, digest in bases.items())
 
 
-def clean_state(data):
+def clean_state(data, now):
     """Only well-formed entries of a saved state survive, anything else is looked up again."""
     state = new_state()
     if not isinstance(data, dict) or data.get("version") != STATE_VERSION:
@@ -393,14 +393,15 @@ def clean_state(data):
         "lookups": lambda v: isinstance(v, list) and all(isinstance(n, str) and LOOKUP_NAME_RE.fullmatch(n) for n in v),
         "scans": lambda v: isinstance(v.get("digest"), str) and isinstance(v.get("db"), str)
         and findings(v.get("fixable")) == v.get("fixable"),
-        "probes": lambda v: isinstance(v.get("time"), int) and isinstance(v.get("published"), str)
-        and bases_ok(v.get("bases")) and isinstance(v.get("published_fixable"), list)
-        and all(isinstance(key, str) for key in v["published_fixable"])
+        "probes": lambda v: isinstance(v.get("time"), int) and v["time"] <= now
+        and isinstance(v.get("published"), str) and bases_ok(v.get("bases"))
+        and isinstance(v.get("published_fixable"), list) and all(isinstance(key, str) for key in v["published_fixable"])
         and findings(v.get("fixable")) == v.get("fixable")
         and (v.get("version") is None or images.VERSION_RE.fullmatch(str(v.get("version"))) is not None),
-        "probe_errors": lambda v: isinstance(v.get("time"), int) and isinstance(v.get("published"), str),
-        "dropped": lambda v: isinstance(v.get("until"), int) and isinstance(v.get("tag"), str)
-        and images.TAG_RE.fullmatch(v["tag"]) is not None,
+        "probe_errors": lambda v: isinstance(v.get("time"), int) and v["time"] <= now
+        and isinstance(v.get("published"), str),
+        "dropped": lambda v: isinstance(v.get("until"), int) and v["until"] <= now + DAY
+        and isinstance(v.get("tag"), str) and images.TAG_RE.fullmatch(v["tag"]) is not None,
         "left": lambda v: type(v.get("pull")) is int and v["pull"] > 0
         and all(isinstance(v.get(key), str) and images.TAG_RE.fullmatch(v[key]) for key in ("from", "to")),
     }
@@ -417,10 +418,10 @@ def clean_state(data):
     return state
 
 
-def load_state(path):
+def load_state(path, now):
     try:
         with open(path, encoding="utf-8") as f:
-            return clean_state(json.load(f))
+            return clean_state(json.load(f), now)
     except (OSError, ValueError):
         return new_state()
 
@@ -783,10 +784,12 @@ def labels_of(pull):
     return {label.get("name") for label in pull.get("labels") or [] if isinstance(label, dict)}
 
 
-def bot_commit(gh, sha):
-    data = gh.get(f"/commits/{valid(publish.SHA_RE, sha, 'commit')}")
-    email = str(((data.get("commit") or {}).get("author") or {}).get("email", ""))
-    return (data.get("author") or {}).get("type") == "Bot" or email.endswith("[bot]@users.noreply.github.com")
+def bot_commit(gh, branch, sha):
+    """Whether the bot made the last push to branch and it brought sha."""
+    query = urllib.parse.urlencode({"ref": f"refs/heads/{branch}", "direction": "desc", "per_page": 1})
+    pushes = gh.get(f"/activity?{query}")
+    latest = pushes[0] if isinstance(pushes, list) and pushes and isinstance(pushes[0], dict) else {}
+    return gh.bot is not None and latest.get("after") == sha and (latest.get("actor") or {}).get("login") == gh.bot
 
 
 def frozen(gh, pull):
@@ -810,7 +813,7 @@ def frozen(gh, pull):
         for login, review in sorted(latest.items()):
             if review["state"] == "APPROVED" and review.get("commit_id") == head and checker.maintainer(login):
                 return f"approved by {login}"
-    if not bot_commit(gh, head):
+    if not bot_commit(gh, pull["head"]["ref"], head):
         return "the last commit was pushed by hand"
     return None
 
@@ -1211,13 +1214,13 @@ def reviewers_from(text):
     return good
 
 
-def read_check(path):
+def read_check(path, now):
     with open(path, encoding="utf-8") as f:
         data = json.load(f)
     if not isinstance(data, dict) or not isinstance(data.get("images"), dict) or not isinstance(data.get("probe"), list):
         raise Error(f"{path} is no result of check")
     result = {"master": valid(publish.SHA_RE, data.get("master"), "master commit"), "images": {},
-              "state": clean_state(data.get("state")), "state_hash": str(data.get("state_hash", ""))}
+              "state": clean_state(data.get("state"), now), "state_hash": str(data.get("state_hash", ""))}
     for name, info in data["images"].items():
         valid(images.NAME_RE, name, "image name")
         if not isinstance(info, dict) or not bases_ok(info.get("bases")):
@@ -1272,6 +1275,7 @@ def main(argv=None):
     p.add_argument("--plan", required=True)
     p = sub.add_parser("apply")
     p.add_argument("--plan", required=True)
+    p.add_argument("--digest", required=True, help="digest of the plan that collect put out")
     args = parser.parse_args(argv)
     root = os.getcwd()
     now = int(time.time())
@@ -1281,11 +1285,12 @@ def main(argv=None):
         publish.summary(f"Warning: {text}")
 
     def github():
-        return publish.GitHub(os.environ.get("GITHUB_REPOSITORY", ""), os.environ.get("GH_TOKEN"))
+        return publish.GitHub(os.environ.get("GITHUB_REPOSITORY", ""), os.environ.get("GH_TOKEN"),
+                              bot=os.environ.get("MAINT_BOT_LOGIN"))
 
     try:
         if args.command == "check":
-            state = load_state(args.state)
+            state = load_state(args.state, now)
             before = state_hash(state)
             result = check(root, state, github(), now, warn=warn)
             result.update(state=state, state_hash=before)
@@ -1298,7 +1303,7 @@ def main(argv=None):
             write_json(args.output, result)
             publish.summary(f"{args.name}: version {result['version'] or '-'}, {len(result['fixable'])} fixable findings")
         elif args.command == "collect":
-            data = read_check(args.check)
+            data = read_check(args.check, now)
             try:
                 plan = collect(root, data, read_probes(args.probes, data["probe"]), github(), now, warn=warn,
                                staging_root=args.staging)
@@ -1307,13 +1312,14 @@ def main(argv=None):
                 same = state_hash(data["state"]) == data["state_hash"]
                 publish.write_outputs({"state": "same" if same else "changed"})
             write_json(args.plan, plan)
-            publish.write_outputs({"action": plan["action"]})
+            with open(args.plan, "rb") as f:
+                digest = "sha256:" + hashlib.sha256(f.read()).hexdigest()
+            publish.write_outputs({"action": plan["action"], "digest": digest})
             publish.summary(f"{plan['action']}: {plan['reason']}\n\n{plan['body'] if plan['items'] else ''}")
         elif args.command == "apply":
-            with open(args.plan, encoding="utf-8") as f:
-                plan = json.load(f)
-            if not isinstance(plan, dict):
-                raise Error("the plan is no object")
+            plan = images.read_sealed(args.plan, args.digest)
+            if not isinstance(plan, dict) or plan.get("master") != images.git(root, "rev-parse", "HEAD").strip():
+                raise Error("the plan was not made for the checkout of this run")
             publish.summary(apply(github(), plan, reviewers_from(os.environ.get("REVIEWERS"))))
     except (Error, images.Error, publish.Error, OSError, ValueError, KeyError, TypeError,
             subprocess.TimeoutExpired) as e:

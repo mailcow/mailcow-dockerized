@@ -20,6 +20,7 @@ OLD = "b" * 40
 MASTER = "d" * 40
 DIGEST = "sha256:" + "c" * 64
 LIST = "sha256:" + "e" * 64
+BOT_LOGIN = "mailcow-maintenance[bot]"
 CI_TREES = {".github": "1" * 40, "helper-scripts/ci": "2" * 40, "helper-scripts/dev_tests": "3" * 40, "tests/ci": "4" * 40}
 
 
@@ -56,7 +57,7 @@ class FakeGitHub:
         return Response(status, data, link)
 
     def github(self):
-        return publish.GitHub(REPO, "token", opener=self.opener)
+        return publish.GitHub(REPO, "token", opener=self.opener, bot=BOT_LOGIN)
 
 
 def pull(number=12, sha=HEAD, ref="maint/nginx", labels=(), draft=False, repo=REPO):
@@ -529,6 +530,15 @@ class ChangesTest(unittest.TestCase):
             else:
                 with self.assertRaises((publish.Error, publish.images.Error)):
                     publish.read_changes(path)
+
+
+class GitHubTest(unittest.TestCase):
+    def test_login_of_the_bot(self):
+        self.assertEqual(publish.GitHub(REPO, "token", bot=BOT_LOGIN).bot, BOT_LOGIN)
+        self.assertIsNone(publish.GitHub(REPO, "token").bot)
+        for bad in ("", "mailcow-maintenance", "lynn", f"{BOT_LOGIN} ", "-x[bot]"):
+            with self.assertRaises(publish.images.Error):
+                publish.GitHub(REPO, "token", bot=bad)
 
 
 class MainTest(unittest.TestCase):
