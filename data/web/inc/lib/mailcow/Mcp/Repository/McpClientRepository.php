@@ -43,32 +43,47 @@ class McpClientRepository extends Repository
         return (int)$this->query("SELECT COUNT(*) FROM `mcp_clients`")->fetchColumn();
     }
 
-    /** Clients registered from $remoteNet that never got a token (see deleteUnused) */
+    private const UNUSED = "NOT EXISTS (SELECT 1 FROM `oauth_access_tokens` `a` WHERE `a`.`client_id` = `m`.`client_id`)
+              AND NOT EXISTS (SELECT 1 FROM `oauth_refresh_tokens` `r` WHERE `r`.`client_id` = `m`.`client_id`)";
+
+    /** Clients that never got a token (see deleteUnused) */
+    public function countUnused(): int
+    {
+        return (int)$this->query("SELECT COUNT(*) FROM `mcp_clients` `m` WHERE " . self::UNUSED)->fetchColumn();
+    }
+
+    /** Clients registered from $remoteNet (an IPv4 address or IPv6 /64) that never got a token */
     public function countUnusedFrom(string $remoteNet): int
     {
-        return (int)$this->query("SELECT COUNT(*) FROM `mcp_clients` `m` WHERE `m`.`remote_net` = :remote_net
-              AND NOT EXISTS (SELECT 1 FROM `oauth_access_tokens` `a` WHERE `a`.`client_id` = `m`.`client_id`)
-              AND NOT EXISTS (SELECT 1 FROM `oauth_refresh_tokens` `r` WHERE `r`.`client_id` = `m`.`client_id`)",
+        return (int)$this->query("SELECT COUNT(*) FROM `mcp_clients` `m` WHERE `m`.`remote_net` = :remote_net AND " . self::UNUSED,
             ['remote_net' => $remoteNet])->fetchColumn();
     }
 
-    /** Stores the OAuth2 client (authorization code and refresh token grants, scope profile) and its MCP data */
-    public function insert(McpClient $client, ?string $remoteNet = null): void
+    /** Clients registered from $remoteBlock (an IPv4 /24 or IPv6 /48) that never got a token */
+    public function countUnusedFromBlock(string $remoteBlock): int
     {
-        $this->transaction(function () use ($client, $remoteNet): void {
+        return (int)$this->query("SELECT COUNT(*) FROM `mcp_clients` `m` WHERE `m`.`remote_block` = :remote_block AND " . self::UNUSED,
+            ['remote_block' => $remoteBlock])->fetchColumn();
+    }
+
+    /** Stores the OAuth2 client (authorization code and refresh token grants, scope profile) and its MCP data */
+    public function insert(McpClient $client, ?string $remoteNet = null, ?string $remoteBlock = null): void
+    {
+        $this->transaction(function () use ($client, $remoteNet, $remoteBlock): void {
             $this->query("INSERT INTO `oauth_clients` (`client_id`, `client_secret`, `redirect_uri`, `grant_types`, `scope`)
                 VALUES (:client_id, :client_secret, :redirect_uri, 'authorization_code refresh_token', 'profile')", [
                 'client_id' => $client->clientId,
                 'client_secret' => $client->clientSecret,
                 'redirect_uri' => implode(' ', $client->redirectUris),
             ]);
-            $this->query("INSERT INTO `mcp_clients` (`client_id`, `client_name`, `client_uri`, `token_endpoint_auth_method`, `remote_net`)
-                VALUES (:client_id, :client_name, :client_uri, :method, :remote_net)", [
+            $this->query("INSERT INTO `mcp_clients` (`client_id`, `client_name`, `client_uri`, `token_endpoint_auth_method`, `remote_net`, `remote_block`)
+                VALUES (:client_id, :client_name, :client_uri, :method, :remote_net, :remote_block)", [
                 'client_id' => $client->clientId,
                 'client_name' => $client->clientName,
                 'client_uri' => $client->clientUri,
                 'method' => $client->tokenEndpointAuthMethod,
                 'remote_net' => $remoteNet,
+                'remote_block' => $remoteBlock,
             ]);
         });
     }

@@ -21,9 +21,9 @@ class ClientRegistrationServiceTest extends TestCase
         $this->repo = $this->createMock(McpClientRepository::class);
     }
 
-    private function service(int $max = 1000): ClientRegistrationService
+    private function service(int $max = 1000, ?array $allowed = null): ClientRegistrationService
     {
-        return new ClientRegistrationService($this->repo, $max);
+        return new ClientRegistrationService($this->repo, $max, $allowed);
     }
 
     private function expectRegistrationError(string $error, array $metadata): void
@@ -41,7 +41,7 @@ class ClientRegistrationServiceTest extends TestCase
     {
         $stored = null;
         $this->repo->expects($this->once())->method('deleteUnused')->with(ClientRegistrationService::UNUSED_HOURS);
-        $this->repo->method('count')->willReturn(3);
+        $this->repo->method('countUnused')->willReturn(3);
         $this->repo->expects($this->once())->method('insert')->willReturnCallback(function (McpClient $c) use (&$stored): void {
             $stored = $c;
         });
@@ -68,7 +68,7 @@ class ClientRegistrationServiceTest extends TestCase
 
     public function testConfidentialClientGetsASecretOnlyInTheRegistrationResponse(): void
     {
-        $this->repo->method('count')->willReturn(0);
+        $this->repo->method('countUnused')->willReturn(0);
         $client = $this->service()->register(['redirect_uris' => ['http://127.0.0.1:33418/callback']]);
 
         $this->assertSame(McpClient::AUTH_BASIC, $client->tokenEndpointAuthMethod);
@@ -81,7 +81,7 @@ class ClientRegistrationServiceTest extends TestCase
 
     public function testCleansTheNameAndIgnoresAClientUriWithoutHttp(): void
     {
-        $this->repo->method('count')->willReturn(0);
+        $this->repo->method('countUnused')->willReturn(0);
         $client = $this->service()->register(['redirect_uris' => ['https://a.example/cb'],
             'client_name' => "  Evil\nAgent\x07 \u{202E}lla\u{200B} ", 'client_uri' => 'javascript:alert(1)']);
         $this->assertSame('Evil Agent lla', $client->clientName);
@@ -164,7 +164,7 @@ class ClientRegistrationServiceTest extends TestCase
 
     public function testRefusesTooManyUnusedClientsFromOneNetwork(): void
     {
-        $this->repo->method('count')->willReturn(0);
+        $this->repo->method('countUnused')->willReturn(0);
         $this->repo->expects($this->once())->method('countUnusedFrom')->with('2001:db8:1:2::/64')
             ->willReturn(ClientRegistrationService::MAX_UNUSED_PER_NETWORK);
         $this->repo->expects($this->never())->method('insert');
@@ -174,9 +174,9 @@ class ClientRegistrationServiceTest extends TestCase
 
     public function testStoresTheNetworkOfTheClient(): void
     {
-        $this->repo->method('count')->willReturn(0);
+        $this->repo->method('countUnused')->willReturn(0);
         $this->repo->method('countUnusedFrom')->willReturn(ClientRegistrationService::MAX_UNUSED_PER_NETWORK - 1);
-        $this->repo->expects($this->once())->method('insert')->with($this->isInstanceOf(McpClient::class), '192.0.2.7');
+        $this->repo->expects($this->once())->method('insert')->with($this->isInstanceOf(McpClient::class), '192.0.2.7', '192.0.2.0/24');
         $this->service()->register(['redirect_uris' => ['https://a.example/cb']], '192.0.2.7');
     }
 
@@ -199,9 +199,119 @@ class ClientRegistrationServiceTest extends TestCase
 
     public function testRefusesNewClientsAboveTheLimit(): void
     {
-        $this->repo->method('count')->willReturn(5);
+        $this->repo->method('countUnused')->willReturn(5);
         $this->repo->expects($this->never())->method('insert');
         $this->expectException(RegistrationError::class);
         $this->service(5)->register(['redirect_uris' => ['https://a.example/cb']]);
+    }
+
+    public function testRefusesTooManyUnusedClientsFromOneBlock(): void
+    {
+        $this->repo->method('countUnused')->willReturn(0);
+        $this->repo->method('countUnusedFrom')->willReturn(0);
+        $this->repo->expects($this->once())->method('countUnusedFromBlock')->with('2001:db8:1::/48')
+            ->willReturn(ClientRegistrationService::MAX_UNUSED_PER_BLOCK);
+        $this->repo->expects($this->never())->method('insert');
+        $this->expectException(RegistrationError::class);
+        $this->service()->register(['redirect_uris' => ['https://a.example/cb']], '2001:db8:1:ffff::7');
+    }
+
+    public function testTheLimitCountsOnlyUnusedClients(): void
+    {
+        $this->repo->expects($this->never())->method('count');
+        $this->repo->method('countUnused')->willReturn(4);
+        $this->repo->expects($this->once())->method('insert');
+        $this->service(5)->register(['redirect_uris' => ['https://a.example/cb']]);
+    }
+
+    public static function blocks(): array
+    {
+        return [
+            ['192.0.2.7', '192.0.2.0/24'],
+            ['::ffff:198.51.100.200', '198.51.100.0/24'],
+            ['2001:db8:1:2:3:4:5:6', '2001:db8:1::/48'],
+            ['2001:db8:abcd:ffff::1', '2001:db8:abcd::/48'],
+            ['not an ip', null],
+            [null, null],
+        ];
+    }
+
+    #[DataProvider('blocks')]
+    public function testBlock(?string $ip, ?string $expected): void
+    {
+        $this->assertSame($expected, ClientRegistrationService::block($ip));
+    }
+
+    public static function allowLists(): array
+    {
+        return [
+            'unset' => [[], null],
+            'empty' => [['MCP_ALLOWED_REDIRECT_HOSTS' => ' '], null],
+            'list' => [['MCP_ALLOWED_REDIRECT_HOSTS' => 'Claude.ai, https://chatgpt.com/;localhost  cursor://anysphere.cursor-retrieval'],
+                ['claude.ai', 'chatgpt.com', 'localhost', 'cursor://anysphere.cursor-retrieval']],
+            'duplicates' => [['MCP_ALLOWED_REDIRECT_HOSTS' => 'claude.ai,claude.ai'], ['claude.ai']],
+        ];
+    }
+
+    #[DataProvider('allowLists')]
+    public function testAllowedRedirectHostsFromEnv(array $env, ?array $expected): void
+    {
+        $this->assertSame($expected, ClientRegistrationService::allowedRedirectHostsFromEnv($env));
+    }
+
+    public static function allowedRedirects(): array
+    {
+        $list = ['claude.ai', 'a.example:8443', 'localhost', 'cursor://anysphere.cursor-retrieval'];
+        return [
+            'no list' => ['https://evil.example/cb', null, true],
+            'host' => ['https://claude.ai/api/mcp/auth_callback', $list, true],
+            'other host' => ['https://claude.ai.evil.example/cb', $list, false],
+            'subdomain' => ['https://evil.claude.ai/cb', $list, false],
+            'port' => ['https://a.example:8443/cb', $list, true],
+            'other port' => ['https://a.example/cb', $list, false],
+            'same host, other scheme' => ['cursor://claude.ai/cb', $list, false],
+            'private scheme' => ['cursor://anysphere.cursor-retrieval/oauth/callback', $list, true],
+            'loopback any port' => ['http://127.0.0.1:33418/cb', $list, true],
+            'localhost' => ['http://localhost:8080/cb', $list, true],
+            'ipv6 loopback' => ['http://[::1]:5000/cb', $list, true],
+            'loopback without localhost' => ['http://127.0.0.1:33418/cb', ['claude.ai'], false],
+            'https to localhost is not loopback http' => ['https://127.0.0.1/cb', $list, false],
+        ];
+    }
+
+    #[DataProvider('allowedRedirects')]
+    public function testIsAllowedRedirect(string $uri, ?array $allowed, bool $expected): void
+    {
+        $this->assertSame($expected, ClientRegistrationService::isAllowedRedirect($uri, $allowed));
+    }
+
+    public function testRegistrationRefusesRedirectsOutsideTheAllowList(): void
+    {
+        $this->repo->expects($this->never())->method('insert');
+        try {
+            $this->service(1000, ['claude.ai'])->register(
+                ['redirect_uris' => ['https://claude.ai/api/mcp/auth_callback', 'https://evil.example/cb']]);
+            $this->fail('RegistrationError expected');
+        } catch (RegistrationError $e) {
+            $this->assertSame('invalid_redirect_uri', $e->error);
+            $this->assertStringContainsString('claude.ai', $e->getMessage() . $e->description);
+        }
+    }
+
+    public function testRegistrationAcceptsRedirectsOnTheAllowList(): void
+    {
+        $this->repo->method('countUnused')->willReturn(0);
+        $this->repo->expects($this->once())->method('insert');
+        $this->service(1000, ['claude.ai'])->register(['redirect_uris' => ['https://claude.ai/api/mcp/auth_callback']]);
+    }
+
+    public function testRedirectsAllowedChecksEveryUriOfAClient(): void
+    {
+        $client = new McpClient();
+        $client->redirectUris = ['https://claude.ai/cb', 'https://evil.example/cb'];
+        $this->assertTrue($this->service()->redirectsAllowed($client));
+        $this->assertFalse($this->service(1000, ['claude.ai'])->redirectsAllowed($client));
+        $client->redirectUris = ['https://claude.ai/cb'];
+        $this->assertTrue($this->service(1000, ['claude.ai'])->redirectsAllowed($client));
     }
 }

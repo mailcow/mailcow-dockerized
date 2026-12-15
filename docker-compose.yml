@@ -1,5 +1,5 @@
 # Version of the database schema
-x-db-version: &db_version DB_VERSION=14122026_1300
+x-db-version: &db_version DB_VERSION=15122026_1200
 
 services:
 
@@ -185,6 +185,7 @@ services:
         - SKIP_MCP=${SKIP_MCP:-y}
         - MCP_BASE_URL=${MCP_BASE_URL:-}
         - MCP_DENY_IMPERSONATED_CONSENT=${MCP_DENY_IMPERSONATED_CONSENT:-n}
+        - MCP_ALLOWED_REDIRECT_HOSTS=${MCP_ALLOWED_REDIRECT_HOSTS:-}
         - HTTPS_PORT=${HTTPS_PORT:-443}
         - ALLOW_ADMIN_EMAIL_LOGIN=${ALLOW_ADMIN_EMAIL_LOGIN:-n}
         - MASTER=${MASTER:-y}
@@ -673,6 +674,7 @@ services:
         - MCP_BASE_URL=${MCP_BASE_URL:-}
         - MCP_AUDIT_RETENTION_DAYS=${MCP_AUDIT_RETENTION_DAYS:-90}
         - MCP_DISABLE_API_KEYS=${MCP_DISABLE_API_KEYS:-n}
+        - MCP_MAX_READ_MB=${MCP_MAX_READ_MB:-25}
         - MAILCOW_HOSTNAME=${MAILCOW_HOSTNAME}
         - HTTPS_PORT=${HTTPS_PORT:-443}
         - DBNAME=${DBNAME}
@@ -687,6 +689,8 @@ services:
         - ALL
       security_opt:
         - no-new-privileges:true
+      mem_limit: 768m
+      pids_limit: 128
       volumes:
         - mysql-socket-vol-1:/var/run/mysqld/:z
         # sieve.creds: the Dovecot master login dovecot-mailcow creates on start

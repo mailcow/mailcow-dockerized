@@ -65,4 +65,11 @@ class McpModuleTest extends TestCase
         // dual-login is unset on logout of the impersonation (sessions.inc.php), an empty value counts as none
         $this->assertFalse(McpModule::impersonatedConsentDenied(self::ON, self::MAILBOX_LOGIN + ['dual-login' => ['username' => '']], true));
     }
+
+    public function testConfigFromEnvReadsTheRedirectAllowList(): void
+    {
+        $this->assertNull(McpModule::configFromEnv([])['allowed_redirect_hosts']);
+        $this->assertSame(['claude.ai', 'localhost'],
+            McpModule::configFromEnv(['MCP_ALLOWED_REDIRECT_HOSTS' => 'claude.ai,localhost'])['allowed_redirect_hosts']);
+    }
 }

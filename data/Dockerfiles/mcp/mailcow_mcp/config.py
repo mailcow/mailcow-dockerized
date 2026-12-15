@@ -41,6 +41,7 @@ class Config:
     allow_api_keys: bool = True
     audit_retention_days: int = 90
     max_body_chars: int = 50000
+    max_read_bytes: int = 25 * 1048576
     listen_port: int = 8000
     log_level: str = "INFO"
     extra: dict[str, str] = field(default_factory=dict)
@@ -73,5 +74,6 @@ class Config:
             api_host_header=(env.get("MAILCOW_HOSTNAME") or "").strip(),
             allow_api_keys=not _yes(env.get("MCP_DISABLE_API_KEYS", "n")),
             audit_retention_days=as_int("MCP_AUDIT_RETENTION_DAYS", 90, 1),
+            max_read_bytes=as_int("MCP_MAX_READ_MB", 25, 1) * 1048576,
             log_level=(env.get("MCP_LOG_LEVEL") or "INFO").upper(),
         )
