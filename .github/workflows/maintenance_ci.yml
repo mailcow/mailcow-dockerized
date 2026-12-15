@@ -1,19 +1,21 @@
 name: Maintenance CI
 
-# Pull requests against master from branches maint/* of this repository, see .github/MAINTENANCE.md.
+# Pushes to branches maint/* of this repository, see .github/MAINTENANCE.md. Workflow and helpers come from the
+# pushed commit, maintenance_publish.yml only counts a run while they equal those of master.
 # Builds the changed images for amd64 and arm64 into ghcr.io/<owner>/ci, tests them and lists them in the
-# artifact "images". maintenance_publish.yml copies exactly these digests after the approval.
-# Values of the pull request reach scripts only through env, never through ${{ }} in run.
+# artifact "images". The job stack carries the digest of the list in its name, maintenance_publish.yml copies
+# exactly these digests after the approval. Up to the job images, code of the branch runs only in builds and in
+# containers without the checkout.
+# Values of the push reach scripts only through env, never through ${{ }} in run.
 
 on:
-  pull_request:
-    branches: [ "master" ]
-    types: [ opened, synchronize, reopened, ready_for_review ]
+  push:
+    branches: [ "maint/**", "!maint/updates-staging" ]
 
 permissions: {}
 
 concurrency:
-  group: maintenance-ci-${{ github.event.pull_request.number }}
+  group: maintenance-ci-${{ github.ref }}
   cancel-in-progress: true
 
 defaults:
@@ -21,14 +23,10 @@ defaults:
     shell: bash
 
 env:
-  HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+  HEAD_SHA: ${{ github.sha }}
 
 jobs:
   plan:
-    # Maintenance branches of this repository only, see helper-scripts/ci/publish.py BRANCH_PREFIXES
-    if: >-
-      github.event.pull_request.head.repo.full_name == github.repository &&
-      startsWith(github.event.pull_request.head.ref, 'maint/')
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -40,16 +38,14 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: ${{ github.event.pull_request.head.sha }}
           fetch-depth: 0
           persist-credentials: false
       - name: Images and tags
         id: plan
         env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
           REGISTRY_USER: ${{ github.actor }}
           REGISTRY_PASSWORD: ${{ github.token }}
-        run: python3 helper-scripts/ci/build.py plan --base "${BASE_SHA}" --head "${HEAD_SHA}"
+        run: python3 helper-scripts/ci/build.py plan --base refs/remotes/origin/master --head "${HEAD_SHA}"
 
   build:
     needs: plan
@@ -72,7 +68,6 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: ${{ github.event.pull_request.head.sha }}
           persist-credentials: false
       - name: Log in to ghcr.io
         env:
@@ -112,7 +107,6 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: ${{ github.event.pull_request.head.sha }}
           persist-credentials: false
       - uses: actions/download-artifact@v8
         with:
@@ -171,6 +165,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions: {}
+    outputs:
+      digest: ${{ steps.list.outputs.digest }}
     steps:
       - uses: actions/download-artifact@v8
         if: needs.plan.outputs.count != '0'
@@ -179,10 +175,12 @@ jobs:
           path: images
           merge-multiple: true
       - name: Image list
+        id: list
         run: |
           mkdir -p images
           find images -name 'image-*.json' -print0 | xargs -0 -r cat | jq -s 'sort_by(.name)' > images.json
           cat images.json
+          echo "digest=sha256:$(sha256sum images.json | cut -d ' ' -f 1)" >> "${GITHUB_OUTPUT}"
       - uses: actions/upload-artifact@v7
         with:
           name: images
@@ -191,7 +189,9 @@ jobs:
           overwrite: true
 
   unit:
-    needs: plan
+    # Not before the job images: the PHP tests can write to the checkout
+    needs: [ plan, images ]
+    if: ${{ !cancelled() && needs.plan.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
@@ -199,7 +199,6 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: ${{ github.event.pull_request.head.sha }}
           persist-credentials: false
       - name: CI helpers
         run: helper-scripts/dev_tests/run_ci_unit_tests.sh
@@ -211,6 +210,8 @@ jobs:
   stack:
     needs: images
     if: ${{ !cancelled() && needs.images.result == 'success' }}
+    # maintenance_publish.yml reads the digest of the tested image list from this name
+    name: stack ${{ needs.images.outputs.digest }}
     runs-on: ubuntu-latest
     timeout-minutes: 60
     permissions:
@@ -219,7 +220,6 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: ${{ github.event.pull_request.head.sha }}
           persist-credentials: false
       - uses: actions/download-artifact@v8
         with:
@@ -227,9 +227,10 @@ jobs:
       - name: Tested images
         env:
           TOKEN: ${{ github.token }}
+          DIGEST: ${{ needs.images.outputs.digest }}
         run: |
           docker login ghcr.io -u "${GITHUB_ACTOR}" --password-stdin <<< "${TOKEN}"
-          python3 helper-scripts/ci/build.py pull --images images.json
+          python3 helper-scripts/ci/build.py pull --images images.json --digest "${DIGEST}"
           docker logout ghcr.io
       - name: Start mailcow
         run: helper-scripts/ci/stack_test.sh start

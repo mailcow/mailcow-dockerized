@@ -157,6 +157,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions: {}
+    outputs:
+      digest: ${{ steps.list.outputs.digest }}
     steps:
       - uses: actions/download-artifact@v8
         if: needs.plan.outputs.count != '0'
@@ -165,10 +167,12 @@ jobs:
           path: images
           merge-multiple: true
       - name: Image list
+        id: list
         run: |
           mkdir -p images
           find images -name 'image-*.json' -print0 | xargs -0 -r cat | jq -s 'sort_by(.name)' > images.json
           cat images.json
+          echo "digest=sha256:$(sha256sum images.json | cut -d ' ' -f 1)" >> "${GITHUB_OUTPUT}"
       - uses: actions/upload-artifact@v7
         with:
           name: images
@@ -194,9 +198,10 @@ jobs:
       - name: Tested images
         env:
           TOKEN: ${{ github.token }}
+          DIGEST: ${{ needs.images.outputs.digest }}
         run: |
           docker login ghcr.io -u "${GITHUB_ACTOR}" --password-stdin <<< "${TOKEN}"
-          python3 helper-scripts/ci/build.py pull --images images.json
+          python3 helper-scripts/ci/build.py pull --images images.json --digest "${DIGEST}"
           docker logout ghcr.io
       - name: Start mailcow
         run: helper-scripts/ci/stack_test.sh start

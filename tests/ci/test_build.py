@@ -1,3 +1,4 @@
+import hashlib
 import json
 import os
 import subprocess
@@ -173,6 +174,11 @@ class PullTest(unittest.TestCase):
             json.dump(data, f)
         return f.name
 
+    def read(self, data):
+        path = self.write(data)
+        with open(path, "rb") as f:
+            return build.read_images(path, "sha256:" + hashlib.sha256(f.read()).hexdigest())
+
     def test_pulls_and_tags_the_tested_images(self):
         calls = []
 
@@ -180,7 +186,7 @@ class PullTest(unittest.TestCase):
             calls.append(argv)
             return 0, ""
 
-        items = build.read_images(self.write([{"name": "nginx", "tag": "1.30.8-1", "digest": D3, "amd64": D1}]))
+        items = self.read([{"name": "nginx", "tag": "1.30.8-1", "digest": D3, "amd64": D1}])
         with mock.patch("builtins.print"):
             build.pull(items, "owner", run)
         self.assertEqual(calls, [["docker", "pull", "--quiet", f"ghcr.io/owner/ci@{D3}"],
@@ -190,8 +196,16 @@ class PullTest(unittest.TestCase):
         for data in ({"name": "nginx"}, [{"name": "nginx", "tag": "1.30.8-1"}],
                      [{"name": "nginx", "tag": "-x", "digest": D3}], ["nginx"]):
             with self.assertRaises((build.Error, images.Error)):
-                build.read_images(self.write(data))
-        self.assertEqual(build.read_images(self.write([])), [])
+                self.read(data)
+        self.assertEqual(self.read([]), [])
+
+    def test_only_the_sealed_list(self):
+        path = self.write([{"name": "nginx", "tag": "1.30.8-1", "digest": D3}])
+        for digest in (D3, D1[7:], ""):
+            with self.assertRaises(images.Error):
+                build.read_images(path, digest)
+        with self.assertRaises(SystemExit), mock.patch("sys.stderr"):
+            build.main(["pull", "--images", path])
 
 
 class MainTest(unittest.TestCase):

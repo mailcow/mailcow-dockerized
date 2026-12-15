@@ -175,6 +175,16 @@ def next_release(latest):
     return match.group("month") + (chr(ord(letter) + 1) if letter else "a")
 
 
+def read_sealed(path, digest):
+    """JSON file whose sha256 comes from elsewhere, e.g. the image list a CI run sealed in the name of a job."""
+    valid(DIGEST_RE, digest, "sha256 of the file")
+    with open(path, "rb") as f:
+        data = f.read()
+    if "sha256:" + hashlib.sha256(data).hexdigest() != digest:
+        raise Error(f"{os.path.basename(path)} is not the file with {digest}")
+    return json.loads(data)
+
+
 def run(argv, timeout=120):
     result = subprocess.run(
         argv, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace", timeout=timeout

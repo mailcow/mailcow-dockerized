@@ -195,6 +195,19 @@ class VersionTest(unittest.TestCase):
             run.assert_not_called()
 
 
+class SealedTest(unittest.TestCase):
+    def test_file_has_to_match_its_digest(self):
+        data = b'[{"name": "nginx"}]\n'
+        with tempfile.NamedTemporaryFile("wb", suffix=".json", delete=False) as f:
+            f.write(data)
+        self.addCleanup(os.unlink, f.name)
+        digest = "sha256:" + hashlib.sha256(data).hexdigest()
+        self.assertEqual(images.read_sealed(f.name, digest), [{"name": "nginx"}])
+        for other in ("sha256:" + "0" * 64, digest.upper(), digest[7:], "", None):
+            with self.assertRaises(images.Error):
+                images.read_sealed(f.name, other)
+
+
 class FakeResponse(io.BytesIO):
     def __init__(self, body=b"", headers=None):
         super().__init__(body)

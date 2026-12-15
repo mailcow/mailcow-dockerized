@@ -20,7 +20,8 @@ as well, see [Staging images](#staging-images).
 Renovate only works on `staging`: minor and major updates. Patch updates of the components come from the bot
 and reach `staging` with the back-merge.
 
-A maintenance pull request must not change `.github/` or `helper-scripts/ci/`. Such changes go through `staging`.
+A maintenance pull request must not change `.github/`, `helper-scripts/ci/`, `helper-scripts/dev_tests/` or
+`tests/ci/`, its branch needs these folders as they are on `master`. Such changes go through `staging`.
 
 ## Update bot
 
@@ -105,13 +106,21 @@ and give it a tag above both.
 
 ## CI (`maintenance_ci.yml`)
 
-Runs for pull requests against `master` from branches `maint/*` of this repository:
+Runs for every push to a branch `maint/*` of this repository (not `maint/updates-staging`), with the workflow and
+the helpers of the pushed commit:
 
-1. Images to build and tag rules.
+1. Images to build (changes since the branch left `master`) and tag rules.
 2. Build of every changed image for amd64 and arm64 on native runners, pushed to `ghcr.io/<owner>/ci`.
 3. Manifest list, version in the tag, ClamAV test scan (clamd), Trivy comparison with the published image (job summary).
-4. Unit tests (CI helpers, PHP, netfilter).
-5. Stack test: a complete mailcow with the new images, checks web, API, mail flow, rspamd, IMAP, POP3, ManageSieve and SOGo.
+4. Job `images`: the list of the built images in the artifact `images`.
+5. Unit tests (CI helpers, PHP, netfilter).
+6. Stack test: a complete mailcow with the new images, checks web, API, mail flow, rspamd, IMAP, POP3, ManageSieve and SOGo.
+
+The job of the stack test is called `stack <digest>`, the digest is the sha256 of the list. Publish copies only a
+list with this digest, so later uploads to the run change nothing. Code of the branch reaches the runner only from
+step 5 on (the PHP tests can write to the checkout), up to step 4 it runs in builds and in containers without the
+checkout. So publish only takes a list from the first attempt of a run: re-running the unit or stack tests is fine,
+after re-running all jobs or a build push a new commit.
 
 `helper-scripts/dev_tests/run_stack_test.sh` runs the stack test locally in a throwaway Docker daemon,
 `helper-scripts/dev_tests/run_ci_unit_tests.sh` the unit tests of the CI helpers.
@@ -145,15 +154,16 @@ and every hour (minute 47). It looks at all open maintenance pull requests and p
 all of these hold:
 
 - the pull request is open, no draft, against `master`, from a branch `maint/*` of this repository
-- the last CI run of the head commit succeeded
+- the last CI run for the push of the head commit to this branch succeeded, with the image list of its first attempt
 - a maintainer (role admin or maintain) approved exactly the head commit. GitHub does not allow approving your own
   pull request, a pull request of a maintainer needs the approval of another one.
 - no maintainer requested changes
-- nothing below `.github/` or `helper-scripts/ci/` changed
+- nothing below `.github/`, `helper-scripts/ci/`, `helper-scripts/dev_tests/` or `tests/ci/` changed, and these
+  folders are the same as on `master`
 
 Then it:
 
-1. compares the images the pull request needs with the images the CI built and tested
+1. compares the images the pull request needs with the image list of the CI (checked against the digest)
 2. copies these images by digest to `ghcr.io/mailcow/<image>:<tag>` (no second build)
 3. merges the pull request (squash) and deletes its `maint/` branch
 4. creates the next release (`2026-12` -> `2026-12a`, `2026-11b` -> `2026-11c`) with the old and new tag of every changed image

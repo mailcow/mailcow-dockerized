@@ -104,7 +104,8 @@ def plan(repo, master, head, owner, refresh=False, user=None, password=None, loo
 
 def read_items(path):
     """images.json of a run of staging_images.yml: [{"name", "tag", "digest", "source"}]."""
-    items = build.read_images(path)
+    with open(path, encoding="utf-8") as f:
+        items = build.image_list(json.load(f), path)
     for item in items:
         images.valid(images.SOURCE_RE, item.get("source"), f"source of {item['name']}")
     if len({item["name"] for item in items}) != len(items):

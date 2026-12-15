@@ -2,7 +2,7 @@
 """Publish step of the maintenance workflows (.github/workflows/maintenance_publish.yml).
 
 check      finds the oldest maintenance pull request that is ready: approved, CI green, nothing protected changed
-images     compares the images the CI built with the images the pull request needs
+images     compares the image list the CI sealed with the images the pull request needs
 changes    lists the images in docker-compose.yml whose tag the pull request changes
 promote    copies the tested images by digest to their final tags
 merge      merges the pull request at the checked commit
@@ -31,11 +31,15 @@ import images  # noqa: E402
 API = "https://api.github.com"
 BASE_BRANCH = "master"
 BRANCH_PREFIXES = ("maint/",)
-PROTECTED_PATHS = (".github/", "helper-scripts/ci/")
+# The CI of a maintenance branch runs them from the branch, they have to be those of master.
+CI_PATHS = (".github", "helper-scripts/ci", "helper-scripts/dev_tests", "tests/ci")
+PROTECTED_PATHS = tuple(path + "/" for path in CI_PATHS)
 ALLOWED_ROLES = {"admin", "maintain"}
 # The update bot moves a pull request with this label to staging, it is never published.
 STAGING_LABEL = "staging"
 CI_WORKFLOW = "maintenance_ci.yml"
+# The job stack of maintenance_ci.yml carries the digest of the image list it tested in its name.
+STACK_JOB_RE = re.compile(r"stack (?P<digest>sha256:[0-9a-f]{64})")
 MERGE_METHOD = "squash"
 HANDOVER_MARK = "<!-- maintenance publish: images of {sha} published -->"
 
@@ -114,6 +118,19 @@ class GitHub:
         raise Error(f"more than {pages} pages for {path}")
 
 
+def ci_run(gh, head_sha, branch):
+    """The last run of maintenance_ci.yml for a push of head_sha to branch of this repository, or None.
+
+    Runs of other events can come from other workflow files, e.g. of a pull request against another branch.
+    """
+    query = urllib.parse.urlencode({"event": "push", "branch": branch, "head_sha": head_sha})
+    runs = [run for run in gh.get(f"/actions/workflows/{CI_WORKFLOW}/runs?{query}").get("workflow_runs") or []
+            if run.get("event") == "push" and run.get("head_sha") == head_sha and run.get("head_branch") == branch
+            and (run.get("head_repository") or {}).get("full_name") == gh.repo
+            and str(run.get("path")).split("@")[0] == f".github/workflows/{CI_WORKFLOW}"]
+    return max(runs, key=lambda r: (timestamp(r["created_at"]), r["id"])) if runs else None
+
+
 class Check:
     """Decides which maintenance pull request may be published. Every reason to stop ends up in self.reason.
 
@@ -124,6 +141,8 @@ class Check:
         self.gh = gh
         self.auto_merge = auto_merge
         self.roles = {}
+        self.trees = {}
+        self.master = None
         self.reason = ""
 
     def role(self, login):
@@ -177,17 +196,21 @@ class Check:
             for path in (item.get("filename"), item.get("previous_filename")):
                 if path and path.startswith(PROTECTED_PATHS):
                     return self.stop(f"changes {path}, such changes go through staging")
+        master = self.master_trees()
+        differ = [path for path, tree in self.ci_trees(head_sha).items() if tree != master[path]]
+        if differ:
+            return self.stop(f"{', '.join(differ)} not as on {BASE_BRANCH}, update the branch")
 
-        runs = self.gh.get(
-            f"/actions/workflows/{CI_WORKFLOW}/runs?" + urllib.parse.urlencode({"head_sha": head_sha, "event": "pull_request"})
-        ).get("workflow_runs", [])
-        if not runs:
+        latest = ci_run(self.gh, head_sha, pull["head"]["ref"])
+        if latest is None:
             return self.stop(f"no CI run for {head_sha[:12]}")
-        latest = max(runs, key=lambda r: (timestamp(r["created_at"]), r["id"]))
         if latest.get("status") != "completed":
             return self.stop("CI is still running")
         if latest.get("conclusion") != "success":
             return self.stop(f"the last CI run ended with {latest.get('conclusion')}")
+        digest, problem = self.sealed_list(latest)
+        if problem:
+            return self.stop(problem)
 
         latest_review = {}
         for review in self.gh.paginate(f"/pulls/{number}/reviews"):
@@ -204,7 +227,46 @@ class Check:
         if not self.auto_merge and self.handed_over(number, head_sha):
             return self.stop(f"images of {head_sha[:12]} are published, a maintainer merges it")
         self.reason = f"approved by {', '.join(approved)}"
-        return {"ready": "true", "pr": str(number), "head": head_sha, "run_id": str(latest["id"])}
+        return {"ready": "true", "pr": str(number), "head": head_sha, "run_id": str(latest["id"]),
+                "images_digest": digest}
+
+    def ci_trees(self, commit):
+        """{path: git tree} of CI_PATHS at a commit, None for a missing folder."""
+        tree = valid(SHA_RE, (self.gh.get(f"/git/commits/{commit}").get("tree") or {}).get("sha"), "tree")
+        return {path: self.subtree(tree, path.split("/")) for path in CI_PATHS}
+
+    def subtree(self, tree, names):
+        for name in names:
+            if tree not in self.trees:
+                entries = self.gh.get(f"/git/trees/{tree}").get("tree") or []
+                self.trees[tree] = {e.get("path"): valid(SHA_RE, e.get("sha"), "tree")
+                                    for e in entries if e.get("type") == "tree"}
+            tree = self.trees[tree].get(name)
+            if tree is None:
+                return None
+        return tree
+
+    def master_trees(self):
+        if self.master is None:
+            ref = self.gh.get(f"/git/ref/heads/{BASE_BRANCH}")
+            self.master = self.ci_trees(valid(SHA_RE, (ref.get("object") or {}).get("sha"), f"head of {BASE_BRANCH}"))
+        return self.master
+
+    def sealed_list(self, run):
+        """(digest, None) of the image list the CI run tested or (None, reason), see maintenance_ci.yml.
+
+        The job stack carries the digest in its name, later uploads cannot change it. Only a list of the first
+        attempt counts: code of the branch reaches the runner only after the job images, a re-run comes after it.
+        """
+        jobs = self.gh.paginate(f"/actions/runs/{int(run['id'])}/jobs?filter=latest", key="jobs")
+        lists = [job for job in jobs if job.get("name") == "images"]
+        seals = [STACK_JOB_RE.fullmatch(str(job.get("name"))) for job in jobs if job.get("conclusion") == "success"]
+        seals = [match.group("digest") for match in seals if match]
+        if len(lists) != 1 or lists[0].get("conclusion") != "success" or len(seals) != 1:
+            return None, "the CI run has no tested image list"
+        if lists[0].get("run_attempt") != 1:
+            return None, "the image list comes from a re-run of the CI, only a new commit counts"
+        return seals[0], None
 
     def handed_over(self, number, head_sha):
         mark = HANDOVER_MARK.format(sha=head_sha)
@@ -406,6 +468,7 @@ def main(argv=None):
     p = sub.add_parser("images")
     p.add_argument("--expected", required=True, help="output of images.py detect")
     p.add_argument("--artifact", required=True, help="images.json of the CI run")
+    p.add_argument("--digest", required=True, help="images_digest of check")
     p = sub.add_parser("changes")
     p.add_argument("--base", required=True)
     p.add_argument("--head", required=True)
@@ -428,7 +491,7 @@ def main(argv=None):
 
     try:
         if args.command == "images":
-            print(json.dumps(check_images(read_json(args.expected), read_json(args.artifact))))
+            print(json.dumps(check_images(read_json(args.expected), images.read_sealed(args.artifact, args.digest))))
             return 0
         if args.command == "changes":
             print(json.dumps(changes(os.getcwd(), args.base, args.head)))

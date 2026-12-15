@@ -40,6 +40,7 @@ jobs:
       pr: ${{ steps.check.outputs.pr }}
       head: ${{ steps.check.outputs.head }}
       run_id: ${{ steps.check.outputs.run_id }}
+      images_digest: ${{ steps.check.outputs.images_digest }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -84,9 +85,11 @@ jobs:
           run-id: ${{ needs.check.outputs.run_id }}
           github-token: ${{ github.token }}
       - name: Images the CI tested
+        env:
+          IMAGES_DIGEST: ${{ needs.check.outputs.images_digest }}
         run: |
           python3 helper-scripts/ci/publish.py images --expected "${RUNNER_TEMP}/expected.json" \
-            --artifact "${RUNNER_TEMP}/ci/images.json" > "${RUNNER_TEMP}/images.json"
+            --artifact "${RUNNER_TEMP}/ci/images.json" --digest "${IMAGES_DIGEST}" > "${RUNNER_TEMP}/images.json"
           cat "${RUNNER_TEMP}/images.json"
       - name: Copy the images to their tags
         env:

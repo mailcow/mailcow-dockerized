@@ -1,4 +1,5 @@
 import contextlib
+import hashlib
 import io
 import json
 import os
@@ -16,7 +17,10 @@ import publish  # noqa: E402
 REPO = "mailcow/mailcow-dockerized"
 HEAD = "a" * 40
 OLD = "b" * 40
+MASTER = "d" * 40
 DIGEST = "sha256:" + "c" * 64
+LIST = "sha256:" + "e" * 64
+CI_TREES = {".github": "1" * 40, "helper-scripts/ci": "2" * 40, "helper-scripts/dev_tests": "3" * 40, "tests/ci": "4" * 40}
 
 
 class Response(io.BytesIO):
@@ -64,6 +68,34 @@ def pull(number=12, sha=HEAD, ref="maint/nginx", labels=(), draft=False, repo=RE
     }
 
 
+def ci_run(id=102, created="2026-12-14T11:00:00Z", conclusion="success", sha=HEAD, branch="maint/nginx", **changes):
+    return dict({"id": id, "created_at": created, "status": "completed", "conclusion": conclusion, "event": "push",
+                 "head_sha": sha, "head_branch": branch, "head_repository": {"full_name": REPO},
+                 "path": ".github/workflows/maintenance_ci.yml"}, **changes)
+
+
+def ci_jobs(digest=LIST, attempt=1, images="success", stack="success"):
+    return {"jobs": [{"name": "plan", "conclusion": "success", "run_attempt": 1},
+                     {"name": "build nginx amd64", "conclusion": "success", "run_attempt": 1},
+                     {"name": "images", "conclusion": images, "run_attempt": attempt},
+                     {"name": f"stack {digest}", "conclusion": stack, "run_attempt": 2}]}
+
+
+def add_ci_trees(gh, commit, trees=None):
+    """Git trees of publish.CI_PATHS at a commit, None leaves a folder out."""
+    trees = dict(CI_TREES, **(trees or {}))
+    root, helpers, tests = (hashlib.sha1(f"{name} {commit}".encode()).hexdigest() for name in ("root", "helpers", "tests"))
+
+    def entries(**names):
+        return {"tree": [{"path": name, "type": "tree", "sha": sha} for name, sha in names.items() if sha]
+                + [{"path": "README.md", "type": "blob", "sha": "f" * 40}]}
+
+    gh.add("GET", f"/git/commits/{commit}", {"sha": commit, "tree": {"sha": root}})
+    gh.add("GET", f"/git/trees/{root}", entries(**{".github": trees[".github"], "helper-scripts": helpers, "tests": tests}))
+    gh.add("GET", f"/git/trees/{helpers}", entries(ci=trees["helper-scripts/ci"], dev_tests=trees["helper-scripts/dev_tests"]))
+    gh.add("GET", f"/git/trees/{tests}", entries(ci=trees["tests/ci"], php="5" * 40))
+
+
 def review(login, state, commit=HEAD):
     return {"user": {"login": login}, "state": state, "commit_id": commit}
 
@@ -78,10 +110,15 @@ class CheckTest(unittest.TestCase):
         self.gh.add("GET", "/pulls", [pull()])
         self.gh.add("GET", "/pulls/12", dict(pull(), mergeable=True))
         self.gh.add("GET", "/pulls/12/files", [{"filename": "docker-compose.yml"}, {"filename": "data/Dockerfiles/nginx/Dockerfile"}])
+        self.gh.add("GET", "/git/ref/heads/master", {"ref": "refs/heads/master", "object": {"sha": MASTER}})
+        for commit in (MASTER, HEAD, OLD):
+            add_ci_trees(self.gh, commit)
         self.gh.add("GET", "/actions/workflows/maintenance_ci.yml/runs", {"workflow_runs": [
-            {"id": 101, "created_at": "2026-12-14T10:00:00Z", "status": "completed", "conclusion": "failure"},
-            {"id": 102, "created_at": "2026-12-14T11:00:00Z", "status": "completed", "conclusion": "success"},
+            ci_run(id=101, created="2026-12-14T10:00:00Z", conclusion="failure"), ci_run(),
+            ci_run(id=202, sha=OLD, branch="maint/updates"),
         ]})
+        self.gh.add("GET", "/actions/runs/102/jobs", ci_jobs())
+        self.gh.add("GET", "/actions/runs/202/jobs", ci_jobs())
         self.gh.add("GET", "/pulls/12/reviews", [review("lynn", "APPROVED")])
         for login, role in (("lynn", "admin"), ("niklas", "maintain"), ("helper", "write")):
             self.gh.add("GET", f"/collaborators/{login}/permission", {"role_name": role})
@@ -93,11 +130,16 @@ class CheckTest(unittest.TestCase):
 
     def test_ready_with_approval_of_a_maintainer_on_the_head(self):
         outputs, reason = self.run_check()
-        self.assertEqual(outputs, {"ready": "true", "pr": "12", "head": HEAD, "run_id": "102"})
+        self.assertEqual(outputs, {"ready": "true", "pr": "12", "head": HEAD, "run_id": "102", "images_digest": LIST})
         self.assertEqual(reason, "#12: approved by lynn")
         get_pulls = [c for c in self.gh.calls if c[1] == "/pulls"][0]
         self.assertEqual(urllib.parse.parse_qs(get_pulls[2]),
                          {"state": ["open"], "base": ["master"], "per_page": ["100"]})
+        get_runs = [c for c in self.gh.calls if c[1] == "/actions/workflows/maintenance_ci.yml/runs"][0]
+        self.assertEqual(urllib.parse.parse_qs(get_runs[2]),
+                         {"event": ["push"], "branch": ["maint/nginx"], "head_sha": [HEAD]})
+        get_jobs = [c for c in self.gh.calls if c[1] == "/actions/runs/102/jobs"][0]
+        self.assertEqual(urllib.parse.parse_qs(get_jobs[2]), {"filter": ["latest"], "per_page": ["100"]})
 
     def test_every_open_maintenance_pull_request_counts(self):
         older = pull(number=9, sha=OLD, ref="maint/updates")
@@ -113,7 +155,18 @@ class CheckTest(unittest.TestCase):
         self.gh.add("GET", "/pulls/9/reviews", [review("lynn", "APPROVED", OLD)])
         self.gh.add("GET", "/issues/9/comments", [])
         outputs, reason = self.run_check()
-        self.assertEqual((outputs["pr"], outputs["head"], reason), ("9", OLD, "#9: approved by lynn"))
+        self.assertEqual((outputs["pr"], outputs["head"], outputs["run_id"], reason), ("9", OLD, "202", "#9: approved by lynn"))
+
+    def test_trees_of_master_are_read_once(self):
+        older = pull(number=9, sha=OLD, ref="maint/updates")
+        self.gh.add("GET", "/pulls", [pull(), older])
+        self.gh.add("GET", "/pulls/9", dict(older, mergeable=True))
+        self.gh.add("GET", "/pulls/9/files", [{"filename": "docker-compose.yml"}])
+        self.gh.add("GET", "/pulls/9/reviews", [])
+        outputs, reason = self.run_check()
+        self.assertEqual((outputs["pr"], reason), ("12", "#12: approved by lynn"))
+        paths = [c[1] for c in self.gh.calls]
+        self.assertEqual((paths.count("/git/ref/heads/master"), paths.count(f"/git/commits/{MASTER}")), (1, 1))
 
     def test_approval_has_to_be_on_the_head_and_of_a_maintainer(self):
         for reviews in ([review("lynn", "APPROVED", OLD)], [review("helper", "APPROVED")], [],
@@ -164,13 +217,56 @@ class CheckTest(unittest.TestCase):
 
     def test_ci_has_to_be_green(self):
         for runs, text in (([], "no CI run"),
-                           ([{"id": 103, "created_at": "2026-12-14T12:00:00Z", "status": "in_progress"}], "still running"),
-                           ([{"id": 104, "created_at": "2026-12-14T12:00:00Z", "status": "completed", "conclusion": "failure"},
-                             {"id": 102, "created_at": "2026-12-14T11:00:00Z", "status": "completed", "conclusion": "success"}],
-                            "failure")):
+                           ([ci_run(id=103, created="2026-12-14T12:00:00Z", status="in_progress", conclusion=None)],
+                            "still running"),
+                           ([ci_run(id=104, created="2026-12-14T12:00:00Z", conclusion="failure"), ci_run()], "failure")):
             self.gh.add("GET", "/actions/workflows/maintenance_ci.yml/runs", {"workflow_runs": runs})
             outputs, reason = self.run_check()
             self.assertEqual(outputs["ready"], "false")
+            self.assertIn(text, reason)
+
+    def test_only_the_push_of_the_head_to_its_branch_counts(self):
+        others = [ci_run(id=110, event="pull_request"), ci_run(id=111, branch="maint/other"),
+                  ci_run(id=112, head_repository={"full_name": "someone/fork"}), ci_run(id=113, head_repository=None),
+                  ci_run(id=114, path=".github/workflows/other.yml"), ci_run(id=115, path=None), ci_run(id=116, sha=OLD)]
+        self.gh.add("GET", "/actions/workflows/maintenance_ci.yml/runs", {"workflow_runs": others})
+        outputs, reason = self.run_check()
+        self.assertEqual((outputs, reason), ({"ready": "false"}, f"#12: no CI run for {HEAD[:12]}"))
+        later = [dict(run, created_at="2026-12-14T12:00:00Z", conclusion="failure") for run in others]
+        self.gh.add("GET", "/actions/workflows/maintenance_ci.yml/runs", {"workflow_runs": later + [ci_run()]})
+        self.assertEqual(self.run_check()[0]["run_id"], "102")
+        self.gh.add("GET", "/actions/workflows/maintenance_ci.yml/runs", {"workflow_runs": [
+            ci_run(path=".github/workflows/maintenance_ci.yml@refs/heads/maint/nginx")]})
+        self.assertEqual(self.run_check()[0]["ready"], "true")
+
+    def test_ci_files_have_to_be_those_of_master(self):
+        for trees, text in (({".github": "6" * 40}, ".github"),
+                            ({"helper-scripts/dev_tests": "6" * 40, "tests/ci": None}, "helper-scripts/dev_tests, tests/ci")):
+            add_ci_trees(self.gh, HEAD, trees)
+            outputs, reason = self.run_check()
+            self.assertEqual((outputs, reason), ({"ready": "false"}, f"#12: {text} not as on master, update the branch"))
+        add_ci_trees(self.gh, HEAD)
+        add_ci_trees(self.gh, MASTER, {"helper-scripts/ci": "6" * 40})
+        self.assertIn("helper-scripts/ci not as on master", self.run_check()[1])
+        add_ci_trees(self.gh, MASTER, {"tests/ci": None})
+        add_ci_trees(self.gh, HEAD, {"tests/ci": None})
+        self.assertEqual(self.run_check()[0]["ready"], "true")
+
+    def test_image_list_has_to_be_sealed_in_the_first_attempt(self):
+        for jobs, text in ((ci_jobs(attempt=2), "re-run"),
+                           (ci_jobs(images="failure"), "no tested image list"),
+                           (ci_jobs(stack="failure"), "no tested image list"),
+                           (ci_jobs(digest=""), "no tested image list"),
+                           (ci_jobs(digest="sha256:" + "E" * 64), "no tested image list"),
+                           (ci_jobs(digest=LIST + " "), "no tested image list"),
+                           ({"jobs": ci_jobs()["jobs"] + [{"name": f"stack {DIGEST}", "conclusion": "success"}]},
+                            "no tested image list"),
+                           ({"jobs": ci_jobs()["jobs"] + [{"name": "images", "conclusion": "success", "run_attempt": 1}]},
+                            "no tested image list"),
+                           ({"jobs": [job for job in ci_jobs()["jobs"] if job["name"] != "images"]}, "no tested image list")):
+            self.gh.add("GET", "/actions/runs/102/jobs", jobs)
+            outputs, reason = self.run_check()
+            self.assertEqual(outputs, {"ready": "false"}, jobs)
             self.assertIn(text, reason)
 
     def test_conflicts_stop_before_anything_is_copied(self):
@@ -184,6 +280,8 @@ class CheckTest(unittest.TestCase):
     def test_protected_paths_go_through_staging(self):
         for files in ([{"filename": ".github/workflows/maintenance_ci.yml"}],
                       [{"filename": "helper-scripts/ci/images.py"}],
+                      [{"filename": "helper-scripts/dev_tests/run_php_unit_tests.sh"}],
+                      [{"filename": "tests/ci/test_publish.py"}],
                       [{"filename": "docs/x.md", "previous_filename": ".github/renovate.json"}]):
             self.gh.add("GET", "/pulls/12/files", files)
             outputs, reason = self.run_check()
@@ -220,6 +318,16 @@ class CheckTest(unittest.TestCase):
             self.gh.add("GET", "/pulls", [changed])
             with self.assertRaises(publish.images.Error):
                 self.run_check()
+        self.gh.add("GET", "/pulls", [pull()])
+        root = self.gh.routes[("GET", f"/git/commits/{HEAD}")][1]["tree"]["sha"]
+        for path, data in (("/git/ref/heads/master", {"object": {"sha": "../x"}}),
+                           (f"/git/commits/{HEAD}", {"tree": {"sha": "x" * 40}}),
+                           (f"/git/trees/{root}", {"tree": [{"path": ".github", "type": "tree", "sha": "../x"}]})):
+            gh = FakeGitHub()
+            gh.routes = dict(self.gh.routes)
+            gh.add("GET", path, data)
+            with self.assertRaises(publish.images.Error):
+                publish.Check(gh.github()).run()
 
 
 class ImagesTest(unittest.TestCase):
@@ -423,6 +531,25 @@ class ChangesTest(unittest.TestCase):
 
 
 class MainTest(unittest.TestCase):
+    def test_images_only_with_the_sealed_digest(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            expected, artifact = os.path.join(tmp, "expected.json"), os.path.join(tmp, "images.json")
+            with open(expected, "w") as f:
+                json.dump(ImagesTest.EXPECTED[:1], f)
+            with open(artifact, "w") as f:
+                json.dump([{"name": "nginx", "tag": "1.30.8-1", "digest": DIGEST}], f)
+            with open(artifact, "rb") as f:
+                sealed = "sha256:" + hashlib.sha256(f.read()).hexdigest()
+            for digest, code in ((sealed, 0), (LIST, 1), (sealed[7:], 1)):
+                out, err = io.StringIO(), io.StringIO()
+                with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                    self.assertEqual(publish.main(["images", "--expected", expected, "--artifact", artifact,
+                                                   "--digest", digest]), code, digest)
+                if code == 0:
+                    self.assertEqual(json.loads(out.getvalue()), [{"name": "nginx", "tag": "1.30.8-1", "digest": DIGEST}])
+                else:
+                    self.assertIn("error:", err.getvalue())
+
     def test_automatic_merging_only_with_true(self):
         for value, expected in ((None, False), ("", False), ("false", False), ("True", False), ("1", False),
                                 ("true", True)):

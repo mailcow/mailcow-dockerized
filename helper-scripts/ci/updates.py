@@ -875,14 +875,10 @@ def mailcow_tags(*all_refs):
     return tags
 
 
-def failed_images(gh, head):
+def failed_images(gh, head, branch):
     """Images whose build or check failed in the last CI run of head, and whether a job of no image failed."""
-    query = urllib.parse.urlencode({"head_sha": head, "event": "pull_request"})
-    runs = gh.get(f"/actions/workflows/{publish.CI_WORKFLOW}/runs?{query}").get("workflow_runs") or []
-    if not runs:
-        return set(), False
-    latest = max(runs, key=lambda r: (publish.timestamp(r["created_at"]), r["id"]))
-    if latest.get("status") != "completed" or latest.get("conclusion") != "failure":
+    latest = publish.ci_run(gh, head, branch)
+    if latest is None or latest.get("status") != "completed" or latest.get("conclusion") != "failure":
         return set(), False
     names, other = set(), False
     for job in gh.paginate(f"/actions/runs/{int(latest['id'])}/jobs", key="jobs"):
@@ -902,7 +898,7 @@ def drop_failed(gh, pull, state, now):
     Returns the images left out and whether the CI failed without naming an image (stack test, unit tests).
     """
     head = valid(publish.SHA_RE, pull["head"]["sha"], "head commit")
-    names, other = failed_images(gh, head)
+    names, other = failed_images(gh, head, valid(publish.BRANCH_RE, pull["head"]["ref"], "head branch"))
     if not names:
         return [], other
     tags = images.compose_images(compose_at(gh, head) or "")

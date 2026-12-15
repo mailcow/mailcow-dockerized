@@ -7,13 +7,14 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import urllib.parse
 from unittest import mock
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "helper-scripts", "ci"))
 import images  # noqa: E402
 import publish  # noqa: E402
 import updates  # noqa: E402
-from test_publish import REPO, FakeGitHub, review  # noqa: E402
+from test_publish import REPO, FakeGitHub, ci_run, review  # noqa: E402
 
 MASTER = "1" * 40
 HEAD = "2" * 40
@@ -798,7 +799,7 @@ class ReadTest(unittest.TestCase):
 
 
 class FailedImagesTest(unittest.TestCase):
-    FAILED = {"id": 5, "created_at": "2026-12-14T10:00:00Z", "status": "completed", "conclusion": "failure"}
+    FAILED = ci_run(id=5, created="2026-12-14T10:00:00Z", conclusion="failure", sha=HEAD, branch=updates.BRANCH)
 
     def test_only_the_last_run_counts(self):
         gh = FakeGitHub()
@@ -806,22 +807,26 @@ class FailedImagesTest(unittest.TestCase):
             {"name": "image nginx", "conclusion": "failure"}, {"name": "build unbound arm64", "conclusion": "failure"},
             {"name": "build sogo amd64", "conclusion": "cancelled"},
             {"name": "build acme amd64", "conclusion": "success"}]})
-        later = {"id": 6, "created_at": "2026-12-14T11:00:00Z", "status": "completed", "conclusion": "success"}
+        later = dict(self.FAILED, id=6, created_at="2026-12-14T11:00:00Z", conclusion="success")
         for runs, expected in (
                 ([], (set(), False)), ([self.FAILED], ({"nginx", "unbound"}, False)),
                 ([self.FAILED, dict(later, status="in_progress", conclusion=None)], (set(), False)),
-                ([self.FAILED, later], (set(), False))):
+                ([self.FAILED, later], (set(), False)),
+                ([self.FAILED, dict(later, event="pull_request")], ({"nginx", "unbound"}, False)),
+                ([dict(self.FAILED, head_branch=updates.STAGING_BRANCH)], (set(), False))):
             gh.add("GET", "/actions/workflows/maintenance_ci.yml/runs", {"workflow_runs": runs})
-            self.assertEqual(updates.failed_images(gh.github(), HEAD), expected)
+            self.assertEqual(updates.failed_images(gh.github(), HEAD, updates.BRANCH), expected)
+        query = [c[2] for c in gh.calls if c[1] == "/actions/workflows/maintenance_ci.yml/runs"][-1]
+        self.assertEqual(urllib.parse.parse_qs(query), {"event": ["push"], "branch": [updates.BRANCH], "head_sha": [HEAD]})
 
     def test_jobs_of_no_image(self):
         gh = FakeGitHub()
         gh.add("GET", "/actions/workflows/maintenance_ci.yml/runs", {"workflow_runs": [self.FAILED]})
-        for jobs, expected in (([("stack", "failure")], (set(), True)),
+        for jobs, expected in (([(f"stack sha256:{'1' * 64}", "failure")], (set(), True)),
                                ([("unit", "failure"), ("image nginx", "failure")], ({"nginx"}, True)),
-                               ([("stack", "skipped")], (set(), False))):
+                               ([("stack ", "skipped")], (set(), False))):
             gh.add("GET", "/actions/runs/5/jobs", {"jobs": [{"name": name, "conclusion": end} for name, end in jobs]})
-            self.assertEqual(updates.failed_images(gh.github(), HEAD), expected)
+            self.assertEqual(updates.failed_images(gh.github(), HEAD, updates.BRANCH), expected)
 
 
 class CollectTest(unittest.TestCase):

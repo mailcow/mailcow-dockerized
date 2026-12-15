@@ -116,10 +116,15 @@ def manifest(name, tag, owner, sha, builds, user=None, password=None, run=images
     return result
 
 
-def read_images(path):
-    """images.json of the CI run: [{"name", "tag", "digest", "amd64"}], amd64 is the image for the checks."""
-    with open(path, encoding="utf-8") as f:
-        items = json.load(f)
+def read_images(path, digest):
+    """images.json of a CI run whose sha256 the job images put out: [{"name", "tag", "digest", "amd64"}].
+
+    amd64 is the image for the checks.
+    """
+    return image_list(images.read_sealed(path, digest), path)
+
+
+def image_list(items, path):
     if not isinstance(items, list) or not all(isinstance(item, dict) for item in items):
         raise Error(f"{path} is no image list")
     for item in items:
@@ -176,6 +181,7 @@ def main(argv=None):
     p.add_argument("builds", nargs="+", help="output files of build")
     p = sub.add_parser("pull")
     p.add_argument("--images", required=True)
+    p.add_argument("--digest", required=True, help="sha256 of the image list")
     args = parser.parse_args(argv)
     root = os.getcwd()
     user, password = os.environ.get("REGISTRY_USER"), os.environ.get("REGISTRY_PASSWORD")
@@ -207,7 +213,7 @@ def main(argv=None):
                 json.dump(result, f)
             print(json.dumps(result))
         elif args.command == "pull":
-            pull(read_images(args.images), owner)
+            pull(read_images(args.images, args.digest), owner)
     except (Error, images.Error, OSError, ValueError, subprocess.TimeoutExpired) as e:
         print(f"error: {e}", file=sys.stderr)
         return 1
