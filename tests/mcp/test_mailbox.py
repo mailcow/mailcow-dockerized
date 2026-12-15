@@ -173,6 +173,8 @@ def test_strip_invisible():
     "\u2764\ufe0f\u200d\U0001F525",                    # heart on fire
     "\U0001F3F4\U000E0067\U000E0062\U000E0065\U000E006E\U000E0067\U000E007F",  # flag of England
     "\u0645\u06cc\u200c\u062e\u0648\u0627\u0647\u0645",  # Persian: zero-width non-joiner
+    "\u0915\u094d\u200d\u0937",  # Devanagari half form: ka, virama, zero-width joiner, ssa
+    "\u0915\u094d\u200c\u0937",  # Devanagari: ka, virama, zero-width non-joiner, ssa
 ])
 def test_strip_invisible_keeps_characters_that_shape_visible_text(text):
     assert strip_invisible(text) == (text, 0)

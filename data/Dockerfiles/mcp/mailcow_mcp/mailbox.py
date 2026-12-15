@@ -99,8 +99,8 @@ def _joining_letter(c: str) -> bool:
 def strip_invisible(text: str) -> tuple[str, int]:
     """text without invisible format characters, and how many were removed.
 
-    Format characters that only shape visible text stay: a zero-width joiner inside an emoji, a zero-width non-joiner
-    between letters of Arabic, Persian or Indic scripts and the tag sequences of the flags of England, Scotland, Wales. Soft hyphens and a leading byte order mark are
+    Format characters that only shape visible text stay: a zero-width joiner inside an emoji, a zero-width joiner or
+    non-joiner between letters (and viramas) of Arabic, Persian or Indic scripts and the tag sequences of the flags of England, Scotland, Wales. Soft hyphens and a leading byte order mark are
     removed without being counted: they hide nothing."""
     if not _INVISIBLE.search(text):
         return text, 0
@@ -115,7 +115,7 @@ def strip_invisible(text: str) -> tuple[str, int]:
         before = text[i - 1] if i else ""
         after = text[i + 1] if i + 1 < len(text) else ""
         if (i in keep or (c == "\u200d" and _emoji_part(before) and _emoji_part(after))
-                or (c == "\u200c" and _joining_letter(before) and _joining_letter(after))):
+                or (c in "\u200c\u200d" and _joining_letter(before) and _joining_letter(after))):
             return c
         if c != "\u00ad" and not (c == "\ufeff" and i == 0):
             removed += 1
