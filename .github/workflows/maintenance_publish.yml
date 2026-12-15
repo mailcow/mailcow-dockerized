@@ -4,8 +4,9 @@ name: Maintenance publish
 # helper-scripts/ci/publish.py looks at all open maintenance pull requests and picks the oldest one that may be
 # published, from the GitHub API alone. No code of a pull request runs here. Then: copy the tested images by digest
 # to their final tags, merge, create the next release and open the back-merge into staging. See .github/MAINTENANCE.md.
-# Merge, release and back-merge only run with the repository variable MAINT_AUTO_MERGE=true. Without it a comment
-# on the pull request hands these steps over to a maintainer.
+# Merge, release and back-merge only run with the repository variable MAINT_AUTO_MERGE=true, the merge after a second
+# check of the pull request. Without it a comment of the GitHub App (MAINT_BOT_LOGIN) on the pull request hands these
+# steps over to a maintainer.
 
 on:
   workflow_run:
@@ -50,6 +51,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           AUTO_MERGE: ${{ vars.MAINT_AUTO_MERGE == 'true' }}
+          MAINT_BOT_LOGIN: ${{ vars.MAINT_BOT_LOGIN }}
         run: python3 helper-scripts/ci/publish.py check
 
   publish:
@@ -60,6 +62,7 @@ jobs:
     environment: release
     permissions:
       contents: read
+      pull-requests: read
       actions: read
     env:
       PR: ${{ needs.check.outputs.pr }}
@@ -105,6 +108,13 @@ jobs:
           private-key: ${{ secrets.MAINT_APP_PRIVATE_KEY }}
           permission-contents: write
           permission-pull-requests: write
+      - name: Still ready
+        if: vars.MAINT_AUTO_MERGE == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MAINT_BOT_LOGIN: ${{ vars.MAINT_BOT_LOGIN }}
+          IMAGES_DIGEST: ${{ needs.check.outputs.images_digest }}
+        run: python3 helper-scripts/ci/publish.py recheck --pr "${PR}" --head-sha "${HEAD_SHA}" --digest "${IMAGES_DIGEST}"
       - name: Merge
         id: merge
         if: vars.MAINT_AUTO_MERGE == 'true'

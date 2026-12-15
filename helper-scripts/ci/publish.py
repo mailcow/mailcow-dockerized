@@ -5,6 +5,7 @@ check      finds the oldest maintenance pull request that is ready: approved, CI
 images     compares the image list the CI sealed with the images the pull request needs
 changes    lists the images in docker-compose.yml whose tag the pull request changes
 promote    copies the tested images by digest to their final tags
+recheck    right before the merge: the pull request is still ready, for the same head and image list
 merge      merges the pull request at the checked commit
 release    creates the next revision release
 backmerge  opens the pull request master -> staging
@@ -194,6 +195,8 @@ class Check:
             return self.stop("got a new push during the check")
         if current.get("mergeable") is False:
             return self.stop(f"has conflicts with {BASE_BRANCH}")
+        if any(event.get("event") == "base_ref_changed" for event in self.gh.paginate(f"/issues/{number}/timeline")):
+            return self.stop("had another base branch, approvals only count in a new pull request")
 
         for item in self.gh.paginate(f"/pulls/{number}/files"):
             for path in (item.get("filename"), item.get("previous_filename")):
@@ -273,8 +276,9 @@ class Check:
 
     def handed_over(self, number, head_sha):
         mark = HANDOVER_MARK.format(sha=head_sha)
-        return any((comment.get("user") or {}).get("type") == "Bot" and mark in str(comment.get("body"))
-                   for comment in self.gh.paginate(f"/issues/{number}/comments"))
+        return self.gh.bot is not None and any(
+            (comment.get("user") or {}).get("login") == self.gh.bot and mark in str(comment.get("body"))
+            for comment in self.gh.paginate(f"/issues/{number}/comments"))
 
     def stop(self, reason):
         self.reason = reason
@@ -351,8 +355,19 @@ def promote(items, owner, user=None, password=None, run=images.run, digest_of=im
         print(f"{final} = {current}")
 
 
+def recheck(gh, number, head_sha, digest):
+    check = Check(gh, auto_merge=True)
+    outputs = check.check_pull(number, gh.get(f"/pulls/{number}"))
+    if outputs["ready"] != "true":
+        raise Error(f"#{number} is not ready any more: {check.reason}")
+    if (outputs["head"], outputs["images_digest"]) != (head_sha, digest):
+        raise Error(f"#{number} changed after the check")
+
+
 def merge(gh, number, head_sha):
     pull = gh.get(f"/pulls/{number}")
+    if (pull.get("base") or {}).get("ref") != BASE_BRANCH:
+        raise Error(f"#{number} is no pull request against {BASE_BRANCH} any more")
     status, data, _ = gh.request("PUT", f"/pulls/{number}/merge", {
         "sha": head_sha,
         "merge_method": MERGE_METHOD,
@@ -376,6 +391,8 @@ def release_notes(pull, number, changed):
 
 def release(gh, number, merge_sha, changed):
     valid(SHA_RE, merge_sha, "merge commit")
+    if gh.get(f"/compare/{BASE_BRANCH}...{merge_sha}").get("status") not in ("identical", "behind"):
+        raise Error(f"{merge_sha[:12]} is no commit of {BASE_BRANCH}")
     latest = gh.get("/releases/latest").get("tag_name")
     name = images.next_release(latest)
     status, _, _ = gh.request("GET", f"/git/ref/tags/{name}")
@@ -477,6 +494,10 @@ def main(argv=None):
     p.add_argument("--head", required=True)
     p = sub.add_parser("promote")
     p.add_argument("--images", required=True, help="output of the images command")
+    p = sub.add_parser("recheck")
+    p.add_argument("--pr", required=True)
+    p.add_argument("--head-sha", required=True)
+    p.add_argument("--digest", required=True, help="images_digest of check")
     p = sub.add_parser("merge")
     p.add_argument("--pr", required=True)
     p.add_argument("--head-sha", required=True)
@@ -503,12 +524,17 @@ def main(argv=None):
             promote(read_json(args.images), owner_from_env(),
                     os.environ.get("REGISTRY_USER"), os.environ.get("REGISTRY_PASSWORD"))
             return 0
-        gh = GitHub(os.environ.get("GITHUB_REPOSITORY", ""), os.environ.get("GH_TOKEN"))
+        gh = GitHub(os.environ.get("GITHUB_REPOSITORY", ""), os.environ.get("GH_TOKEN"),
+                    bot=os.environ.get("MAINT_BOT_LOGIN"))
         if args.command == "check":
             check = Check(gh, auto_merge=os.environ.get("AUTO_MERGE") == "true")
             outputs = check.run()
             summary(f"{'Ready to publish' if outputs['ready'] == 'true' else 'Not published'}: {check.reason}")
             write_outputs(outputs)
+        elif args.command == "recheck":
+            number = valid(NUMBER_RE, args.pr, "pull request number")
+            recheck(gh, number, valid(SHA_RE, args.head_sha, "head commit"), args.digest)
+            summary(f"#{number} is still ready")
         elif args.command == "merge":
             number = valid(NUMBER_RE, args.pr, "pull request number")
             merge_sha = merge(gh, number, valid(SHA_RE, args.head_sha, "head commit"))

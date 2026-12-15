@@ -101,8 +101,9 @@ def review(login, state, commit=HEAD):
     return {"user": {"login": login}, "state": state, "commit_id": commit}
 
 
-def handover_comment(sha=HEAD, kind="Bot"):
-    return {"user": {"login": "maintenance[bot]", "type": kind}, "body": publish.HANDOVER_MARK.format(sha=sha) + "\nDone."}
+def handover_comment(sha=HEAD, login=BOT_LOGIN):
+    return {"user": {"login": login, "type": "Bot" if login.endswith("[bot]") else "User"},
+            "body": publish.HANDOVER_MARK.format(sha=sha) + "\nDone."}
 
 
 class CheckTest(unittest.TestCase):
@@ -124,6 +125,8 @@ class CheckTest(unittest.TestCase):
         for login, role in (("lynn", "admin"), ("niklas", "maintain"), ("helper", "write")):
             self.gh.add("GET", f"/collaborators/{login}/permission", {"role_name": role})
         self.gh.add("GET", "/issues/12/comments", [])
+        for number in (9, 12, 15):
+            self.gh.add("GET", f"/issues/{number}/timeline", [{"event": "labeled"}, {"event": "reviewed"}])
 
     def run_check(self, auto_merge=False):
         check = publish.Check(self.gh.github(), auto_merge=auto_merge)
@@ -195,10 +198,39 @@ class CheckTest(unittest.TestCase):
         outputs, reason = self.run_check()
         self.assertEqual((outputs["pr"], reason), ("15", "#15: approved by niklas"))
 
-    def test_only_a_handover_of_a_bot_for_the_head_counts(self):
-        for comments in ([handover_comment(sha=OLD)], [handover_comment(kind="User")]):
+    def test_only_a_handover_of_the_app_for_the_head_counts(self):
+        for comments in ([handover_comment(sha=OLD)], [handover_comment(login="lynn")],
+                         [handover_comment(login="github-actions[bot]")]):
             self.gh.add("GET", "/issues/12/comments", comments)
             self.assertEqual(self.run_check()[0]["ready"], "true", comments)
+        self.gh.add("GET", "/issues/12/comments", [handover_comment()])
+        check = publish.Check(publish.GitHub(REPO, "token", opener=self.gh.opener))
+        self.assertEqual(check.run()["ready"], "true")
+
+    def test_another_base_branch_before_needs_a_new_pull_request(self):
+        self.gh.add("GET", "/issues/12/timeline", [{"event": "reviewed"}, {"event": "base_ref_changed"}])
+        outputs, reason = self.run_check()
+        self.assertEqual((outputs, reason), ({"ready": "false"}, "#12: had another base branch, approvals only "
+                                                                 "count in a new pull request"))
+
+    def test_recheck_right_before_the_merge(self):
+        gh = self.gh.github()
+        self.gh.add("GET", "/issues/12/comments", [handover_comment()])
+        publish.recheck(gh, "12", HEAD, LIST)
+        for head, digest in ((OLD, LIST), (HEAD, DIGEST)):
+            with self.assertRaisesRegex(publish.Error, "changed after the check"):
+                publish.recheck(gh, "12", head, digest)
+        for route, data, text in (
+                ("/pulls/12", dict(pull(labels=["staging"]), mergeable=True), "has the label staging"),
+                ("/pulls/12", dict(pull(), base={"ref": "staging"}), "is no pull request against master"),
+                ("/pulls/12/reviews", [review("lynn", "APPROVED"), review("niklas", "CHANGES_REQUESTED")],
+                 "changes requested by niklas"),
+                ("/issues/12/timeline", [{"event": "base_ref_changed"}], "had another base branch")):
+            original = self.gh.routes[("GET", route)]
+            self.gh.add("GET", route, data)
+            with self.assertRaisesRegex(publish.Error, f"#12 is not ready any more: {text}"):
+                publish.recheck(gh, "12", HEAD, LIST)
+            self.gh.routes[("GET", route)] = original
 
     def test_automatic_merging_ignores_the_handover(self):
         self.gh.add("GET", "/issues/12/comments", [handover_comment()])
@@ -404,6 +436,7 @@ class WriteTest(unittest.TestCase):
         self.gh = FakeGitHub()
         self.gh.add("GET", "/pulls/12", pull())
         self.gh.add("GET", "/releases/latest", {"tag_name": "2026-11b"})
+        self.gh.add("GET", f"/compare/master...{OLD}", {"status": "behind"})
 
     def test_merge_at_the_checked_commit_and_delete_the_branch(self):
         self.gh.add("PUT", "/pulls/12/merge", {"merged": True, "sha": OLD})
@@ -418,6 +451,13 @@ class WriteTest(unittest.TestCase):
         self.gh.add("PUT", "/pulls/12/merge", {"merged": True, "sha": OLD})
         publish.merge(self.gh.github(), "12", HEAD)
         self.assertNotIn("DELETE", [c[0] for c in self.gh.calls])
+
+    def test_merge_only_into_master(self):
+        self.gh.add("GET", "/pulls/12", dict(pull(), base={"ref": "staging"}))
+        self.gh.add("PUT", "/pulls/12/merge", {"merged": True, "sha": OLD})
+        with self.assertRaisesRegex(publish.Error, "no pull request against master any more"):
+            publish.merge(self.gh.github(), "12", HEAD)
+        self.assertNotIn("PUT", [c[0] for c in self.gh.calls])
 
     def test_merge_failures(self):
         self.gh.add("PUT", "/pulls/12/merge", {"message": "Head branch was modified"}, status=409)
@@ -437,6 +477,18 @@ class WriteTest(unittest.TestCase):
         self.assertEqual(post[3]["target_commitish"], OLD)
         self.assertEqual(post[3]["body"], "Maintenance update.\n\n- [Nginx] Update to 1.30.8 (#12)\n\nImages:\n"
                                           "- ghcr.io/mailcow/nginx: 1.30.7-1 -> 1.30.8-1\n- mariadb: 10.11.20 -> 10.11.21\n")
+
+    def test_release_only_on_a_commit_of_master(self):
+        self.gh.add("POST", "/releases", {"id": 1}, status=201)
+        for status in ("identical", "behind"):
+            self.gh.add("GET", f"/compare/master...{OLD}", {"status": status})
+            self.assertEqual(publish.release(self.gh.github(), "12", OLD, []), "2026-11c")
+        self.gh.calls.clear()
+        for status in ("ahead", "diverged", None):
+            self.gh.add("GET", f"/compare/master...{OLD}", {"status": status})
+            with self.assertRaisesRegex(publish.Error, "is no commit of master"):
+                publish.release(self.gh.github(), "12", OLD, [])
+        self.assertNotIn("POST", [c[0] for c in self.gh.calls])
 
     def test_release_needs_a_free_tag(self):
         self.gh.add("GET", "/git/ref/tags/2026-11c", {"ref": "refs/tags/2026-11c"})
@@ -466,7 +518,7 @@ class WriteTest(unittest.TestCase):
         self.assertTrue(body.endswith("\n    - [Nginx] Update to 1.30.8 (#12)\n\n    Images:\n"
                                       "    - ghcr.io/mailcow/nginx: 1.30.7-1 -> 1.30.8-1\n"))
         gh = FakeGitHub()
-        gh.add("GET", "/issues/12/comments", [{"user": {"login": "maintenance[bot]", "type": "Bot"}, "body": body}])
+        gh.add("GET", "/issues/12/comments", [{"user": {"login": BOT_LOGIN, "type": "Bot"}, "body": body}])
         self.assertTrue(publish.Check(gh.github()).handed_over(12, HEAD))
 
     def test_handover_failure(self):
@@ -560,6 +612,15 @@ class MainTest(unittest.TestCase):
                     self.assertEqual(json.loads(out.getvalue()), [{"name": "nginx", "tag": "1.30.8-1", "digest": DIGEST}])
                 else:
                     self.assertIn("error:", err.getvalue())
+
+    def test_check_needs_the_login_of_the_bot(self):
+        env = {"GITHUB_REPOSITORY": REPO, "MAINT_BOT_LOGIN": ""}
+        err = io.StringIO()
+        with unittest.mock.patch.dict(os.environ, env), unittest.mock.patch.object(publish, "Check") as check, \
+                contextlib.redirect_stderr(err):
+            self.assertEqual(publish.main(["check"]), 1)
+        check.assert_not_called()
+        self.assertIn("MAINT_BOT_LOGIN", err.getvalue())
 
     def test_automatic_merging_only_with_true(self):
         for value, expected in ((None, False), ("", False), ("false", False), ("True", False), ("1", False),
