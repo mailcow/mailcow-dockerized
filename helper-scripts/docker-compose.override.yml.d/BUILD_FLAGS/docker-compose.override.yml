@@ -22,6 +22,12 @@ services:
   postfix-mailcow:
     build: ./data/Dockerfiles/postfix
 
+  postfix-tlspol-mailcow:
+    build: ./data/Dockerfiles/postfix-tlspol
+
+  nginx-mailcow:
+    build: ./data/Dockerfiles/nginx
+
   acme-mailcow:
     build: ./data/Dockerfiles/acme
 
