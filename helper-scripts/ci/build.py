@@ -1,0 +1,212 @@
+#!/usr/bin/env python3
+"""Build steps of the maintenance CI (.github/workflows/maintenance_ci.yml).
+
+plan      images a pull request needs, fails on broken tag rules and on tags that exist already
+build     builds one image for one architecture and pushes it to ghcr.io/<owner>/ci
+manifest  joins both architectures of an image into one manifest list
+pull      pulls the tested images and tags them with their names from docker-compose.yml
+
+External programs get argument lists, never a shell. Registry credentials come from
+REGISTRY_USER and REGISTRY_PASSWORD, the owner from GITHUB_REPOSITORY.
+"""
+
+import argparse
+import json
+import os
+import re
+import subprocess
+import sys
+import tempfile
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import images  # noqa: E402
+
+ARCHES = ("amd64", "arm64")
+SHA_RE = re.compile(r"[0-9a-f]{40}")
+
+
+class Error(Exception):
+    pass
+
+
+def valid(pattern, value, what):
+    return images.valid(pattern, value, what)
+
+
+def ci_repo(owner):
+    return f"ghcr.io/{valid(images.NAME_RE, owner, 'owner')}/ci"
+
+
+def plan(repo, base, head, owner, user=None, password=None, digest_of=images.registry_digest):
+    """detect plus a check that no new tag exists in ghcr.io/<owner> yet."""
+    builds, errors = images.detect(repo, base, head)
+    for build in builds:
+        final = f"ghcr.io/{valid(images.NAME_RE, owner, 'owner')}/{build['name']}:{build['tag']}"
+        if digest_of(final, user, password) is not None:
+            errors.append(f"{final} exists already, the pull request needs a new tag")
+    return builds, errors
+
+
+def contexts(root, name, names):
+    """Shared build contexts below data/Dockerfiles that the Dockerfile uses, e.g. COPY --from=pm."""
+    base = os.path.join(root, images.DOCKERFILES)
+    with open(os.path.join(base, name, "Dockerfile"), encoding="utf-8") as f:
+        dockerfile = f.read()
+    found = []
+    for entry in sorted(os.listdir(base)):
+        if entry in names or entry in images.IGNORED_DIRS or not images.NAME_RE.fullmatch(entry):
+            continue
+        if os.path.isdir(os.path.join(base, entry)) and images.uses_context(dockerfile, entry):
+            found.append(entry)
+    return found
+
+
+def build(root, name, arch, owner, sha, builder, run=subprocess.run):
+    valid(images.NAME_RE, name, "image name")
+    valid(images.NAME_RE, builder, "builder")
+    valid(SHA_RE, sha, "commit")
+    if arch not in ARCHES:
+        raise Error(f"unknown architecture: {arch!r}")
+    with open(os.path.join(root, images.COMPOSE), encoding="utf-8") as f:
+        names = images.compose_images(f.read())
+    if name not in names:
+        raise Error(f"{name} is no image in {images.COMPOSE}")
+    target = f"{ci_repo(owner)}:{name}-{sha}-{arch}"
+    with tempfile.TemporaryDirectory() as tmp:
+        metadata = os.path.join(tmp, "metadata.json")
+        argv = ["docker", "buildx", "build", "--builder", builder, "--progress", "plain", "--pull", "--no-cache",
+                "--provenance=false", "--platform", f"linux/{arch}", "--tag", target, "--metadata-file", metadata,
+                "--push"]
+        for context in contexts(root, name, names):
+            argv += ["--build-context", f"{context}={images.DOCKERFILES}/{context}"]
+        argv.append(f"{images.DOCKERFILES}/{name}")
+        if run(argv, cwd=root).returncode != 0:
+            raise Error(f"building {name} for {arch} failed")
+        with open(metadata, encoding="utf-8") as f:
+            digest = json.load(f).get("containerimage.digest")
+    return {"name": name, "arch": arch, "digest": valid(images.DIGEST_RE, digest, f"digest of {name} for {arch}")}
+
+
+def manifest(name, tag, owner, sha, builds, user=None, password=None, run=images.run,
+             digest_of=images.registry_digest):
+    valid(images.NAME_RE, name, "image name")
+    valid(images.TAG_RE, tag, f"tag of {name}")
+    valid(SHA_RE, sha, "commit")
+    digests = {}
+    for item in builds:
+        if not isinstance(item, dict) or item.get("name") != name or item.get("arch") not in ARCHES \
+                or item["arch"] in digests:
+            raise Error(f"unexpected build result for {name}: {item!r}"[:300])
+        digests[item["arch"]] = valid(images.DIGEST_RE, item.get("digest"), f"digest of {name}")
+    if set(digests) != set(ARCHES):
+        raise Error(f"{name} was built for {sorted(digests)}, expected {list(ARCHES)}")
+    repo = ci_repo(owner)
+    target = f"{repo}:{name}-{sha}"
+    code, out = run(["docker", "buildx", "imagetools", "create", "--tag", target,
+                     *[f"{repo}@{digests[arch]}" for arch in ARCHES]], timeout=900)
+    if code != 0:
+        raise Error(f"creating {target} failed: {out.strip()[-500:]}")
+    digest = digest_of(target, user, password)
+    if digest is None:
+        raise Error(f"{target} is missing after the push")
+    return {"name": name, "tag": tag, "digest": digest, "amd64": f"{repo}@{digests['amd64']}"}
+
+
+def read_images(path):
+    """images.json of the CI run: [{"name", "tag", "digest", "amd64"}], amd64 is the image for the checks."""
+    with open(path, encoding="utf-8") as f:
+        items = json.load(f)
+    if not isinstance(items, list) or not all(isinstance(item, dict) for item in items):
+        raise Error(f"{path} is no image list")
+    for item in items:
+        valid(images.NAME_RE, item.get("name"), "image name")
+        valid(images.TAG_RE, item.get("tag"), f"tag of {item['name']}")
+        valid(images.DIGEST_RE, item.get("digest"), f"digest of {item['name']}")
+    return items
+
+
+def pull(items, owner, run=images.run):
+    """docker compose then starts the tested images instead of pulling the tags."""
+    repo = ci_repo(owner)
+    for item in items:
+        source = f"{repo}@{item['digest']}"
+        local = f"{images.REGISTRY}/{item['name']}:{item['tag']}"
+        for argv in (["docker", "pull", "--quiet", source], ["docker", "tag", source, local]):
+            code, out = run(argv, timeout=1800)
+            if code != 0:
+                raise Error(f"{' '.join(argv[:2])} {source} failed: {out.strip()[-300:]}")
+        print(f"{local} = {source}")
+
+
+def owner_from_env():
+    repository = os.environ.get("GITHUB_REPOSITORY", "")
+    return valid(images.NAME_RE, repository.split("/")[0].lower(), "owner of GITHUB_REPOSITORY")
+
+
+def write_github(name, text):
+    path = os.environ.get(name)
+    if path:
+        with open(path, "a", encoding="utf-8") as f:
+            f.write(text)
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    sub = parser.add_subparsers(dest="command", required=True)
+    p = sub.add_parser("plan")
+    p.add_argument("--base", required=True)
+    p.add_argument("--head", required=True)
+    p = sub.add_parser("build")
+    p.add_argument("--name", required=True)
+    p.add_argument("--arch", required=True)
+    p.add_argument("--sha", required=True)
+    p.add_argument("--builder", required=True)
+    p.add_argument("--output", required=True)
+    p = sub.add_parser("manifest")
+    p.add_argument("--name", required=True)
+    p.add_argument("--tag", required=True)
+    p.add_argument("--sha", required=True)
+    p.add_argument("--output", required=True)
+    p.add_argument("builds", nargs="+", help="output files of build")
+    p = sub.add_parser("pull")
+    p.add_argument("--images", required=True)
+    args = parser.parse_args(argv)
+    root = os.getcwd()
+    user, password = os.environ.get("REGISTRY_USER"), os.environ.get("REGISTRY_PASSWORD")
+
+    try:
+        owner = owner_from_env()
+        if args.command == "plan":
+            builds, errors = plan(root, args.base, args.head, owner, user, password)
+            for error in errors:
+                print(f"error: {error}", file=sys.stderr)
+            if errors:
+                return 1
+            print(json.dumps(builds))
+            write_github("GITHUB_OUTPUT", f"images={json.dumps(builds)}\ncount={len(builds)}\n")
+            rows = "".join(f"| {b['name']} | {b['old'] or '-'} | {b['tag']} |\n" for b in builds)
+            write_github("GITHUB_STEP_SUMMARY", "| Image | Published | New |\n|---|---|---|\n" + rows
+                         if builds else "No image changes.\n")
+        elif args.command == "build":
+            result = build(root, args.name, args.arch, owner, args.sha, args.builder)
+            with open(args.output, "w", encoding="utf-8") as f:
+                json.dump(result, f)
+        elif args.command == "manifest":
+            builds = []
+            for path in args.builds:
+                with open(path, encoding="utf-8") as f:
+                    builds.append(json.load(f))
+            result = manifest(args.name, args.tag, owner, args.sha, builds, user, password)
+            with open(args.output, "w", encoding="utf-8") as f:
+                json.dump(result, f)
+            print(json.dumps(result))
+        elif args.command == "pull":
+            pull(read_images(args.images), owner)
+    except (Error, images.Error, OSError, ValueError, subprocess.TimeoutExpired) as e:
+        print(f"error: {e}", file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
