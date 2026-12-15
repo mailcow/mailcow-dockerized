@@ -77,6 +77,8 @@ def compose_images(text):
     for line in text.splitlines():
         match = IMAGE_LINE_RE.fullmatch(line)
         if not match or not match.group("ref").startswith(REGISTRY + "/"):
+            if line.lstrip().startswith("image:") and REGISTRY + "/" in line:
+                raise Error(f"unexpected image line in {COMPOSE}: {line.strip()!r}")
             continue
         name, _, tag = match.group("ref")[len(REGISTRY) + 1:].partition(":")
         valid(NAME_RE, name, "image name")
@@ -332,9 +334,9 @@ def main(argv=None):
             print(next_tag(args.name, args.tag, args.version))
         elif args.command == "set-tag":
             with open(COMPOSE, encoding="utf-8", newline="") as f:
-                text = f.read()
+                text = set_tag(f.read(), args.name, args.tag)
             with open(COMPOSE, "w", encoding="utf-8", newline="") as f:
-                f.write(set_tag(text, args.name, args.tag))
+                f.write(text)
         elif args.command == "digest":
             digest = registry_digest(args.image, os.environ.get("REGISTRY_USER"), os.environ.get("REGISTRY_PASSWORD"))
             print(json.dumps(digest))

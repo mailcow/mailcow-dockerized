@@ -49,6 +49,29 @@ class ComposeTest(unittest.TestCase):
             with self.assertRaises(images.Error):
                 images.compose_images(line + "\n")
 
+    def test_rejects_image_lines_it_cannot_read(self):
+        for line in (
+            "      image: ghcr.io/mailcow/nginx:1.30.7-1  # pinned",
+            "      image: \"ghcr.io/mailcow/nginx:1.30.7-1\"",
+            "      image: 'ghcr.io/mailcow/nginx:1.30.7-1'",
+        ):
+            with self.assertRaises(images.Error):
+                images.compose_images(line + "\n")
+        self.assertEqual(images.compose_images("      image: mariadb:10.11  # other image\n"), {})
+
+    def test_set_tag_command_keeps_the_file_on_errors(self):
+        with tempfile.TemporaryDirectory() as tmp, contextlib.chdir(tmp):
+            with open(images.COMPOSE, "w", encoding="utf-8") as f:
+                f.write(COMPOSE)
+            with contextlib.redirect_stderr(io.StringIO()):
+                self.assertEqual(images.main(["set-tag", "--name", "sogo", "--tag", "5.12.14-1"]), 1)
+                self.assertEqual(images.main(["set-tag", "--name", "nginx", "--tag", "1.30.8-1;x"]), 1)
+            with open(images.COMPOSE, encoding="utf-8") as f:
+                self.assertEqual(f.read(), COMPOSE)
+            self.assertEqual(images.main(["set-tag", "--name", "nginx", "--tag", "1.30.8-1"]), 0)
+            with open(images.COMPOSE, encoding="utf-8") as f:
+                self.assertEqual(f.read(), COMPOSE.replace("1.30.7-1", "1.30.8-1"))
+
     def test_set_tag_changes_exactly_one_line(self):
         text = images.set_tag(COMPOSE.replace("\n", "\r\n"), "nginx", "1.30.8-1")
         self.assertIn("      image: ghcr.io/mailcow/nginx:1.30.8-1\r\n", text)
