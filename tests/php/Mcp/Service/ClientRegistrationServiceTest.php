@@ -276,6 +276,9 @@ class ClientRegistrationServiceTest extends TestCase
             'ipv6 loopback' => ['http://[::1]:5000/cb', $list, true],
             'loopback without localhost' => ['http://127.0.0.1:33418/cb', ['claude.ai'], false],
             'https to localhost is not loopback http' => ['https://127.0.0.1/cb', $list, false],
+            'https://localhost is not loopback http' => ['https://localhost/cb', $list, false],
+            'https://localhost with a port' => ['https://localhost:8443/cb', $list, false],
+            'https://localhost:8443 when listed' => ['https://localhost:8443/cb', ['localhost:8443'], true],
         ];
     }
 

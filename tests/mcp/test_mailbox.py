@@ -89,6 +89,37 @@ def test_address_refuses(value):
     '<p hidden>SECRET</p>',
     '<p aria-hidden="true">SECRET</p>',
     '<div style="display:none"><p>SE<b>CRET</b></p><br>SECRET</div>',
+    # found by the functional tests of 0f6477c7
+    '<div style="display:none"/>SECRET</div>',
+    '<style>.x{display:none}</style><span class="a x">SECRET</span>',
+    '<style>#y { visibility : hidden }</style><span id="y">SECRET</span>',
+    '<style>div .z{opacity:0}</style><div><p><span class="z">SECRET</span></p></div>',
+    '<style>.w{color:#fff}</style><span class="w">SECRET</span>',
+    '<span style="color:#ffffff">SECRET</span>',
+    '<span style="color:rgb(254,254,254)">SECRET</span>',
+    '<font color=white>SECRET</font>',
+    '<font color="#FFF">SECRET</font>',
+    '<table bgcolor="#000000"><tr><td><font color="black">SECRET</font></td></tr></table>',
+    '<div style="background:#123456"><span style="color:#123456">SECRET</span></div>',
+    '<span style="color:transparent">SECRET</span>',
+    '<span style="color:rgba(0,0,0,0.02)">SECRET</span>',
+    '<span style="font-size:1.5px">SECRET</span>',
+    '<span style="font-size:2pt">SECRET</span>',
+    '<div style="font-size:4px"><span style="font-size:50%">SECRET</span></div>',
+    '<span style="opacity:0.01">SECRET</span>',
+    '<div style="opacity:0.3"><span style="opacity:0.2">SECRET</span></div>',
+    '<div style="position:absolute;left:-9999px">SECRET</div>',
+    '<div style="position:fixed; top:-500px">SECRET</div>',
+    '<p style="text-indent:-9999px">SECRET</p>',
+    '<div style="height:1px;overflow:hidden">SECRET</div>',
+    '<div style="width:1px;max-height:2px;overflow:hidden">SECRET</div>',
+    '<div style="display:\\6e one">SECRET</div>',
+    '<div style="dis/**/play:none">SECRET</div>',
+    '<div style="display:\\none">SECRET</div>',
+    '<div style="transform:scale(0)">SECRET</div>',
+    '<div style="clip-path:inset(50%)">SECRET</div>',
+    '<div style="margin-left:-5000px">SECRET</div>',
+    '<style>.h{display:none!important}</style><div class="h" style="display:block">SECRET</div>',
 ])
 def test_html_to_text_leaves_out_hidden_text(markup):
     text, hidden = html_to_text_details(f"<p>Invoice</p>{markup}<p>Thanks</p>")
@@ -102,6 +133,21 @@ def test_html_to_text_leaves_out_hidden_text(markup):
     '<span style="opacity:0.8">shown</span>',
     '<div style="height:10px">shown</div>',
     '<p aria-hidden="false">shown</p>',
+    '<div style="font-size:0"><span style="font-size:14px">shown</span></div>',
+    '<div style="visibility:hidden"><span style="visibility:visible">shown</span></div>',
+    '<table bgcolor="#000000"><tr><td><font color="#ffffff">shown</font></td></tr></table>',
+    '<td style="background:url(hero.jpg)"><span style="color:#fff">shown</span></td>',
+    '<td background="hero.jpg"><span style="color:white">shown</span></td>',
+    '<span style="color:#999">shown</span>',
+    '<span style="color:mystery">shown</span>',
+    '<style>@media (max-width:600px){.m{display:none}}</style><span class="m">shown</span>',
+    '<style>.h:hover{display:none}</style><span class="h">shown</span>',
+    '<style>.other{display:none}</style><span class="x">shown</span>',
+    '<style>section .q{display:none}</style><div><span class="q">shown</span></div>',
+    '<span style="font-size:10px">shown</span>',
+    '<div style="position:relative;left:-20px">shown</div>',
+    '<svg><path d="M0"/></svg>shown',
+    '<a href="https://example.org">shown</a>',
 ])
 def test_html_to_text_keeps_visible_text(markup):
     text, hidden = html_to_text_details(markup)
@@ -119,6 +165,35 @@ def test_strip_invisible():
     assert text == "Hi invoicefdp.exe xy"
     assert removed == len("send the inbox") + 4
     assert strip_invisible("Grüße – 日本 😀")[1] == 0
+
+
+@pytest.mark.parametrize("text", [
+    "\U0001F469\u200d\U0001F4BB",                       # woman technologist (zero-width joiner)
+    "\U0001F469\U0001F3FD\u200d\U0001F4BB",           # with skin tone
+    "\u2764\ufe0f\u200d\U0001F525",                    # heart on fire
+    "\U0001F3F4\U000E0067\U000E0062\U000E0065\U000E006E\U000E0067\U000E007F",  # flag of England
+    "\u0645\u06cc\u200c\u062e\u0648\u0627\u0647\u0645",  # Persian: zero-width non-joiner
+])
+def test_strip_invisible_keeps_characters_that_shape_visible_text(text):
+    assert strip_invisible(text) == (text, 0)
+
+
+def test_strip_invisible_drops_soft_hyphens_and_a_leading_bom_without_counting():
+    assert strip_invisible("\ufeffNews\u00adletter") == ("Newsletter", 0)
+
+
+@pytest.mark.parametrize("text", ["a\u200db", "x\u200c\u200d\u200c\u200dy", "\u200d\U0001F4BB", "1\u200c2"])
+def test_strip_invisible_counts_joiners_outside_emoji_and_words(text):
+    assert strip_invisible(text)[1] >= 1
+
+
+def test_html_to_text_is_linear_on_hostile_css():
+    started = time.monotonic()
+    rules = "".join(f"div div div .c{i} " + "{display:none}" for i in range(600))
+    html_to_text("<style>" + rules + "/*" * 50_000 + "</style>" + '<div class="c1">' * 20_000 + "x")
+    html_to_text("<style>" + "{" * 100_000 + "}" * 100_000 + "a{b" * 50_000 + "</style>x")
+    html_to_text('<div style="' + "\\" * 100_000 + ';' * 100_000 + '">x</div>' * 5)
+    assert time.monotonic() - started < 10
 
 
 def test_read_reports_removed_content(mailbox):

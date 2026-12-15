@@ -67,7 +67,8 @@ Each login sees only its own tools.
 Mail is written by its sender, and an agent may take text in it for an instruction (prompt injection). The server
 tells agents that mail content is data. `read_email` reads the HTML part of a message when there is one (what mail
 clients show, not a plain text alternative that may say something else), removes text a mail client would not show
-(hidden HTML elements, invisible Unicode characters) and says how much it removed. Messages above `MCP_MAX_READ_MB` are shown
+(hidden by inline styles or `<style>` rules, text in the colour of its background, tiny or off-screen text, invisible
+Unicode characters) and says how much it removed. Messages above `MCP_MAX_READ_MB` are shown
 with headers only. Agents still act for the user: confirm before an agent sends, moves or deletes mail.
 
 The admin tools have the same problem: anyone who can reach port 25 writes parts of the mail log and the queue
