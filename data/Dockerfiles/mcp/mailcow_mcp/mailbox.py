@@ -86,6 +86,31 @@ def strip_invisible(text: str) -> tuple[str, int]:
     return _INVISIBLE.subn("", text)
 
 
+# Control characters but tab and line breaks (terminal escapes, NUL, C1 controls)
+_CONTROL = re.compile("[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]")
+
+
+def clean_data(value: Any) -> tuple[Any, int]:
+    """Strings in value (dicts and lists too) without invisible format and control characters, and how many
+    characters were removed: for data from outside parties, e.g. a sender address in the mail log"""
+    if isinstance(value, str):
+        value, invisible = strip_invisible(value)
+        value, control = _CONTROL.subn("", value)
+        return value, invisible + control
+    if isinstance(value, dict):
+        cleaned, removed = {}, 0
+        for k, v in value.items():
+            k2, n1 = clean_data(k)
+            v2, n2 = clean_data(v)
+            cleaned[k2] = v2
+            removed += n1 + n2
+        return cleaned, removed
+    if isinstance(value, list):
+        items = [clean_data(v) for v in value]
+        return [v for v, _ in items], sum(n for _, n in items)
+    return value, 0
+
+
 def _decode_header(value: Any) -> str:
     return strip_invisible(str(value))[0] if value is not None else ""
 

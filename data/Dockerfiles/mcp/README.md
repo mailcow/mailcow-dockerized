@@ -70,6 +70,10 @@ clients show, not a plain text alternative that may say something else), removes
 (hidden HTML elements, invisible Unicode characters) and says how much it removed. Messages above `MCP_MAX_READ_MB` are shown
 with headers only. Agents still act for the user: confirm before an agent sends, moves or deletes mail.
 
+The admin tools have the same problem: anyone who can reach port 25 writes parts of the mail log and the queue
+(sender addresses, subjects). Their results are marked as data from outside parties and lose invisible and control
+characters, and the server tells agents to change mailboxes and aliases only when the user asks.
+
 ## Audit log and agents
 
 Every tool call, connect and disconnect is written to `mcp_audit_log` with user, agent, tool, a summary
@@ -80,6 +84,8 @@ without message contents, result and client IP. For `send_email` the summary lis
   audit log of the own mailbox.
 - Admins: *System → Configuration → OAuth2 Apps → MCP clients* lists registered agents; API:
   `GET /api/v1/get/mcp-client/all`, `GET /api/v1/get/mcp-audit/all`, `POST /api/v1/delete/mcp-client`.
+  A read-only API key may read the client list and the audit log, as it reads every other mailcow setting
+  (`oauth2-client/all` lists the MCP clients too); deleting a client needs a read-write key.
 
 ## Development
 
