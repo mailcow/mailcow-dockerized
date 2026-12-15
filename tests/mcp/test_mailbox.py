@@ -182,9 +182,27 @@ def test_strip_invisible_drops_soft_hyphens_and_a_leading_bom_without_counting()
     assert strip_invisible("\ufeffNews\u00adletter") == ("Newsletter", 0)
 
 
-@pytest.mark.parametrize("text", ["a\u200db", "x\u200c\u200d\u200c\u200dy", "\u200d\U0001F4BB", "1\u200c2"])
-def test_strip_invisible_counts_joiners_outside_emoji_and_words(text):
-    assert strip_invisible(text)[1] >= 1
+def tags(text: str) -> str:
+    return "".join(chr(0xE0000 + ord(c)) for c in text)
+
+
+@pytest.mark.parametrize("text", [
+    "a\u200db", "pay\u200dpal", "a\u200cb", "\u0434\u200c\u0430", "x\u200c\u200d\u200c\u200dy", "\u200d\U0001F4BB",
+    "1\u200c2",
+    "\U0001F3F4" + tags("do evil") + "\U000E007F",  # a fake flag carrying hidden ASCII
+    "\U0001F3F4" + tags("usca") + "\U000E007F",     # valid, but no flag a client shows
+    "\U0001F3F4" + tags("gbengx") + "\U000E007F",
+    "\U0001F600" + tags("gbeng") + "\U000E007F",
+])
+def test_strip_invisible_counts_hidden_joiners_and_tags(text):
+    cleaned, removed = strip_invisible(text)
+    assert removed >= 1 and not any(0xE0000 <= ord(c) <= 0xE007F or c in "\u200c\u200d" for c in cleaned)
+
+
+@pytest.mark.parametrize("flag", ["gbeng", "gbsct", "gbwls"])
+def test_strip_invisible_keeps_the_three_tag_flags(flag):
+    text = "\U0001F3F4" + tags(flag) + "\U000E007F"
+    assert strip_invisible(text) == (text, 0)
 
 
 def test_html_to_text_is_linear_on_hostile_css():
