@@ -334,8 +334,11 @@ def build_server(config: Config, db: Database | None = None) -> tuple[MailcowMCP
     @admin_tool("list_mailboxes", READ, "List mailboxes")
     async def list_mailboxes(ctx: Context, domain: Annotated[str | None, Field(description="Only this domain")] = None) -> dict[str, Any]:
         """Mailboxes with name, quota, usage, active state and last logins."""
-        if domain:
-            return await api_get(ctx, "list_mailboxes", f"domain {domain}", "mailbox", "all", lambda: _domain(domain), key="mailboxes")
+        wanted = (domain or "").strip().lower()
+        if wanted:
+            # mailcow ignores an unknown domain in the path and answers with all mailboxes: filter here as well
+            return await api_get(ctx, "list_mailboxes", f"domain {wanted}", "mailbox", "all", lambda: _domain(wanted), key="mailboxes",
+                                 keep=lambda m: str(m.get("domain", "")).lower() == wanted)
         return await api_get(ctx, "list_mailboxes", "all domains", "mailbox", "all", key="mailboxes")
 
     @admin_tool("get_mailbox", READ, "Get a mailbox")
@@ -394,6 +397,13 @@ def build_server(config: Config, db: Database | None = None) -> tuple[MailcowMCP
     @admin_tool("delete_alias", DESTRUCTIVE, "Delete an alias")
     async def delete_alias(ctx: Context, alias_id: Annotated[int, Field(ge=1, description="Alias ID from list_aliases")]) -> Any:
         """Delete an alias by ID (needs a read-write API key). Confirm with the user first."""
-        return await api_post(ctx, "delete_alias", f"alias id {alias_id}", "delete", "alias", [alias_id])
+        async def work(token: AccessToken) -> Any:
+            ip = _client_ip(ctx)
+            # mailcow answers a delete of an unknown ID with access_denied: look it up first
+            found = await api.get(token.token, ip, "alias", str(alias_id))
+            if not (isinstance(found, dict) and found.get("address")):
+                raise ApiError(f"Alias {alias_id} not found")
+            return await api.post(token.token, ip, "delete", "alias", [alias_id])
+        return await run(ctx, KIND_API, "delete_alias", f"alias id {alias_id}", work)
 
     return mcp, audit
