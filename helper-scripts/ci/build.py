@@ -2,8 +2,8 @@
 """Build steps of the maintenance CI (.github/workflows/maintenance_ci.yml).
 
 plan      images a pull request needs, fails on broken tag rules and on tags that exist already
-build     builds one image for one architecture and pushes it to ghcr.io/<owner>/ci
-manifest  joins both architectures of an image into one manifest list
+build     builds one image for one architecture and pushes it to ghcr.io/<owner>/ci (--load: local only)
+manifest  joins both architectures of an image into one manifest list, --source annotates its sources
 pull      pulls the tested images and tags them with their names from docker-compose.yml
 
 External programs get argument lists, never a shell. Registry credentials come from
@@ -52,16 +52,12 @@ def contexts(root, name, names):
     base = os.path.join(root, images.DOCKERFILES)
     with open(os.path.join(base, name, "Dockerfile"), encoding="utf-8") as f:
         dockerfile = f.read()
-    found = []
-    for entry in sorted(os.listdir(base)):
-        if entry in names or entry in images.IGNORED_DIRS or not images.NAME_RE.fullmatch(entry):
-            continue
-        if os.path.isdir(os.path.join(base, entry)) and images.uses_context(dockerfile, entry):
-            found.append(entry)
-    return found
+    dirs = [entry for entry in os.listdir(base) if os.path.isdir(os.path.join(base, entry))]
+    return images.shared_contexts(dockerfile, dirs, names)
 
 
-def build(root, name, arch, owner, sha, builder, run=subprocess.run):
+def build(root, name, arch, owner, sha, builder, run=subprocess.run, push=True):
+    """Pushes the image by digest (OCI media types, manifest() annotates the list), or with push=False loads it."""
     valid(images.NAME_RE, name, "image name")
     valid(images.NAME_RE, builder, "builder")
     valid(SHA_RE, sha, "commit")
@@ -76,22 +72,27 @@ def build(root, name, arch, owner, sha, builder, run=subprocess.run):
         metadata = os.path.join(tmp, "metadata.json")
         argv = ["docker", "buildx", "build", "--builder", builder, "--progress", "plain", "--pull", "--no-cache",
                 "--provenance=false", "--platform", f"linux/{arch}", "--tag", target, "--metadata-file", metadata,
-                "--push"]
+                "--output", "type=registry,oci-mediatypes=true" if push else "type=docker"]
         for context in contexts(root, name, names):
             argv += ["--build-context", f"{context}={images.DOCKERFILES}/{context}"]
         argv.append(f"{images.DOCKERFILES}/{name}")
         if run(argv, cwd=root).returncode != 0:
             raise Error(f"building {name} for {arch} failed")
+        if not push:
+            return {"name": name, "arch": arch, "image": target}
         with open(metadata, encoding="utf-8") as f:
             digest = json.load(f).get("containerimage.digest")
     return {"name": name, "arch": arch, "digest": valid(images.DIGEST_RE, digest, f"digest of {name} for {arch}")}
 
 
 def manifest(name, tag, owner, sha, builds, user=None, password=None, run=images.run,
-             digest_of=images.registry_digest):
+             digest_of=images.registry_digest, source=None):
     valid(images.NAME_RE, name, "image name")
     valid(images.TAG_RE, tag, f"tag of {name}")
     valid(SHA_RE, sha, "commit")
+    annotate = []
+    if source is not None:
+        annotate = ["--annotation", f"index:{images.SOURCE_ANNOTATION}={valid(images.SOURCE_RE, source, 'source')}"]
     digests = {}
     for item in builds:
         if not isinstance(item, dict) or item.get("name") != name or item.get("arch") not in ARCHES \
@@ -102,14 +103,17 @@ def manifest(name, tag, owner, sha, builds, user=None, password=None, run=images
         raise Error(f"{name} was built for {sorted(digests)}, expected {list(ARCHES)}")
     repo = ci_repo(owner)
     target = f"{repo}:{name}-{sha}"
-    code, out = run(["docker", "buildx", "imagetools", "create", "--tag", target,
+    code, out = run(["docker", "buildx", "imagetools", "create", *annotate, "--tag", target,
                      *[f"{repo}@{digests[arch]}" for arch in ARCHES]], timeout=900)
     if code != 0:
         raise Error(f"creating {target} failed: {out.strip()[-500:]}")
     digest = digest_of(target, user, password)
     if digest is None:
         raise Error(f"{target} is missing after the push")
-    return {"name": name, "tag": tag, "digest": digest, "amd64": f"{repo}@{digests['amd64']}"}
+    result = {"name": name, "tag": tag, "digest": digest, "amd64": f"{repo}@{digests['amd64']}"}
+    if source is not None:
+        result["source"] = source
+    return result
 
 
 def read_images(path):
@@ -162,10 +166,12 @@ def main(argv=None):
     p.add_argument("--sha", required=True)
     p.add_argument("--builder", required=True)
     p.add_argument("--output", required=True)
+    p.add_argument("--load", action="store_true", help="load the image into the local Docker instead of pushing it")
     p = sub.add_parser("manifest")
     p.add_argument("--name", required=True)
     p.add_argument("--tag", required=True)
     p.add_argument("--sha", required=True)
+    p.add_argument("--source", help="fingerprint of the sources, see images.image_source")
     p.add_argument("--output", required=True)
     p.add_argument("builds", nargs="+", help="output files of build")
     p = sub.add_parser("pull")
@@ -188,7 +194,7 @@ def main(argv=None):
             write_github("GITHUB_STEP_SUMMARY", "| Image | Published | New |\n|---|---|---|\n" + rows
                          if builds else "No image changes.\n")
         elif args.command == "build":
-            result = build(root, args.name, args.arch, owner, args.sha, args.builder)
+            result = build(root, args.name, args.arch, owner, args.sha, args.builder, push=not args.load)
             with open(args.output, "w", encoding="utf-8") as f:
                 json.dump(result, f)
         elif args.command == "manifest":
@@ -196,7 +202,7 @@ def main(argv=None):
             for path in args.builds:
                 with open(path, encoding="utf-8") as f:
                     builds.append(json.load(f))
-            result = manifest(args.name, args.tag, owner, args.sha, builds, user, password)
+            result = manifest(args.name, args.tag, owner, args.sha, builds, user, password, source=args.source)
             with open(args.output, "w", encoding="utf-8") as f:
                 json.dump(result, f)
             print(json.dumps(result))

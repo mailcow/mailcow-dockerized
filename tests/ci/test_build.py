@@ -79,8 +79,16 @@ class BuildTest(unittest.TestCase):
         self.assertEqual(argv[argv.index("--tag") + 1], f"ghcr.io/owner/ci:nginx-{SHA}-arm64")
         self.assertIn("--no-cache", argv)
         self.assertIn("--provenance=false", argv)
+        self.assertEqual(argv[argv.index("--output") + 1], "type=registry,oci-mediatypes=true")
         self.assertNotIn("--build-context", argv)
         self.assertEqual(argv[-1], "data/Dockerfiles/nginx")
+
+    def test_load_keeps_the_image_local(self):
+        result = build.build(self.root, "nginx", "amd64", "owner", SHA, "mailcow-ci", self.fake_run(digest=None),
+                             push=False)
+        self.assertEqual(result, {"name": "nginx", "arch": "amd64", "image": f"ghcr.io/owner/ci:nginx-{SHA}-amd64"})
+        argv = self.calls[0][0]
+        self.assertEqual(argv[argv.index("--output") + 1], "type=docker")
 
     def test_shared_contexts_are_passed(self):
         build.build(self.root, "acme", "amd64", "owner", SHA, "mailcow-ci", self.fake_run())
@@ -118,6 +126,24 @@ class ManifestTest(unittest.TestCase):
         self.assertEqual(result, {"name": "nginx", "tag": "1.30.8-1", "digest": D3, "amd64": f"ghcr.io/owner/ci@{D1}"})
         self.assertEqual(calls, [["docker", "buildx", "imagetools", "create", "--tag", f"ghcr.io/owner/ci:nginx-{SHA}",
                                   f"ghcr.io/owner/ci@{D1}", f"ghcr.io/owner/ci@{D2}"]])
+
+    def test_annotates_the_sources(self):
+        calls = []
+
+        def run(argv, timeout=None):
+            calls.append(argv)
+            return 0, ""
+
+        source = "f" * 64
+        result = build.manifest("nginx", "1.30.8-1", "owner", SHA, self.BUILDS, run=run,
+                                digest_of=lambda image, user, password: D3, source=source)
+        self.assertEqual(result["source"], source)
+        self.assertEqual(calls[0][4:8], ["--annotation", f"index:org.mailcow.source={source}", "--tag",
+                                         f"ghcr.io/owner/ci:nginx-{SHA}"])
+        for bad in ("F" * 64, "f" * 63, "x=y"):
+            with self.assertRaises(images.Error):
+                build.manifest("nginx", "1.30.8-1", "owner", SHA, self.BUILDS, run=run, digest_of=None, source=bad)
+        self.assertEqual(len(calls), 1)
 
     def test_rejects_incomplete_or_foreign_builds(self):
         def run(argv, timeout=None):

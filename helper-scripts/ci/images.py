@@ -9,6 +9,7 @@ against strict patterns before they are used.
 
 import argparse
 import base64
+import hashlib
 import json
 import os
 import re
@@ -23,12 +24,17 @@ DOCKERFILES = "data/Dockerfiles"
 REGISTRY = "ghcr.io/mailcow"
 # Built by their own workflows, not part of docker-compose.yml.
 IGNORED_DIRS = {"backup"}
+# Annotation of the manifest list: fingerprint of the sources an image was built from, see image_source.
+SOURCE_ANNOTATION = "org.mailcow.source"
+MAX_MANIFEST = 1024 * 1024
 
 NAME_RE = re.compile(r"[a-z0-9][a-z0-9._-]*")
 TAG_RE = re.compile(r"[A-Za-z0-9_][A-Za-z0-9._-]{0,127}")
 VERSION_RE = re.compile(r"\d+(?:\.\d+)+")
 REF_RE = re.compile(r"[A-Za-z0-9_][A-Za-z0-9._/-]*")
 DIGEST_RE = re.compile(r"sha256:[0-9a-f]{64}")
+SOURCE_RE = re.compile(r"[0-9a-f]{64}")
+OBJECT_RE = re.compile(r"[0-9a-f]{40}(?:[0-9a-f]{24})?")
 IMAGE_RE = re.compile(
     r"(?P<repo>ghcr\.io/(?P<path>[a-z0-9][a-z0-9._-]*/[a-z0-9][a-z0-9._-]*))"
     r"(?::(?P<tag>[A-Za-z0-9_][A-Za-z0-9._-]{0,127}))?(?:@(?P<digest>sha256:[0-9a-f]{64}))?"
@@ -208,6 +214,38 @@ def uses_context(dockerfile, context):
     return re.search(rf"(?im)(?:--from={ctx}(?![\w.-])|^\s*FROM\s+{ctx}(?![\w.-]))", dockerfile) is not None
 
 
+def shared_contexts(dockerfile, dirs, names):
+    """Folders below data/Dockerfiles that are no image and that a Dockerfile uses as build context (COPY --from=pm)."""
+    return [d for d in sorted(dirs) if d not in names and d not in IGNORED_DIRS and NAME_RE.fullmatch(d)
+            and uses_context(dockerfile, d)]
+
+
+def dockerfile_trees(repo, ref):
+    """{folder: git tree} of the folders below data/Dockerfiles at a git ref."""
+    valid(REF_RE, ref, "git ref")
+    trees = {}
+    for entry in git(repo, "ls-tree", "-z", f"{ref}:{DOCKERFILES}").split("\0"):
+        meta, _, path = entry.partition("\t")
+        fields = meta.split(" ")
+        if len(fields) == 3 and fields[1] == "tree" and NAME_RE.fullmatch(path):
+            trees[path] = valid(OBJECT_RE, fields[2], f"tree of {DOCKERFILES}/{path}")
+    return trees
+
+
+def image_source(repo, ref, name, names, trees=None):
+    """Fingerprint of what a build of an image reads at a git ref.
+
+    It covers the git trees of the folder of the image and of the shared contexts it uses.
+    """
+    valid(NAME_RE, name, "image name")
+    trees = dockerfile_trees(repo, ref) if trees is None else trees
+    if name not in trees:
+        raise Error(f"{DOCKERFILES}/{name} is missing in {ref}")
+    dockerfile = git_show(repo, ref, f"{DOCKERFILES}/{name}/Dockerfile")
+    parts = [name] + shared_contexts(dockerfile, trees, names)
+    return hashlib.sha256("".join(f"{part} {trees[part]}\n" for part in parts).encode()).hexdigest()
+
+
 def detect(repo, base, head):
     """Images to build for the changes of head since it branched off base, and broken tag rules.
 
@@ -261,8 +299,8 @@ def image_version(name, image, dockerfile=None):
     return valid(VERSION_RE, match.group(1), f"version of {name}")
 
 
-def registry_digest(image, user=None, password=None, opener=urllib.request.urlopen):
-    """Digest of ghcr.io/<owner>/<name>:<tag>, None if the tag does not exist."""
+def registry_manifest(image, user=None, password=None, opener=urllib.request.urlopen, method="HEAD"):
+    """Digest of ghcr.io/<owner>/<name>:<tag> and, with GET, its manifest. None if the tag does not exist."""
     valid(IMAGE_RE, image, "image")
     match = IMAGE_RE.fullmatch(image)
     if not match.group("tag") or match.group("digest"):
@@ -282,17 +320,48 @@ def registry_digest(image, user=None, password=None, opener=urllib.request.urlop
         raise Error(f"ghcr.io sent no token for {path}")
     request = urllib.request.Request(
         f"https://ghcr.io/v2/{path}/manifests/{match.group('tag')}",
-        method="HEAD",
+        method=method,
         headers={"Authorization": f"Bearer {token}", "Accept": MANIFEST_TYPES},
     )
     try:
         with opener(request, timeout=30) as response:
             digest = response.headers.get("Docker-Content-Digest")
+            body = response.read(MAX_MANIFEST + 1) if method == "GET" else None
     except urllib.error.HTTPError as e:
         if e.code == 404:
             return None
         raise Error(f"ghcr.io answered HTTP {e.code} for {image}")
-    return valid(DIGEST_RE, digest, f"digest of {image}")
+    digest = valid(DIGEST_RE, digest, f"digest of {image}")
+    if body is None:
+        return digest, None
+    if len(body) > MAX_MANIFEST or "sha256:" + hashlib.sha256(body).hexdigest() != digest:
+        raise Error(f"the manifest of {image} does not match its digest")
+    try:
+        manifest = json.loads(body)
+    except ValueError:
+        manifest = None
+    if not isinstance(manifest, dict):
+        raise Error(f"the manifest of {image} is no JSON object")
+    return digest, manifest
+
+
+def registry_digest(image, user=None, password=None, opener=urllib.request.urlopen):
+    """Digest of ghcr.io/<owner>/<name>:<tag>, None if the tag does not exist."""
+    found = registry_manifest(image, user, password, opener)
+    return found[0] if found else None
+
+
+def registry_annotations(image, user=None, password=None, opener=urllib.request.urlopen):
+    """Digest and annotations of the manifest (list) of an image tag in ghcr.io, None if the tag does not exist."""
+    found = registry_manifest(image, user, password, opener, "GET")
+    if found is None:
+        return None
+    digest, manifest = found
+    annotations = manifest.get("annotations", {})
+    if not isinstance(annotations, dict):
+        raise Error(f"unexpected annotations of {image}")
+    return {"digest": digest,
+            "annotations": {k: v for k, v in annotations.items() if isinstance(k, str) and isinstance(v, str)}}
 
 
 def main(argv=None):

@@ -6,7 +6,8 @@ a maintainer approves, and a workflow publishes the tested images. A maintainer 
 and opens the back-merge into `staging`. With the repository variable `MAINT_AUTO_MERGE` set to `true` the workflow
 does these steps as well. A human always decides about the merge into `master`.
 
-Features and larger changes still go through `staging`.
+Features and larger changes still go through `staging`. Its images are built and published automatically
+as well, see [Staging images](#staging-images).
 
 ## Sources of maintenance pull requests
 
@@ -71,7 +72,7 @@ When the updates can wait, set the label `staging` on the pull request of the bo
 hour the bot works its updates out again against `staging`, writes them as one commit on top of `staging` into the
 branch `maint/updates-staging`, opens or updates the pull request against `staging` and closes its pull request
 against `master` with a link. A second move puts the updates of both into `maint/updates-staging`, written anew on
-top of `staging`. Merge that pull request like any other into `staging`.
+top of `staging`. Merge that pull request like any other into `staging`, `staging_images.yml` builds its images.
 
 - Publish never takes a pull request with the label `staging`. `hold`, a draft or a fix by hand stop the move,
   on both pull requests.
@@ -96,8 +97,9 @@ The new tag must not exist in ghcr.io yet.
 `python3 helper-scripts/ci/images.py next-tag --name <image> --tag <current> [--version <version>]` computes the next tag,
 `set-tag` writes it into `docker-compose.yml`.
 
-Tags published from `master` are taken. Before the images of a release are built from `staging`, check that its new tags
-do not exist yet (`python3 helper-scripts/ci/images.py digest --image ghcr.io/mailcow/<image>:<tag>` prints `null`).
+Tags that `master` uses are released and never change. `staging` gives a changed image a tag newer than the one of
+`master` and may keep that tag while it changes the image further, see [Staging images](#staging-images).
+A maintenance pull request needs a tag that does not exist in ghcr.io yet.
 A conflict at an image tag in the back-merge means both sides changed the image: keep the change of `staging`
 and give it a tag above both.
 
@@ -113,6 +115,28 @@ Runs for pull requests against `master` from branches `maint/*` of this reposito
 
 `helper-scripts/dev_tests/run_stack_test.sh` runs the stack test locally in a throwaway Docker daemon,
 `helper-scripts/dev_tests/run_ci_unit_tests.sh` the unit tests of the CI helpers.
+
+## Staging images
+
+A tag in `docker-compose.yml` of `staging` that `master` does not use is open: it has to be newer than the tag of
+`master` (`1.99` -> `2.00`, `1.30.7-1` -> `1.30.9-1`), and `staging` builds it again whenever the sources of the
+image change, until a release brings it to `master`. The sources are the git trees of `data/Dockerfiles/<image>`
+and of the shared build contexts the Dockerfile uses (`pm`). Their fingerprint is stored in the annotation
+`org.mailcow.source` of the manifest list.
+
+1. `staging_check.yml`, for every pull request against `staging`, also from forks: tag rules against `master` and a
+   test build (amd64 and arm64, not pushed) with the version check of every image whose tag or sources the pull
+   request changes.
+2. `staging_images.yml`, after every push to `staging`: builds the open tags that are missing in ghcr.io or carry
+   other sources, for amd64 and arm64 into `ghcr.io/<owner>/ci`, checks the versions (ClamAV test scan for clamd),
+   tests the complete stack and lists the images in the artifact `images`. Rule errors stop the run.
+   Started by hand with `refresh` it builds every open tag again, for example to pick up fresh packages.
+3. `staging_publish.yml` runs from `master` afterwards (environment `release`) and copies these images by digest
+   to `ghcr.io/mailcow/<image>:<tag>`. It leaves out an image when `staging` moved on (other tag, other sources)
+   or `master` uses the tag. A tag of a new image that exists but was not built by `staging` stays untouched.
+
+Before a release: start `staging_images.yml` with `refresh`, wait for `Staging publish`, then merge `staging` into
+`master`. From then on `master` uses these tags and they stay as they are.
 
 ## Publish
 

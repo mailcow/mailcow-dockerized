@@ -738,7 +738,8 @@ def render_body(items, held, ci_failed=False, skipped=()):
 
 def staging_body(items):
     lines = ["Updates of the maintenance bot, moved here from its pull request against master with the label "
-             "`staging` (see `.github/MAINTENANCE.md`). They come with the next release.", ""]
+             "`staging` (see `.github/MAINTENANCE.md`). They come with the next release, "
+             "`staging_images.yml` builds the images after the merge.", ""]
     lines += item_lines(items)
     lines += ["", "When the label `staging` moves more updates, the bot writes this branch anew on top of `staging`. "
               "The label `hold` stops that."]

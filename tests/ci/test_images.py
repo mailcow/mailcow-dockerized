@@ -1,4 +1,5 @@
 import contextlib
+import hashlib
 import io
 import json
 import os
@@ -247,6 +248,39 @@ class RegistryTest(unittest.TestCase):
             with self.assertRaises(images.Error):
                 images.registry_digest(image, opener=None)
 
+    def index_opener(self, body, digest=None, error=None):
+        calls = []
+
+        def opener(request, timeout):
+            calls.append(request)
+            if "/token?" in request.full_url:
+                return FakeResponse(json.dumps({"token": "t"}).encode())
+            if error:
+                raise error
+            return FakeResponse(body, {"Docker-Content-Digest": digest or "sha256:" + hashlib.sha256(body).hexdigest()})
+        return opener, calls
+
+    def test_annotations_of_a_manifest_list(self):
+        body = json.dumps({"mediaType": "application/vnd.oci.image.index.v1+json", "manifests": [],
+                           "annotations": {"org.mailcow.source": "a" * 64, "n": 1}}).encode()
+        opener, calls = self.index_opener(body)
+        digest = "sha256:" + hashlib.sha256(body).hexdigest()
+        self.assertEqual(images.registry_annotations("ghcr.io/mailcow/nginx:1.30.9-1", opener=opener),
+                         {"digest": digest, "annotations": {"org.mailcow.source": "a" * 64}})
+        self.assertEqual(calls[1].get_method(), "GET")
+        opener, _ = self.index_opener(json.dumps({"manifests": []}).encode())
+        found = images.registry_annotations("ghcr.io/mailcow/nginx:1.30.9-1", opener=opener)
+        self.assertEqual(found["annotations"], {})
+        opener, _ = self.index_opener(b"", error=http_error(404))
+        self.assertIsNone(images.registry_annotations("ghcr.io/mailcow/nginx:1.30.9-1", opener=opener))
+
+    def test_manifest_has_to_match_its_digest(self):
+        for body, digest in ((b'{"annotations": {}}', DIGEST_A), (b"[]", None), (b"x", None),
+                             (b'{"annotations": []}', None), (b" " * (images.MAX_MANIFEST + 1), None)):
+            opener, _ = self.index_opener(body, digest)
+            with self.assertRaises(images.Error):
+                images.registry_annotations("ghcr.io/mailcow/nginx:1.30.9-1", opener=opener)
+
 
 DIGEST_A = "sha256:" + "a" * 64
 
@@ -351,6 +385,43 @@ class DetectTest(unittest.TestCase):
         for base, head in (("--output=/tmp/x", "HEAD"), ("HEAD", "-p"), ("HEAD~1", "HEAD")):
             with self.assertRaises(images.Error):
                 images.detect(self.repo, base, head)
+
+
+class SourceTest(DetectTest):
+    NAMES = {"nginx", "acme", "unbound"}
+
+    def source(self, name, ref="HEAD"):
+        return images.image_source(self.repo, ref, name, self.NAMES)
+
+    def test_trees_of_the_folders(self):
+        trees = images.dockerfile_trees(self.repo, "HEAD")
+        self.assertEqual(sorted(trees), ["acme", "backup", "nginx", "pm", "unbound"])
+        self.assertEqual(trees["pm"], self.git("rev-parse", "HEAD:data/Dockerfiles/pm").strip())
+
+    def test_source_follows_the_folder_and_the_shared_contexts(self):
+        before = {name: self.source(name) for name in self.NAMES}
+        self.assertTrue(all(images.SOURCE_RE.fullmatch(source) for source in before.values()))
+        self.write("data/Dockerfiles/pm/requirements.txt", "redis==7\n")
+        self.write("data/Dockerfiles/backup/Dockerfile", "FROM debian:trixie\n")
+        self.write("data/conf/nginx/site.conf", "x\n")
+        self.commit()
+        self.assertEqual({name: self.source(name) == before[name] for name in self.NAMES},
+                         {"acme": False, "nginx": True, "unbound": True})
+        self.write("data/Dockerfiles/nginx/extra.conf", "x\n")
+        self.commit()
+        self.assertNotEqual(self.source("nginx"), before["nginx"])
+        self.assertEqual(self.source("unbound", self.base), before["unbound"])
+
+    def test_missing_folder_and_refs(self):
+        with self.assertRaises(images.Error):
+            images.image_source(self.repo, "HEAD", "olefy", self.NAMES)
+        for ref in ("--output=/tmp/x", "HEAD~1"):
+            with self.assertRaises(images.Error):
+                images.dockerfile_trees(self.repo, ref)
+
+    def test_shared_contexts(self):
+        dockerfile = "FROM alpine\nCOPY --from=pm a /a\nCOPY --from=nginx b /b\nCOPY --from=backup c /c\n"
+        self.assertEqual(images.shared_contexts(dockerfile, ["pm", "nginx", "backup", "pmx", "Bad"], {"nginx"}), ["pm"])
 
 
 if __name__ == "__main__":

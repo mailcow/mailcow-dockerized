@@ -1,0 +1,201 @@
+#!/usr/bin/env python3
+"""Images of staging (.github/workflows/staging_check.yml, staging_images.yml and staging_publish.yml).
+
+A tag that master uses is released and never changes. Every other tag in docker-compose.yml of staging is open
+until a release: it has to be newer than the tag of master, and staging builds it again when its sources change.
+
+check    tag rules for the images a pull request against staging changes, and the images to test build
+plan     open tags of staging that need a build: missing in ghcr.io, built from other sources, or all (--refresh)
+publish  copies the images a run of staging_images.yml built to their tags, after checking each one against the
+         current staging and master
+
+External programs get argument lists, never a shell. Values from outside are checked against strict patterns.
+Registry credentials come from REGISTRY_USER and REGISTRY_PASSWORD, the owner from GITHUB_REPOSITORY.
+"""
+
+import argparse
+import json
+import os
+import subprocess
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import build  # noqa: E402
+import images  # noqa: E402
+import publish  # noqa: E402
+
+
+class Error(Exception):
+    pass
+
+
+def survey(repo, master, ref):
+    """The mailcow images of ref, measured against master: {name: {"tag", "master", "source", "error"}}.
+
+    A tag that master uses is released, the folder of the image has to be the one of master then.
+    Any other tag is open and has to be newer than the tag of master.
+    """
+    released = images.compose_images(images.git_show(repo, master, images.COMPOSE))
+    tags = images.compose_images(images.git_show(repo, ref, images.COMPOSE))
+    trees, master_trees = images.dockerfile_trees(repo, ref), images.dockerfile_trees(repo, master)
+    found = {}
+    for name, tag in sorted(tags.items()):
+        old = released.get(name)
+        entry = {"tag": tag, "master": old, "source": None, "error": None}
+        found[name] = entry
+        if name not in trees:
+            entry["error"] = f"{images.REGISTRY}/{name} has no folder {images.DOCKERFILES}/{name}"
+            continue
+        entry["source"] = images.image_source(repo, ref, name, tags, trees)
+        if tag == old:
+            if name not in master_trees or \
+                    entry["source"] != images.image_source(repo, master, name, released, master_trees):
+                entry["error"] = (f"{images.DOCKERFILES}/{name} differs from master, which released "
+                                  f"{images.REGISTRY}/{name}:{tag}, staging needs a newer tag")
+        elif old is not None and not images.newer_tag(tag, old):
+            entry["error"] = f"{images.REGISTRY}/{name}:{tag} has to be newer than {old}, the tag of master"
+    return found
+
+
+def check(repo, master, base, head):
+    """Images a pull request changes, their tag or sources differ from base. Returns (images to build, errors)."""
+    before = survey(repo, master, base)
+    builds, errors = [], []
+    for name, entry in survey(repo, master, head).items():
+        old = before.get(name) or {}
+        if (old.get("tag"), old.get("source")) == (entry["tag"], entry["source"]):
+            continue
+        if entry["error"]:
+            errors.append(entry["error"])
+        elif entry["tag"] != entry["master"]:
+            builds.append({"name": name, "tag": entry["tag"]})
+    return builds, errors
+
+
+def final_image(owner, name, tag):
+    return f"ghcr.io/{images.valid(images.NAME_RE, owner, 'owner')}/{name}:{tag}"
+
+
+def built_by_staging(found):
+    return found is not None and images.SOURCE_ANNOTATION in found["annotations"]
+
+
+def plan(repo, master, head, owner, refresh=False, user=None, password=None, lookup=images.registry_annotations):
+    """Open tags of head to build: missing, built from other sources, or all with refresh.
+
+    A tag of a new image that exists but was not built by staging stays untouched, it may come from an old release.
+    """
+    builds, errors = [], []
+    for name, entry in survey(repo, master, head).items():
+        if entry["error"]:
+            errors.append(entry["error"])
+            continue
+        if entry["tag"] == entry["master"]:
+            continue
+        final = final_image(owner, name, entry["tag"])
+        found = lookup(final, user, password)
+        if found is not None and entry["master"] is None and not built_by_staging(found):
+            errors.append(f"{final} exists and was not built by staging, {name} needs another tag")
+            continue
+        if refresh or found is None or found["annotations"].get(images.SOURCE_ANNOTATION) != entry["source"]:
+            builds.append({"name": name, "tag": entry["tag"], "source": entry["source"]})
+    return builds, errors
+
+
+def read_items(path):
+    """images.json of a run of staging_images.yml: [{"name", "tag", "digest", "source"}]."""
+    items = build.read_images(path)
+    for item in items:
+        images.valid(images.SOURCE_RE, item.get("source"), f"source of {item['name']}")
+    if len({item["name"] for item in items}) != len(items):
+        raise Error(f"{path} lists an image twice")
+    return items
+
+
+def publish_items(repo, master, staging, items, owner, user=None, password=None, run=images.run,
+                  lookup=images.registry_annotations, digest_of=images.registry_digest):
+    """Copies the images of a staging run by digest to their open tags. Returns the copied images.
+
+    An image is left out when staging moved on: other tag, other sources, or master uses the tag now.
+    """
+    current = survey(repo, master, staging)
+    copied = []
+    for item in items:
+        final = final_image(owner, item["name"], item["tag"])
+        entry = current.get(item["name"])
+        found = None
+        if entry is None or entry["tag"] != item["tag"]:
+            why = "staging does not use this tag any more"
+        elif entry["error"]:
+            why = entry["error"]
+        elif entry["tag"] == entry["master"]:
+            why = "master uses this tag, it is released"
+        elif entry["source"] != item["source"]:
+            why = "staging has other sources now, a later run builds them"
+        else:
+            found = lookup(final, user, password)
+            why = None
+            if found is not None and entry["master"] is None and not built_by_staging(found):
+                why = "the tag exists and was not built by staging"
+        if why:
+            print(f"{final} left out: {why}")
+            continue
+        if found is None or found["digest"] != item["digest"]:
+            source = f"ghcr.io/{owner}/ci@{item['digest']}"
+            code, out = run(["docker", "buildx", "imagetools", "create", "--tag", final, source], timeout=900)
+            if code != 0:
+                raise Error(f"copying {source} to {final} failed: {out.strip()[-500:]}")
+            digest = digest_of(final, user, password)
+            if digest != item["digest"]:
+                raise Error(f"{final} has digest {digest}, the run tested {item['digest']}")
+        print(f"{final} = {item['digest']}")
+        copied.append(final)
+    return copied
+
+
+def report(builds, errors, what):
+    for error in errors:
+        print(f"error: {error}", file=sys.stderr)
+    rows = "".join(f"| {b['name']} | {b['tag']} |\n" for b in builds)
+    build.write_github("GITHUB_STEP_SUMMARY", "".join(f"Error: {e}\n\n" for e in errors) +
+                       (f"| Image | {what} |\n|---|---|\n" + rows if builds else "No image to build.\n"))
+    build.write_github("GITHUB_OUTPUT", f"images={json.dumps(builds)}\ncount={len(builds)}\n")
+    print(json.dumps(builds))
+    return 1 if errors else 0
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    sub = parser.add_subparsers(dest="command", required=True)
+    p = sub.add_parser("check")
+    p.add_argument("--master", required=True)
+    p.add_argument("--base", required=True)
+    p.add_argument("--head", required=True)
+    p = sub.add_parser("plan")
+    p.add_argument("--master", required=True)
+    p.add_argument("--head", required=True)
+    p.add_argument("--refresh", action="store_true", help="build every open tag again")
+    p = sub.add_parser("publish")
+    p.add_argument("--master", required=True)
+    p.add_argument("--staging", required=True)
+    p.add_argument("--images", required=True, help="images.json of the run of staging_images.yml")
+    args = parser.parse_args(argv)
+    root = os.getcwd()
+    user, password = os.environ.get("REGISTRY_USER"), os.environ.get("REGISTRY_PASSWORD")
+
+    try:
+        if args.command == "check":
+            return report(*check(root, args.master, args.base, args.head), "Test build")
+        owner = build.owner_from_env()
+        if args.command == "plan":
+            return report(*plan(root, args.master, args.head, owner, args.refresh, user, password), "Open tag")
+        copied = publish_items(root, args.master, args.staging, read_items(args.images), owner, user, password)
+        publish.summary("Published: " + (", ".join(copied) or "nothing"))
+    except (Error, build.Error, images.Error, OSError, ValueError, subprocess.TimeoutExpired) as e:
+        print(f"error: {e}", file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

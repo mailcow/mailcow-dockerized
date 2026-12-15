@@ -1,0 +1,207 @@
+name: Staging images
+
+# After every push to staging: builds the open tags of staging (tags master does not use) that are missing in
+# ghcr.io/<owner> or were built from other sources, for amd64 and arm64 into ghcr.io/<owner>/ci, checks them, tests
+# the complete stack and lists them in the artifact "images". staging_publish.yml copies them from master to their
+# tags. Started by hand with "refresh" it builds every open tag again, for example before a release.
+# See .github/MAINTENANCE.md. Values reach scripts only through env, never through ${{ }} in run.
+
+on:
+  push:
+    branches: [ "staging" ]
+  workflow_dispatch:
+    inputs:
+      refresh:
+        description: Build every open tag again (fresh packages, for example before a release)
+        type: boolean
+        default: false
+
+permissions: {}
+
+concurrency:
+  group: staging-images
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  plan:
+    if: github.ref == 'refs/heads/staging'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      packages: read
+    outputs:
+      images: ${{ steps.plan.outputs.images }}
+      count: ${{ steps.plan.outputs.count }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Open tags to build
+        id: plan
+        env:
+          REFRESH: ${{ inputs.refresh && 'true' || 'false' }}
+          REGISTRY_USER: ${{ github.actor }}
+          REGISTRY_PASSWORD: ${{ github.token }}
+        run: |
+          refresh=()
+          if [ "${REFRESH}" = "true" ]; then
+            refresh=(--refresh)
+          fi
+          python3 helper-scripts/ci/staging.py plan --master origin/master --head HEAD "${refresh[@]}"
+
+  build:
+    needs: plan
+    if: needs.plan.outputs.count != '0'
+    name: build ${{ matrix.image.name }} ${{ matrix.arch }}
+    strategy:
+      fail-fast: false
+      matrix:
+        image: ${{ fromJSON(needs.plan.outputs.images) }}
+        arch: [ amd64, arm64 ]
+    runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-latest' }}
+    timeout-minutes: 180
+    permissions:
+      contents: read
+      packages: write
+    env:
+      NAME: ${{ matrix.image.name }}
+      ARCH: ${{ matrix.arch }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Log in to ghcr.io
+        env:
+          TOKEN: ${{ github.token }}
+        run: docker login ghcr.io -u "${GITHUB_ACTOR}" --password-stdin <<< "${TOKEN}"
+      - name: Build
+        run: |
+          docker buildx create --name mailcow-ci --driver docker-container > /dev/null
+          python3 helper-scripts/ci/build.py build --name "${NAME}" --arch "${ARCH}" --sha "${GITHUB_SHA}" \
+            --builder mailcow-ci --output "build-${NAME}-${ARCH}.json"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: build-${{ matrix.image.name }}-${{ matrix.arch }}
+          path: build-${{ matrix.image.name }}-${{ matrix.arch }}.json
+          if-no-files-found: error
+          overwrite: true
+      - name: Log out
+        if: always()
+        run: docker logout ghcr.io
+
+  image:
+    needs: [ plan, build ]
+    name: image ${{ matrix.image.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        image: ${{ fromJSON(needs.plan.outputs.images) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      packages: write
+    env:
+      NAME: ${{ matrix.image.name }}
+      TAG: ${{ matrix.image.tag }}
+      SOURCE: ${{ matrix.image.source }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: build-${{ matrix.image.name }}-amd64
+          path: builds
+      - uses: actions/download-artifact@v8
+        with:
+          name: build-${{ matrix.image.name }}-arm64
+          path: builds
+      - name: Log in to ghcr.io
+        env:
+          TOKEN: ${{ github.token }}
+        run: docker login ghcr.io -u "${GITHUB_ACTOR}" --password-stdin <<< "${TOKEN}"
+      - name: Manifest list
+        env:
+          REGISTRY_USER: ${{ github.actor }}
+          REGISTRY_PASSWORD: ${{ github.token }}
+        run: |
+          python3 helper-scripts/ci/build.py manifest --name "${NAME}" --tag "${TAG}" --sha "${GITHUB_SHA}" \
+            --source "${SOURCE}" --output "image-${NAME}.json" \
+            "builds/build-${NAME}-amd64.json" "builds/build-${NAME}-arm64.json"
+          echo "AMD64=$(jq -r .amd64 "image-${NAME}.json")" >> "${GITHUB_ENV}"
+      - name: Version in the tag
+        run: python3 helper-scripts/ci/images.py check-version --name "${NAME}" --image "${AMD64}" --tag "${TAG}"
+      - name: ClamAV
+        if: matrix.image.name == 'clamd'
+        run: helper-scripts/ci/stack_test.sh clamav "${AMD64}"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: image-${{ matrix.image.name }}
+          path: image-${{ matrix.image.name }}.json
+          if-no-files-found: error
+          overwrite: true
+      - name: Log out
+        if: always()
+        run: docker logout ghcr.io
+
+  images:
+    needs: [ plan, image ]
+    if: ${{ !cancelled() && needs.plan.result == 'success' && (needs.plan.outputs.count == '0' || needs.image.result == 'success') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions: {}
+    steps:
+      - uses: actions/download-artifact@v8
+        if: needs.plan.outputs.count != '0'
+        with:
+          pattern: image-*
+          path: images
+          merge-multiple: true
+      - name: Image list
+        run: |
+          mkdir -p images
+          find images -name 'image-*.json' -print0 | xargs -0 -r cat | jq -s 'sort_by(.name)' > images.json
+          cat images.json
+      - uses: actions/upload-artifact@v7
+        with:
+          name: images
+          path: images.json
+          if-no-files-found: error
+          overwrite: true
+
+  stack:
+    needs: [ plan, images ]
+    if: ${{ !cancelled() && needs.images.result == 'success' && needs.plan.outputs.count != '0' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: images
+      - name: Tested images
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          docker login ghcr.io -u "${GITHUB_ACTOR}" --password-stdin <<< "${TOKEN}"
+          python3 helper-scripts/ci/build.py pull --images images.json
+          docker logout ghcr.io
+      - name: Start mailcow
+        run: helper-scripts/ci/stack_test.sh start
+      - name: Check mailcow
+        run: helper-scripts/ci/stack_test.sh check
+      - name: Logs
+        if: failure()
+        run: helper-scripts/ci/stack_test.sh logs
