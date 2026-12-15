@@ -123,6 +123,11 @@ class CheckTest(unittest.TestCase):
             self.assertEqual(outputs, {"ready": "false"}, reviews)
             self.assertIn("no approval", reason)
 
+    def test_label_staging_is_never_published(self):
+        self.gh.add("GET", "/pulls", [pull(labels=["staging"])])
+        outputs, reason = self.run_check()
+        self.assertEqual((outputs, reason), ({"ready": "false"}, "#12: has the label staging, it goes to staging"))
+
     def test_handed_over_pull_requests_wait_for_a_maintainer(self):
         self.gh.add("GET", "/issues/12/comments", [handover_comment()])
         outputs, reason = self.run_check()

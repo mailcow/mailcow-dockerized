@@ -3,7 +3,8 @@ name: Maintenance updates
 # Every hour: patch versions of the components and of the images from Docker Hub, new base images and fixable
 # HIGH and CRITICAL vulnerabilities of the published images. Everything goes into one pull request maint/updates
 # against master (helper-scripts/ci/updates.py, see .github/MAINTENANCE.md). Maintenance CI and the approval of
-# a maintainer follow as for every maintenance pull request. Only the job "pull-request" gets the GitHub App.
+# a maintainer follow as for every maintenance pull request. The label "staging" moves the updates to the pull request
+# maint/updates-staging against staging instead. Only the job "pull-request" gets the GitHub App.
 # All jobs work on the master commit the job "check" started from, collect also reads a checkout of staging.
 
 on:

@@ -33,6 +33,8 @@ BASE_BRANCH = "master"
 BRANCH_PREFIXES = ("maint/",)
 PROTECTED_PATHS = (".github/", "helper-scripts/ci/")
 ALLOWED_ROLES = {"admin", "maintain"}
+# The update bot moves a pull request with this label to staging, it is never published.
+STAGING_LABEL = "staging"
 CI_WORKFLOW = "maintenance_ci.yml"
 MERGE_METHOD = "squash"
 HANDOVER_MARK = "<!-- maintenance publish: images of {sha} published -->"
@@ -161,6 +163,8 @@ class Check:
         valid(BRANCH_RE, pull["head"].get("ref"), "head branch")
         if pull.get("draft"):
             return self.stop("is a draft")
+        if any(label.get("name") == STAGING_LABEL for label in pull.get("labels") or []):
+            return self.stop(f"has the label {STAGING_LABEL}, it goes to staging")
         if pull["base"]["ref"] != BASE_BRANCH:
             return self.stop(f"is no pull request against {BASE_BRANCH}")
         current = self.gh.get(f"/pulls/{number}")
