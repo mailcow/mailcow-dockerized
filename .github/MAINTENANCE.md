@@ -163,7 +163,8 @@ and every hour (minute 47). It looks at all open maintenance pull requests and p
 all of these hold:
 
 - the pull request is open, no draft, against `master`, from a branch `maint/*` of this repository, and it never had
-  another base branch (approvals only count in a new pull request then)
+  another base branch, also not after GitHub moved it because its base branch was deleted (approvals only count in
+  a new pull request then)
 - the last CI run for the push of the head commit to this branch succeeded, with the image list of its first attempt
 - a maintainer (role admin or maintain) approved exactly the head commit. GitHub does not allow approving your own
   pull request, a pull request of a maintainer needs the approval of another one.
@@ -174,7 +175,8 @@ all of these hold:
 Then it:
 
 1. compares the images the pull request needs with the image list of the CI (checked against the digest)
-2. copies these images by digest to `ghcr.io/mailcow/<image>:<tag>` (no second build)
+2. checks the pull request again and copies these images by digest to `ghcr.io/mailcow/<image>:<tag>`
+   (no second build)
 3. checks the pull request once more and merges it (squash), then deletes its `maint/` branch
 4. creates the next release (`2026-12` -> `2026-12a`, `2026-11b` -> `2026-11c`) on the merge commit in `master` with
    the old and new tag of every changed image

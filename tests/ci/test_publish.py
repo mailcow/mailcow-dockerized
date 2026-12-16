@@ -218,18 +218,22 @@ class CheckTest(unittest.TestCase):
         self.assertEqual(check.run()["ready"], "true")
 
     def test_another_base_branch_before_needs_a_new_pull_request(self):
-        self.gh.add("GET", "/issues/12/timeline", [{"event": "reviewed"}, {"event": "base_ref_changed"}])
-        outputs, reason = self.run_check()
-        self.assertEqual((outputs, reason), ({"ready": "false"}, "#12: had another base branch, approvals only "
-                                                                 "count in a new pull request"))
+        for event in ("base_ref_changed", "automatic_base_change_succeeded", "automatic_base_change_failed"):
+            self.gh.add("GET", "/issues/12/timeline", [{"event": "reviewed"}, {"event": event}])
+            outputs, reason = self.run_check()
+            self.assertEqual((outputs, reason), ({"ready": "false"}, "#12: had another base branch, approvals only "
+                                                                     "count in a new pull request"))
 
-    def test_recheck_right_before_the_merge(self):
+    def test_recheck_before_the_copy_and_the_merge(self):
         gh = self.gh.github()
-        self.gh.add("GET", "/issues/12/comments", [handover_comment()])
         publish.recheck(gh, "12", HEAD, LIST)
+        self.gh.add("GET", "/issues/12/comments", [handover_comment()])
+        with self.assertRaisesRegex(publish.Error, f"#12 is not ready any more: images of {HEAD[:12]} are published"):
+            publish.recheck(gh, "12", HEAD, LIST)
+        publish.recheck(gh, "12", HEAD, LIST, auto_merge=True)
         for head, digest in ((OLD, LIST), (HEAD, DIGEST)):
             with self.assertRaisesRegex(publish.Error, "changed after the check"):
-                publish.recheck(gh, "12", head, digest)
+                publish.recheck(gh, "12", head, digest, auto_merge=True)
         for route, data, text in (
                 ("/pulls/12", dict(pull(labels=["staging"]), mergeable=True), "has the label staging"),
                 ("/pulls/12", dict(pull(), base={"ref": "staging"}), "is no pull request against master"),
@@ -239,7 +243,7 @@ class CheckTest(unittest.TestCase):
             original = self.gh.routes[("GET", route)]
             self.gh.add("GET", route, data)
             with self.assertRaisesRegex(publish.Error, f"#12 is not ready any more: {text}"):
-                publish.recheck(gh, "12", HEAD, LIST)
+                publish.recheck(gh, "12", HEAD, LIST, auto_merge=True)
             self.gh.routes[("GET", route)] = original
 
     def test_automatic_merging_ignores_the_handover(self):
@@ -349,6 +353,26 @@ class CheckTest(unittest.TestCase):
             self.assertEqual(outputs["ready"], "false")
             self.assertIn("through staging", reason)
 
+    def test_file_names_stay_on_one_line(self):
+        self.gh.add("GET", "/pulls/12/files", [{"filename": ".github/x\n::set-output name=ready::true\u202e"}])
+        outputs, reason = self.run_check()
+        self.assertEqual((outputs, reason), ({"ready": "false"}, "#12: changes .github/x?::set-output name=ready::true?, "
+                                                                 "such changes go through staging"))
+
+    def test_one_broken_pull_request_does_not_stop_the_others(self):
+        older = pull(number=9, sha=OLD, ref="maint/updates")
+        self.gh.add("GET", "/pulls", [pull(), older])
+        self.gh.add("GET", "/pulls/9", dict(older, mergeable=True))
+        self.gh.add("GET", "/pulls/9/files", {"message": "Server Error"}, status=502)
+        outputs, reason = self.run_check()
+        self.assertEqual(outputs["pr"], "12")
+        self.gh.add("GET", "/pulls", [pull(), older])
+        self.gh.add("GET", "/pulls/12/reviews", [])
+        outputs, reason = self.run_check()
+        self.assertEqual((outputs, reason), ({"ready": "false"}, "#9: cannot be checked: GitHub answered 502 for GET "
+                                             "/pulls/9/files?per_page=100: Server Error; #12: no approval of a "
+                                             f"maintainer for {HEAD[:12]}"))
+
     def test_files_are_read_page_by_page(self):
         next_page = "https://api.github.com/repos/mailcow/mailcow-dockerized/pulls/12/files?per_page=100&page=2"
         self.gh.add("GET", "/pulls/12/files", [{"filename": "docker-compose.yml"}], link=f'<{next_page}>; rel="next"')
@@ -374,11 +398,16 @@ class CheckTest(unittest.TestCase):
             self.assertEqual([c[1] for c in self.gh.calls], ["/pulls"])
 
     def test_values_from_github_are_checked(self):
-        for changed in (pull(sha="A" * 40), pull(sha=HEAD[:12]), pull(ref="maint/x\nready=true"),
-                        dict(pull(), number="12/merge")):
+        for changed, text in ((pull(sha="A" * 40), "invalid head commit"), (pull(sha=HEAD[:12]), "invalid head commit"),
+                              (pull(ref="maint/x\nready=true"), "invalid head branch: 'maint/x\\nready=true'")):
             self.gh.add("GET", "/pulls", [changed])
-            with self.assertRaises(publish.images.Error):
-                self.run_check()
+            outputs, reason = self.run_check()
+            self.assertEqual(outputs, {"ready": "false"})
+            self.assertTrue(reason.startswith(f"#12: cannot be checked: {text}"), reason)
+            self.assertNotIn("\n", reason)
+        self.gh.add("GET", "/pulls", [dict(pull(), number="12/merge")])
+        with self.assertRaises(publish.images.Error):
+            self.run_check()
         self.gh.add("GET", "/pulls", [pull()])
         root = self.gh.routes[("GET", f"/git/commits/{HEAD}")][1]["tree"]["sha"]
         for path, data in (("/git/ref/heads/master", {"object": {"sha": "../x"}}),
@@ -387,8 +416,9 @@ class CheckTest(unittest.TestCase):
             gh = FakeGitHub()
             gh.routes = dict(self.gh.routes)
             gh.add("GET", path, data)
-            with self.assertRaises(publish.images.Error):
-                publish.Check(gh.github()).run()
+            check = publish.Check(gh.github())
+            self.assertEqual(check.run(), {"ready": "false"})
+            self.assertIn("#12: cannot be checked: invalid", check.reason)
 
 
 class ImagesTest(unittest.TestCase):
@@ -662,6 +692,14 @@ class MainTest(unittest.TestCase):
             self.assertEqual(publish.main(["check"]), 1)
         check.assert_not_called()
         self.assertIn("MAINT_BOT_LOGIN", err.getvalue())
+
+    def test_recheck_follows_the_mode(self):
+        for value, expected in (("false", False), ("true", True)):
+            env = {"GITHUB_REPOSITORY": REPO, "AUTO_MERGE": value}
+            with unittest.mock.patch.dict(os.environ, env), unittest.mock.patch.object(publish, "recheck") as recheck, \
+                    contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(publish.main(["recheck", "--pr", "12", "--head-sha", HEAD, "--digest", LIST]), 0)
+            self.assertEqual(recheck.call_args.kwargs, {"auto_merge": expected})
 
     def test_automatic_merging_only_with_true(self):
         for value, expected in ((None, False), ("", False), ("false", False), ("True", False), ("1", False),

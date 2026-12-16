@@ -5,7 +5,7 @@ check      finds the oldest maintenance pull request that is ready: approved, CI
 images     compares the image list the CI sealed with the images the pull request needs
 changes    lists the images in docker-compose.yml whose tag the pull request changes
 promote    copies the tested images by digest to their final tags
-recheck    right before the merge: the pull request is still ready, for the same head and image list
+recheck    before the copy and right before the merge: the pull request is still ready, for the same head and image list
 merge      merges the pull request at the checked commit
 release    creates the next revision release
 backmerge  opens the pull request master -> staging
@@ -44,6 +44,7 @@ CI_WORKFLOW = "maintenance_ci.yml"
 STACK_JOB_RE = re.compile(r"stack (?P<digest>sha256:[0-9a-f]{64})")
 IMAGES_ARTIFACT = "images"
 MERGE_METHOD = "squash"
+BASE_EVENTS = {"base_ref_changed", "automatic_base_change_succeeded", "automatic_base_change_failed"}
 HANDOVER_MARK = "<!-- maintenance publish: images of {sha} published -->"
 
 REPO_RE = re.compile(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+")
@@ -66,6 +67,11 @@ def valid(pattern, value, what):
 
 def timestamp(value):
     return datetime.datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+
+
+def printable(text):
+    """Text from outside on one line for the log and the job summary."""
+    return "".join(c if c.isprintable() else "?" for c in str(text))
 
 
 def not_after(first, second):
@@ -208,7 +214,10 @@ class Check:
                 pulls[int(valid(NUMBER_RE, str(pull.get("number")), "pull request number"))] = pull
         reasons = []
         for number in sorted(pulls):
-            outputs = self.check_pull(number, pulls[number])
+            try:
+                outputs = self.check_pull(number, pulls[number])
+            except (Error, images.Error, AttributeError, KeyError, TypeError, ValueError) as e:
+                outputs = self.stop(f"cannot be checked: {printable(e)}")
             self.reason = f"#{number}: {self.reason}"
             if outputs["ready"] == "true":
                 return outputs
@@ -229,13 +238,13 @@ class Check:
             return self.stop("got a new push during the check")
         if current.get("mergeable") is False:
             return self.stop(f"has conflicts with {BASE_BRANCH}")
-        if any(event.get("event") == "base_ref_changed" for event in self.gh.paginate(f"/issues/{number}/timeline")):
+        if any(event.get("event") in BASE_EVENTS for event in self.gh.paginate(f"/issues/{number}/timeline")):
             return self.stop("had another base branch, approvals only count in a new pull request")
 
         for item in self.gh.paginate(f"/pulls/{number}/files"):
             for path in (item.get("filename"), item.get("previous_filename")):
                 if path and path.startswith(PROTECTED_PATHS):
-                    return self.stop(f"changes {path}, such changes go through staging")
+                    return self.stop(f"changes {printable(path)}, such changes go through staging")
         master = self.master_trees()
         differ = [path for path, tree in self.ci_trees(head_sha).items() if tree != master[path]]
         if differ:
@@ -373,8 +382,8 @@ def promote(items, owner, user=None, password=None, run=images.run, digest_of=im
         print(f"{final} = {current}")
 
 
-def recheck(gh, number, head_sha, digest):
-    check = Check(gh, auto_merge=True)
+def recheck(gh, number, head_sha, digest, auto_merge=False):
+    check = Check(gh, auto_merge=auto_merge)
     outputs = check.check_pull(number, gh.get(f"/pulls/{number}"))
     if outputs["ready"] != "true":
         raise Error(f"#{number} is not ready any more: {check.reason}")
@@ -551,7 +560,8 @@ def main(argv=None):
             write_outputs(outputs)
         elif args.command == "recheck":
             number = valid(NUMBER_RE, args.pr, "pull request number")
-            recheck(gh, number, valid(SHA_RE, args.head_sha, "head commit"), args.digest)
+            recheck(gh, number, valid(SHA_RE, args.head_sha, "head commit"), args.digest,
+                    auto_merge=os.environ.get("AUTO_MERGE") == "true")
             summary(f"#{number} is still ready")
         elif args.command == "merge":
             number = valid(NUMBER_RE, args.pr, "pull request number")

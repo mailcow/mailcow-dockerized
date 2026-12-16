@@ -4,9 +4,9 @@ name: Maintenance publish
 # helper-scripts/ci/publish.py looks at all open maintenance pull requests and picks the oldest one that may be
 # published, from the GitHub API alone. No code of a pull request runs here. Then: copy the tested images by digest
 # to their final tags, merge, create the next release and open the back-merge into staging. See .github/MAINTENANCE.md.
-# Merge, release and back-merge only run with the repository variable MAINT_AUTO_MERGE=true, the merge after a second
-# check of the pull request. Without it a comment of the GitHub App (MAINT_BOT_LOGIN) on the pull request hands these
-# steps over to a maintainer.
+# The pull request is checked again before the copy. Merge, release and back-merge only run with the repository
+# variable MAINT_AUTO_MERGE=true, the merge after one more check. Without it a comment of the GitHub App
+# (MAINT_BOT_LOGIN) on the pull request hands these steps over to a maintainer.
 
 on:
   workflow_run:
@@ -94,6 +94,13 @@ jobs:
           python3 helper-scripts/ci/publish.py images --expected "${RUNNER_TEMP}/expected.json" \
             --artifact "${RUNNER_TEMP}/ci/images.json" --digest "${IMAGES_DIGEST}" > "${RUNNER_TEMP}/images.json"
           cat "${RUNNER_TEMP}/images.json"
+      - name: Still ready
+        env:
+          GH_TOKEN: ${{ github.token }}
+          AUTO_MERGE: ${{ vars.MAINT_AUTO_MERGE == 'true' }}
+          MAINT_BOT_LOGIN: ${{ vars.MAINT_BOT_LOGIN }}
+          IMAGES_DIGEST: ${{ needs.check.outputs.images_digest }}
+        run: python3 helper-scripts/ci/publish.py recheck --pr "${PR}" --head-sha "${HEAD_SHA}" --digest "${IMAGES_DIGEST}"
       - name: Copy the images to their tags
         env:
           REGISTRY_USER: ${{ vars.GHCR_PUSH_USER }}
@@ -108,10 +115,11 @@ jobs:
           private-key: ${{ secrets.MAINT_APP_PRIVATE_KEY }}
           permission-contents: write
           permission-pull-requests: write
-      - name: Still ready
+      - name: Still ready before the merge
         if: vars.MAINT_AUTO_MERGE == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
+          AUTO_MERGE: "true"
           MAINT_BOT_LOGIN: ${{ vars.MAINT_BOT_LOGIN }}
           IMAGES_DIGEST: ${{ needs.check.outputs.images_digest }}
         run: python3 helper-scripts/ci/publish.py recheck --pr "${PR}" --head-sha "${HEAD_SHA}" --digest "${IMAGES_DIGEST}"
