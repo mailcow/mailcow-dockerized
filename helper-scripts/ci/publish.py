@@ -234,12 +234,16 @@ class Check:
         if pull["base"]["ref"] != BASE_BRANCH:
             return self.stop(f"is no pull request against {BASE_BRANCH}")
         current = self.gh.get(f"/pulls/{number}")
+        if current.get("state") != "open":
+            return self.stop("is closed")
         if (current.get("head") or {}).get("sha") != head_sha:
             return self.stop("got a new push during the check")
         if current.get("mergeable") is False:
             return self.stop(f"has conflicts with {BASE_BRANCH}")
-        if any(event.get("event") in BASE_EVENTS for event in self.gh.paginate(f"/issues/{number}/timeline")):
+        events = list(self.gh.paginate(f"/issues/{number}/timeline"))
+        if any(event.get("event") in BASE_EVENTS for event in events):
             return self.stop("had another base branch, approvals only count in a new pull request")
+        reopened = [timestamp(event.get("created_at")) for event in events if event.get("event") == "reopened"]
 
         for item in self.gh.paginate(f"/pulls/{number}/files"):
             for path in (item.get("filename"), item.get("previous_filename")):
@@ -270,7 +274,8 @@ class Check:
         if blocked:
             return self.stop(f"changes requested by {', '.join(blocked)}")
         approved = sorted(u for u, r in latest_review.items()
-                          if r["state"] == "APPROVED" and r.get("commit_id") == head_sha and self.maintainer(u))
+                          if r["state"] == "APPROVED" and r.get("commit_id") == head_sha and self.maintainer(u)
+                          and all(timestamp(r.get("submitted_at")) > time for time in reopened))
         if not approved:
             return self.stop(f"no approval of a maintainer for {head_sha[:12]}")
         if not self.auto_merge and self.handed_over(number, head_sha):
@@ -304,7 +309,8 @@ class Check:
     def handed_over(self, number, head_sha):
         mark = HANDOVER_MARK.format(sha=head_sha)
         return self.gh.bot is not None and any(
-            (comment.get("user") or {}).get("login") == self.gh.bot and mark in str(comment.get("body"))
+            (comment.get("user") or {}).get("login") == self.gh.bot and str(comment.get("body")).startswith(mark + "\n")
+            and comment.get("created_at") is not None and comment.get("updated_at") == comment.get("created_at")
             for comment in self.gh.paginate(f"/issues/{number}/comments"))
 
     def stop(self, reason):

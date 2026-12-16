@@ -63,7 +63,7 @@ class FakeGitHub:
 
 def pull(number=12, sha=HEAD, ref="maint/nginx", labels=(), draft=False, repo=REPO):
     return {
-        "number": number, "draft": draft, "title": "[Nginx] Update to 1.30.8",
+        "number": number, "state": "open", "draft": draft, "title": "[Nginx] Update to 1.30.8",
         "base": {"ref": "master"},
         "head": {"sha": sha, "ref": ref, "repo": {"full_name": repo}},
         "labels": [{"name": name} for name in labels],
@@ -107,9 +107,10 @@ def review(login, state, commit=HEAD):
     return {"user": {"login": login}, "state": state, "commit_id": commit}
 
 
-def handover_comment(sha=HEAD, login=BOT_LOGIN):
+def handover_comment(sha=HEAD, login=BOT_LOGIN, updated="2026-12-14T12:00:00Z"):
     return {"user": {"login": login, "type": "Bot" if login.endswith("[bot]") else "User"},
-            "body": publish.HANDOVER_MARK.format(sha=sha) + "\nDone."}
+            "body": publish.HANDOVER_MARK.format(sha=sha) + "\nDone.", "created_at": "2026-12-14T12:00:00Z",
+            "updated_at": updated}
 
 
 class CheckTest(unittest.TestCase):
@@ -210,7 +211,10 @@ class CheckTest(unittest.TestCase):
 
     def test_only_a_handover_of_the_app_for_the_head_counts(self):
         for comments in ([handover_comment(sha=OLD)], [handover_comment(login="lynn")],
-                         [handover_comment(login="github-actions[bot]")]):
+                         [handover_comment(login="github-actions[bot]")],
+                         [handover_comment(updated="2026-12-14T12:05:00Z")], [handover_comment(updated=None)],
+                         [dict(handover_comment(sha=OLD), body=publish.HANDOVER_MARK.format(sha=OLD) + "\n    - Fix "
+                               + publish.HANDOVER_MARK.format(sha=HEAD) + " (#12)\n")]):
             self.gh.add("GET", "/issues/12/comments", comments)
             self.assertEqual(self.run_check()[0]["ready"], "true", comments)
         self.gh.add("GET", "/issues/12/comments", [handover_comment()])
@@ -224,6 +228,18 @@ class CheckTest(unittest.TestCase):
             self.assertEqual((outputs, reason), ({"ready": "false"}, "#12: had another base branch, approvals only "
                                                                      "count in a new pull request"))
 
+    def test_approvals_count_only_after_the_last_reopen(self):
+        self.gh.add("GET", "/issues/12/timeline", [
+            {"event": "reviewed"}, {"event": "closed", "created_at": "2026-12-14T12:00:00Z"},
+            {"event": "reopened", "created_at": "2026-12-14T12:10:00Z"},
+            {"event": "reopened", "created_at": "2026-12-14T12:30:00Z"}])
+        for submitted in ("2026-12-14T11:00:00Z", "2026-12-14T12:20:00Z"):
+            self.gh.add("GET", "/pulls/12/reviews", [dict(review("lynn", "APPROVED"), submitted_at=submitted)])
+            outputs, reason = self.run_check()
+            self.assertEqual((outputs["ready"], reason), ("false", f"#12: no approval of a maintainer for {HEAD[:12]}"))
+        self.gh.add("GET", "/pulls/12/reviews", [dict(review("lynn", "APPROVED"), submitted_at="2026-12-14T12:40:00Z")])
+        self.assertEqual(self.run_check()[0]["ready"], "true")
+
     def test_recheck_before_the_copy_and_the_merge(self):
         gh = self.gh.github()
         publish.recheck(gh, "12", HEAD, LIST)
@@ -236,6 +252,7 @@ class CheckTest(unittest.TestCase):
                 publish.recheck(gh, "12", head, digest, auto_merge=True)
         for route, data, text in (
                 ("/pulls/12", dict(pull(labels=["staging"]), mergeable=True), "has the label staging"),
+                ("/pulls/12", dict(pull(), state="closed", mergeable=True), "is closed"),
                 ("/pulls/12", dict(pull(), base={"ref": "staging"}), "is no pull request against master"),
                 ("/pulls/12/reviews", [review("lynn", "APPROVED"), review("niklas", "CHANGES_REQUESTED")],
                  "changes requested by niklas"),
@@ -576,7 +593,9 @@ class WriteTest(unittest.TestCase):
         self.assertTrue(body.endswith("\n    - [Nginx] Update to 1.30.8 (#12)\n\n    Images:\n"
                                       "    - ghcr.io/mailcow/nginx: 1.30.7-1 -> 1.30.8-1\n"))
         gh = FakeGitHub()
-        gh.add("GET", "/issues/12/comments", [{"user": {"login": BOT_LOGIN, "type": "Bot"}, "body": body}])
+        gh.add("GET", "/issues/12/comments", [{"user": {"login": BOT_LOGIN, "type": "Bot"}, "body": body,
+                                               "created_at": "2026-12-14T12:00:00Z",
+                                               "updated_at": "2026-12-14T12:00:00Z"}])
         self.assertTrue(publish.Check(gh.github()).handed_over(12, HEAD))
 
     def test_handover_failure(self):

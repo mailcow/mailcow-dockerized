@@ -165,7 +165,8 @@ all of these hold:
   a new pull request then)
 - the last CI run for the push of the head commit to this branch succeeded, with the image list of its first attempt
 - a maintainer (role admin or maintain) approved exactly the head commit. GitHub does not allow approving your own
-  pull request, a pull request of a maintainer needs the approval of another one.
+  pull request, a pull request of a maintainer needs the approval of another one. After a reopen only approvals
+  given since then count.
 - no maintainer requested changes
 - nothing below `.github/`, `helper-scripts/ci/`, `helper-scripts/dev_tests/` or `tests/ci/` changed, and these
   folders are the same as on `master`
