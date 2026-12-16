@@ -31,7 +31,7 @@ RAND_PASS=$(openssl rand -base64 16 | tr -dc _A-Z-a-z-0-9)
 
 # Generate plist header with timezone data
 # Build into a private staging file; root must not write into the sogo-owned Defaults directory
-mkdir -p /var/lib/sogo/GNUstep/Defaults/
+gosu sogo mkdir -p /var/lib/sogo/GNUstep/Defaults/
 SOGOD_PLIST_TMP="$(mktemp)"
 cat <<EOF > "${SOGOD_PLIST_TMP}"
 <?xml version="1.0" encoding="UTF-8"?>
