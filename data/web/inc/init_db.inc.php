@@ -2211,17 +2211,6 @@ if (php_sapi_name() == "cli") {
     //PDO::MYSQL_ATTR_INIT_COMMAND => "SET time_zone = '" . $offset . "', group_concat_max_len = 3423543543;",
   ];
   $pdo = new PDO($dsn, $database_user, $database_pass, $opt);
-  $stmt = $pdo->query("SELECT COUNT('OK') AS OK_C FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_SCHEMA = DATABASE() AND (TABLE_NAME = 'sogo_view' OR TABLE_NAME = '_sogo_static_view');");
-  $res = $stmt->fetch(PDO::FETCH_ASSOC);
-  if (intval($res['OK_C']) === 2) {
-    // Be more precise when replacing into _sogo_static_view, col orders may change
-    try {
-      update_sogo_static_view();
-      echo "Fixed _sogo_static_view" . PHP_EOL;
-    } catch (Exception $e) {
-      // Dunno
-    }
-  }
   try {
     $m = new Memcached();
     $m->addServer('memcached', 11211);
@@ -2231,6 +2220,17 @@ if (php_sapi_name() == "cli") {
     // Dunno
   }
   init_db_schema();
+  $stmt = $pdo->query("SELECT COUNT('OK') AS OK_C FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = '_sogo_static_view';");
+  $res = $stmt->fetch(PDO::FETCH_ASSOC);
+  if (intval($res['OK_C']) === 1) {
+    // Be more precise when replacing into _sogo_static_view, col orders may change
+    try {
+      update_sogo_static_view();
+      echo "Fixed _sogo_static_view" . PHP_EOL;
+    } catch (Exception $e) {
+      // Dunno
+    }
+  }
   // Service API keys from mailcow.conf (API_KEY, API_KEY_READ_ONLY, API_ALLOW_FROM)
   try {
     $api_keys = \Mailcow\ApiKey\ApiKeyModule::create($pdo, \Mailcow\Core\Context::system())->keys;
