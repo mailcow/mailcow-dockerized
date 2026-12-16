@@ -63,6 +63,7 @@ adapt_new_options() {
   "NGINX_MAX_BODY_SIZE"
   "RESTIC_LOCAL_PATH"
   "RESTIC_BACKUP_MODE"
+  "ACME_KEY_TYPE"
   )
 
   sed -i --follow-symlinks '$a\' mailcow.conf
@@ -329,6 +330,21 @@ adapt_new_options() {
             echo '# - data (vmail, vmail-index, database, redis, mail crypt keys and mailcow.conf)' >> mailcow.conf
             echo '# - config (database, redis, mail crypt keys, mailcow.conf and data/conf).' >> mailcow.conf
             echo 'RESTIC_BACKUP_MODE=all' >> mailcow.conf
+            ;;
+        ACME_KEY_TYPE)
+            # keep the key type of the current certificate, without one the type the ACME client used so far
+            KEY_TYPE=rsa
+            if [[ -s data/assets/ssl/cert.pem ]] && ! cmp -s data/assets/ssl/cert.pem data/assets/ssl-example/cert.pem; then
+              if openssl x509 -in data/assets/ssl/cert.pem -noout -text 2>/dev/null | grep -q 'id-ecPublicKey'; then
+                KEY_TYPE=ecdsa
+              fi
+            elif [[ "${ACME_DNS_CHALLENGE}" =~ ^([yY][eE][sS]|[yY])+$ ]]; then
+              KEY_TYPE=ecdsa
+            fi
+            echo '# Key type of the ACME certificates - ecdsa (P-256) or rsa (4096 bit)' >> mailcow.conf
+            echo '# Both keys are kept, switching requests the certificates for the other key. Some older devices only support RSA.' >> mailcow.conf
+            echo '# With DANE, publish the TLSA records of both keys (see the DNS check in the mailcow UI), then switching is safe.' >> mailcow.conf
+            echo "ACME_KEY_TYPE=${KEY_TYPE}" >> mailcow.conf
             ;;
         *)
             echo "${option}=" >> mailcow.conf

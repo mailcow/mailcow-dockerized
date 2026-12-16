@@ -670,7 +670,7 @@ function mailbox($_action, $_type, $_data = null, $_extra = null) {
               );
               continue;
             }
-            if ((!filter_var($address, FILTER_VALIDATE_EMAIL) === true) && !empty($local_part)) {
+            if ((!filter_var($address, FILTER_VALIDATE_EMAIL) === true || !is_valid_local_part($local_part)) && !empty($local_part)) {
               $_SESSION['return'][] = array(
                 'type' => 'danger',
                 'log' => array(__FUNCTION__, $_action, $_type, $_data_log, $_attr),
@@ -867,7 +867,7 @@ function mailbox($_action, $_type, $_data = null, $_extra = null) {
           $domain       = idn_to_ascii(strtolower(trim($_data['domain'])), 0, INTL_IDNA_VARIANT_UTS46);
           $username     = $local_part . '@' . $domain;
           $authsource   = 'mailcow';
-          if (!filter_var($username, FILTER_VALIDATE_EMAIL)) {
+          if (!filter_var($username, FILTER_VALIDATE_EMAIL) || !is_valid_local_part($local_part)) {
             $_SESSION['return'][] = array(
               'type' => 'danger',
               'log' => array(__FUNCTION__, $_action, $_type, $_data_log, $_attr),
@@ -2297,7 +2297,7 @@ function mailbox($_action, $_type, $_data = null, $_extra = null) {
                 );
                 continue;
               }
-              if ((!filter_var($address, FILTER_VALIDATE_EMAIL) === true) && !empty($local_part)) {
+              if ((!filter_var($address, FILTER_VALIDATE_EMAIL) === true || !is_valid_local_part($local_part)) && !empty($local_part)) {
                 $_SESSION['return'][] = array(
                   'type' => 'danger',
                   'log' => array(__FUNCTION__, $_action, $_type, $_data_log, $_attr),
@@ -2913,6 +2913,8 @@ function mailbox($_action, $_type, $_data = null, $_extra = null) {
               }
               else {
                 $extra_acls = array_map('trim', preg_split( "/( |,|;|\n)/", $_data['extended_sender_acl']));
+                $local_domains = array_map('strtolower', $pdo->query("SELECT `domain` FROM `domain`
+                  UNION SELECT `alias_domain` FROM `alias_domain`")->fetchAll(PDO::FETCH_COLUMN));
                 foreach ($extra_acls as $i => &$extra_acl) {
                   if (empty($extra_acl)) {
                     continue;
@@ -2929,29 +2931,18 @@ function mailbox($_action, $_type, $_data = null, $_extra = null) {
                     unset($extra_acls[$i]);
                     continue;
                   }
-                  $domains = array_merge(mailbox('get', 'domains'), mailbox('get', 'alias_domains'));
-                  if (filter_var($extra_acl, FILTER_VALIDATE_EMAIL)) {
-                    $extra_acl_domain = idn_to_ascii(substr(strstr($extra_acl, '@'), 1), 0, INTL_IDNA_VARIANT_UTS46);
-                    if (in_array($extra_acl_domain, $domains)) {
-                      $_SESSION['return'][] = array(
-                        'type' => 'danger',
-                        'log' => array(__FUNCTION__, $_action, $_type, $_data_log, $_attr),
-                        'msg' => array('extra_acl_invalid_domain', $extra_acl_domain)
-                      );
-                      unset($extra_acls[$i]);
-                      continue;
-                    }
+                  $is_address = filter_var($extra_acl, FILTER_VALIDATE_EMAIL);
+                  $extra_acl_domain = strtolower(idn_to_ascii($is_address ? substr(strstr($extra_acl, '@'), 1) : $extra_acl, 0, INTL_IDNA_VARIANT_UTS46));
+                  if (in_array($extra_acl_domain, $local_domains)) {
+                    $_SESSION['return'][] = array(
+                      'type' => 'danger',
+                      'log' => array(__FUNCTION__, $_action, $_type, $_data_log, $_attr),
+                      'msg' => array('extra_acl_invalid_domain', $extra_acl_domain)
+                    );
+                    unset($extra_acls[$i]);
+                    continue;
                   }
-                  else {
-                    if (in_array($extra_acl, $domains)) {
-                      $_SESSION['return'][] = array(
-                        'type' => 'danger',
-                        'log' => array(__FUNCTION__, $_action, $_type, $_data_log, $_attr),
-                        'msg' => array('extra_acl_invalid_domain', $extra_acl_domain)
-                      );
-                      unset($extra_acls[$i]);
-                      continue;
-                    }
+                  if (!$is_address) {
                     $extra_acl = '@' . $extra_acl;
                   }
                 }
@@ -3230,7 +3221,7 @@ function mailbox($_action, $_type, $_data = null, $_extra = null) {
             );
             return false;
           }
-          if (!filter_var($new_username, FILTER_VALIDATE_EMAIL)) {
+          if (!filter_var($new_username, FILTER_VALIDATE_EMAIL) || !is_valid_local_part($new_local_part)) {
             $_SESSION['return'][] = array(
               'type' => 'danger',
               'log' => array(__FUNCTION__, $_action, $_type, $_data_log, $_attr),
@@ -4329,7 +4320,6 @@ function mailbox($_action, $_type, $_data = null, $_extra = null) {
           $default_actions = curl_exec($curl);
           if (!curl_errno($curl)) {
             $data_array = json_decode($default_actions, true);
-            curl_close($curl);
             foreach ($data_array as $data) {
               if ($data['action'] == 'reject') {
                 $reject = $data['value'];
@@ -4362,7 +4352,6 @@ function mailbox($_action, $_type, $_data = null, $_extra = null) {
               'msg' => 'Could not determine servers default spam score, assuming default'
             );
           }
-          curl_close($curl);
           $policydata = array();
           if (isset($_data) && filter_var($_data, FILTER_VALIDATE_EMAIL)) {
             if (!hasMailboxObjectAccess($_SESSION['mailcow_cc_username'], $_SESSION['mailcow_cc_role'], $_data)) {
@@ -6091,4 +6080,7 @@ function mailbox($_action, $_type, $_data = null, $_extra = null) {
   }
 
   return true;
+}
+function is_valid_local_part($local_part) {
+  return is_string($local_part) && preg_match('/^[a-z0-9.!#$%&\'*+\/=?^_`{|}~-]+$/i', $local_part) === 1;
 }

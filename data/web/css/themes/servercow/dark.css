@@ -117,8 +117,11 @@
   background-color: var(--sc-line);
 }
 .form-check-input:not(:checked) {
-  background-color: var(--sc-bg);
-  border-color: var(--sc-line);
+  background-color: var(--sc-cap);
+  border-color: var(--sc-placeholder);
+}
+.form-switch .form-check-input:not(:checked) {
+  --bs-form-switch-bg: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='-4 -4 8 8'%3e%3ccircle r='3' fill='%23a89f94'/%3e%3c/svg%3e");
 }
 kbd {
   color: var(--sc-ink);
@@ -126,6 +129,15 @@ kbd {
 }
 
 /* buttons */
+.btn-outline-primary {
+  color: var(--sc-link);
+  border-color: var(--sc-line);
+}
+.tooltip {
+  --bs-tooltip-bg: var(--sc-ink);
+  --bs-tooltip-color: var(--sc-bg);
+  --bs-tooltip-opacity: 1;
+}
 .btn-secondary:hover, .btn-secondary:focus, .btn-light:hover, .btn-light:focus, .page-link:hover {
   color: var(--sc-link) !important;
   background-color: var(--sc-line) !important;

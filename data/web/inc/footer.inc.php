@@ -42,9 +42,6 @@ if (array_key_exists('pending_tfa_methods', $_SESSION)) {
       && isset($pending_tfa_authmechs['totp'])) {
     $pending_tfa_authmechs['totp'] = true;
   }
-  if (isset($pending_tfa_authmechs['u2f'])) {
-    $pending_tfa_authmechs['u2f'] = true;
-  }
 }
 
 // globals

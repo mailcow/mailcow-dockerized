@@ -7,12 +7,12 @@ server_tokens off;
 ssl_protocols TLSv1.2 TLSv1.3;
 ssl_prefer_server_ciphers on;
 ssl_ciphers ECDHE-ECDSA-AES256-GCM-SHA384:ECDHE-RSA-AES256-GCM-SHA384:ECDHE-ECDSA-AES128-GCM-SHA256:ECDHE-RSA-AES128-GCM-SHA256:ECDHE-ECDSA-CHACHA20-POLY1305:ECDHE-RSA-CHACHA20-POLY1305;
-ssl_ecdh_curve X25519:X448:secp384r1:secp256k1;
+ssl_ecdh_curve ?X25519MLKEM768/X25519:X448:secp384r1:secp256k1;
 ssl_session_cache shared:SSL:50m;
 ssl_session_timeout 1d;
 ssl_session_tickets off;
 
-add_header Strict-Transport-Security "max-age=15768000;";
+add_header Strict-Transport-Security "max-age=31536000;";
 add_header X-Content-Type-Options nosniff;
 add_header X-Robots-Tag none;
 add_header X-Download-Options noopen;
@@ -217,6 +217,10 @@ location ^~ /Microsoft-Server-ActiveSync {
 }
 
 location ^~ /SOGo {
+    error_page 403 = @sogo_mailcow_login;
+    location ~* ^/SOGo(\.woa)?/(so/)?connect {
+        return 403;
+    }
     location ~* ^/SOGo/so/.*\.(xml|js|html|xhtml)$ {
         auth_request /sogo-auth-verify;
         auth_request_set $user $upstream_http_x_user;
@@ -266,6 +270,13 @@ location ^~ /SOGo {
     client_body_buffer_size 128k;
     client_max_body_size {{ NGINX_MAX_BODY_SIZE }};
     break;
+}
+
+location @sogo_mailcow_login {
+    if ($http_accept ~* "text/html") {
+        return 302 $client_req_scheme://$http_host/user;
+    }
+    return 401;
 }
 
 location ~* /sogo$ {

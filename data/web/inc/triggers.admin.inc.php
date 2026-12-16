@@ -30,6 +30,7 @@ if (isset($_POST["verify_fido2_login"])) {
     "user" => "admin"
   ));
   if (is_array($res) && $res['role'] == "admin" && !empty($res['username'])){
+    session_regenerate_id(true);
     $_SESSION["mailcow_cc_username"] = $res['username'];
     $_SESSION["mailcow_cc_role"] = $res['role'];
     $_SESSION["fido2_cid"] = $res['cid'];

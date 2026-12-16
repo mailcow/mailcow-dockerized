@@ -486,7 +486,7 @@ table.table, .table-striped>tbody>tr:nth-of-type(odd)>*, tbody tr {
 .text-muted {
     --bs-secondary-color: var(--mc-muted);
 }
-input::placeholder {
+input::placeholder, textarea::placeholder {
     color: var(--mc-muted) !important;
 }
 
