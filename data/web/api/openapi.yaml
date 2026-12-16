@@ -6095,6 +6095,38 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
+  /api/v1/delete/service_settings/{service}:
+    post:
+      summary: Reset container settings
+      description: >-
+        Sets the given settings back to mailcow.conf. Admins only. Messages:
+        `service_settings_reset`, warning `service_settings_not_applied`.
+      operationId: resetServiceSettings
+      tags:
+        - Container settings
+      parameters:
+        - name: service
+          in: path
+          required: true
+          description: Service, e.g. `acme`
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: array
+              items:
+                type: string
+            example:
+              - ADDITIONAL_SAN
+      responses:
+        "200":
+          $ref: "#/components/responses/WriteResult"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
   /api/v1/delete/syncjob:
     post:
       summary: Delete sync jobs
@@ -7163,6 +7195,73 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
+  /api/v1/edit/service_job/{service}:
+    post:
+      summary: Run container jobs now
+      description: "Admins only. Messages: `service_job_started`, error `service_unreachable`."
+      operationId: runServiceJob
+      tags:
+        - Container settings
+      parameters:
+        - name: service
+          in: path
+          required: true
+          description: Service, e.g. `acme`
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            example:
+              attr: {}
+      responses:
+        "200":
+          $ref: "#/components/responses/WriteResult"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+  /api/v1/edit/service_settings/{service}:
+    post:
+      summary: Set container settings
+      description: >-
+        Overrides values of mailcow.conf until they are reset. Admins only.
+        Names and types return the GET call. `url` takes https only;
+        `credentials` are `KEY=value` lines without spaces, with the names the
+        service allows. Nothing is stored if one value is invalid. Messages:
+        `service_settings_saved`, warning `service_settings_not_applied`, errors
+        `service_setting_invalid`, `service_setting_unknown`,
+        `service_credential_unknown`, `service_credential_https`.
+      operationId: editServiceSettings
+      tags:
+        - Container settings
+      parameters:
+        - name: service
+          in: path
+          required: true
+          description: Service, e.g. `acme`
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                attr:
+                  type: object
+                  additionalProperties:
+                    type: string
+            example:
+              attr:
+                ADDITIONAL_SAN: smtp.example.org,imap.*
+      responses:
+        "200":
+          $ref: "#/components/responses/WriteResult"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
   /api/v1/edit/syncjob:
     post:
       summary: Update sync jobs
@@ -7617,6 +7716,49 @@ paths:
                   group_name: null
                   created: "2026-10-26 14:43:58"
                   modified: "2026-11-08 20:38:01"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+  /api/v1/get/service_settings/{service}:
+    get:
+      summary: Get container settings
+      description: >-
+        Settings of the service with type, value and source, and the state the
+        service reports. `secret` and `credentials` have no value. Admins only.
+      operationId: getServiceSettings
+      tags:
+        - Container settings
+      parameters:
+        - name: service
+          in: path
+          required: true
+          description: Service, e.g. `acme`
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Settings and state
+          content:
+            application/json:
+              example:
+                service: acme
+                reachable: true
+                settings:
+                  - name: ADDITIONAL_SAN
+                    type: hosts
+                    value: smtp.example.org
+                    source: ui
+                    applied: true
+                  - name: ACME_EAB_HMAC_KEY
+                    type: secret
+                    value: null
+                    set: true
+                    source: mailcow.conf
+                    applied: true
+                status:
+                  jobs:
+                    acme:
+                      state: waiting
+                      next_run: 1795639442
         "401":
           $ref: "#/components/responses/Unauthorized"
   /api/v1/get/time_limited_aliases/{mailbox}:
@@ -12774,7 +12916,7 @@ paths:
         Tests the connection data in `attr` without storing it; stored settings
         are not used, so send the secrets too. Keycloak must issue a
         client_credentials token and generic-oidc answer OPTIONS on `token_url`
-        (HTTP 200 within 7 s); LDAP must bind. The answer has no details, and a
+        (HTTP 2xx within 7 s); LDAP must bind. The answer has no details, and a
         missing or unknown `authsource` answers success without a test.
       operationId: testIdentityProvider
       tags:
@@ -14457,6 +14599,8 @@ tags:
     description: Separate passwords of a mailbox for single clients and protocols
   - name: Status
     description: Containers, mail storage, host and version
+  - name: Container settings
+    description: Values of mailcow.conf that can be set through the UI
   - name: Ratelimits
     description: Edit domain ratelimits
   - name: Cross-Origin Resource Sharing (CORS)

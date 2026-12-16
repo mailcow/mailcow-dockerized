@@ -1,10 +1,10 @@
 # Version of the database schema
-x-db-version: &db_version DB_VERSION=23112026_1400
+x-db-version: &db_version DB_VERSION=16122026_1435
 
 services:
 
     unbound-mailcow:
-      image: ghcr.io/mailcow/unbound:1.26.2-1
+      image: ghcr.io/mailcow/unbound:1.26.3-1
       environment:
         - TZ=${TZ}
         - SKIP_UNBOUND_HEALTHCHECK=${SKIP_UNBOUND_HEALTHCHECK:-n}
@@ -87,7 +87,7 @@ services:
             - clamd
 
     rspamd-mailcow:
-      image: ghcr.io/mailcow/rspamd:4.2.3-2
+      image: ghcr.io/mailcow/rspamd:4.3.2-1
       stop_grace_period: 30s
       depends_on:
         - dovecot-mailcow
@@ -207,7 +207,7 @@ services:
             - phpfpm
 
     sogo-mailcow:
-      image: ghcr.io/mailcow/sogo:5.12.13-1
+      image: ghcr.io/mailcow/sogo:5.12.14-1
       environment:
         - *db_version
         - DBNAME=${DBNAME}
@@ -259,7 +259,7 @@ services:
             - sogo
 
     dovecot-mailcow:
-      image: ghcr.io/mailcow/dovecot:2.3.21.1-5
+      image: ghcr.io/mailcow/dovecot:2.3.21.1-6
       depends_on:
         - mysql-mailcow
         - netfilter-mailcow
@@ -348,7 +348,7 @@ services:
             - dovecot
 
     postfix-mailcow:
-      image: ghcr.io/mailcow/postfix:3.10.13-1
+      image: ghcr.io/mailcow/postfix:3.10.13-2
       depends_on:
         mysql-mailcow:
           condition: service_started
@@ -428,7 +428,7 @@ services:
         - php-fpm-mailcow
         - sogo-mailcow
         - rspamd-mailcow
-      image: ghcr.io/mailcow/nginx:1.30.7-1
+      image: ghcr.io/mailcow/nginx:1.30.9-1
       dns:
         - ${IPV4_NETWORK:-172.22.1}.254
       environment:
@@ -475,7 +475,7 @@ services:
           condition: service_started
         unbound-mailcow:
           condition: service_healthy
-      image: ghcr.io/mailcow/acme:1.99
+      image: ghcr.io/mailcow/acme:2.00
       dns:
         - ${IPV4_NETWORK:-172.22.1}.254
       environment:
@@ -490,6 +490,7 @@ services:
         - COMPOSE_PROJECT_NAME=${COMPOSE_PROJECT_NAME:-mailcow-dockerized}
         - DIRECTORY_URL=${DIRECTORY_URL:-}
         - ENABLE_SSL_SNI=${ENABLE_SSL_SNI:-n}
+        - ACME_KEY_TYPE=${ACME_KEY_TYPE:-}
         - SKIP_IP_CHECK=${SKIP_IP_CHECK:-n}
         - SKIP_HTTP_VERIFICATION=${SKIP_HTTP_VERIFICATION:-n}
         - ONLY_MAILCOW_HOSTNAME=${ONLY_MAILCOW_HOSTNAME:-n}
@@ -503,6 +504,8 @@ services:
         - ACME_DNS_CHALLENGE=${ACME_DNS_CHALLENGE:-n}
         - ACME_DNS_PROVIDER=${ACME_DNS_PROVIDER:-dns_xxx}
         - ACME_ACCOUNT_EMAIL=${ACME_ACCOUNT_EMAIL:-me@example.com}
+        - ACME_EAB_KID=${ACME_EAB_KID:-}
+        - ACME_EAB_HMAC_KEY=${ACME_EAB_HMAC_KEY:-}
       volumes:
         - ./data/web/.well-known/acme-challenge:/var/www/acme:z
         - ./data/assets/ssl:/var/lib/acme/:z
@@ -536,7 +539,7 @@ services:
         - /lib/modules:/lib/modules:ro
 
     watchdog-mailcow:
-      image: ghcr.io/mailcow/watchdog:2.13
+      image: ghcr.io/mailcow/watchdog:2.13a
       dns:
         - ${IPV4_NETWORK:-172.22.1}.254
       tmpfs:
@@ -612,7 +615,7 @@ services:
             - watchdog
 
     dockerapi-mailcow:
-      image: ghcr.io/mailcow/dockerapi:2.16
+      image: ghcr.io/mailcow/dockerapi:2.17
       security_opt:
         - label=disable
       restart: always

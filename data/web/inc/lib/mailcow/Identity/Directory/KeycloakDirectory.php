@@ -23,22 +23,82 @@ class KeycloakDirectory implements Directory
 
     public function listAll(bool $withGroups): Listing
     {
-        $users = [];
+        $rows = [];
         foreach ($this->paged('/users', ['briefRepresentation' => 'false']) as $row) {
             if (isset($row['id'])) {
-                $user = self::user($row);
-                $users[$user->id] = $user;
+                $rows[(string)$row['id']] = $row;
             }
+        }
+        $inherited = $this->groupTemplates(array_keys(array_filter($rows, fn(array $row): bool => self::templates($row) === [])));
+        $users = [];
+        foreach ($rows as $row) {
+            $user = self::user($row, $inherited[(string)$row['id']] ?? []);
+            $users[$user->id] = $user;
         }
         return new Listing($users, $withGroups ? $this->groups($users) : null);
     }
 
-    /** A user of the admin REST API */
-    public static function user(array $row): DirectoryUser
+    /**
+     * A user of the admin REST API
+     *
+     * @param string[] $groupTemplates template values of its groups, used if the user has none of its own
+     */
+    public static function user(array $row, array $groupTemplates = []): DirectoryUser
     {
         $email = (isset($row['email']) && $row['email'] !== '') ? strtolower((string)$row['email']) : null;
         return new DirectoryUser((string)$row['id'], $email, trim(($row['firstName'] ?? '') . ' ' . ($row['lastName'] ?? '')),
-            !empty($row['enabled']), array_map('strval', (array)($row['attributes']['mailcow_template'] ?? [])));
+            !empty($row['enabled']), self::templates($row) ?: $groupTemplates);
+    }
+
+    /** @return string[] values of the mailcow_template attribute of a user or group */
+    private static function templates(array $row): array
+    {
+        return array_values(array_map('strval', (array)($row['attributes']['mailcow_template'] ?? [])));
+    }
+
+    /**
+     * Template values from the groups of the users (the admin API lists only attributes set on the user): a group
+     * without the attribute has the values of its closest parent, a user in several groups gets the values of all.
+     *
+     * @param string[] $userIds users without their own template values
+     * @return array<string, string[]> by user id
+     */
+    private function groupTemplates(array $userIds): array
+    {
+        if ($userIds === []) {
+            return [];
+        }
+        $wanted = array_fill_keys($userIds, true);
+        $values = [];
+        foreach ($this->templateGroups($this->paged('/groups', ['briefRepresentation' => 'false']), []) as $id => $templates) {
+            foreach ($this->paged('/groups/' . rawurlencode((string)$id) . '/members', ['briefRepresentation' => 'true']) as $member) {
+                if (isset($member['id'], $wanted[$member['id']])) {
+                    $values[$member['id']] = array_values(array_unique(array_merge($values[$member['id']] ?? [], $templates)));
+                }
+            }
+        }
+        return $values;
+    }
+
+    /**
+     * @param string[] $inherited template values of the parent group
+     * @return array<string, string[]> groups (and subgroups) with template values, by group id
+     */
+    private function templateGroups(array $rows, array $inherited): array
+    {
+        $groups = [];
+        foreach ($rows as $row) {
+            $templates = self::templates($row) ?: $inherited;
+            if ($templates !== [] && isset($row['id'])) {
+                $groups[(string)$row['id']] = $templates;
+            }
+            $children = $row['subGroups'] ?? [];
+            if (empty($children) && (int)($row['subGroupCount'] ?? 0) > 0) {
+                $children = $this->paged('/groups/' . rawurlencode((string)$row['id']) . '/children', ['briefRepresentation' => 'false']);
+            }
+            $groups += $this->templateGroups($children, $templates);
+        }
+        return $groups;
     }
 
     /**

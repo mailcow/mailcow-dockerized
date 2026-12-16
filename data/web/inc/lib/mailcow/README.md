@@ -39,6 +39,12 @@ through dockerapi) are used by other modules instead of calling `docker()` or th
 side-effect free `SyncPlanner` and is run by the `identity-sync.php` cron.
 `Auth/` (logins) holds for now the IdP login steps the legacy login flows call (link checks fail closed, group
 template before the attribute mapping); the auth logic of the function files moves here step by step.
+`ServiceSettings/` (container settings from the UI) stores values of mailcow.conf in `service_settings`, which
+mailcow-pm in the container reads (`data/Dockerfiles/pm`); commands go through `Pm/PmClient` (today dockerapi).
+Which settings a container has and of which type, it publishes itself (`Pm/Descriptions`, Redis); the web code
+only checks the values by type (`Types`).
+The ACME providers of the UI are one JSON file each in `ServiceSettings/AcmeProviders/` (see the README there). The
+DNS providers are the list `data/conf/acme/dns-apis.json` as the acme container publishes it (`DnsProviders`): DNS API, name and fields with their type. A DNS API or field the list does not hold is set up in mailcow.conf and dns-01.conf.
 
 ## Layers and rules
 

@@ -78,6 +78,12 @@ $(document).ready(function() {
       }
     });
   });
+  // DNS check: copy a value
+  $(document).on('click', '#dnscheck .dns-copy', function(e) {
+    e.preventDefault();
+    navigator.clipboard.writeText($(this).attr('data-value'));
+    mailcow_alert_box($('#dnscheck').attr('data-copied'), 'success');
+  });
   // @Open Domain add modal
   $('#addDomainModal').on('show.bs.modal', function(e) {
     $.ajax({

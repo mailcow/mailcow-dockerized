@@ -1,4 +1,6 @@
 #!/bin/bash
+# One run per call. mailcow-pm schedules the next one by the exit code (mailcow-pm.json):
+# 0 done, 1 errors, 2 database not readable, 3 no name validated, 4 nothing to do
 set -o pipefail
 exec 5>&1
 
@@ -28,6 +30,7 @@ fi
 source /srv/functions.sh
 # Thanks to https://github.com/cvmiller -> https://github.com/cvmiller/expand6
 source /srv/expand6.sh
+install_acme_ca
 
 # Skipping IP check when we like to live dangerously
 if [[ "${SKIP_IP_CHECK}" =~ ^([yY][eE][sS]|[yY])+$ ]]; then
@@ -58,9 +61,9 @@ if [[ "${ACME_DNS_CHALLENGE}" =~ ^([yY][eE][sS]|[yY])+$ ]]; then
 fi
 
 if [[ "${SKIP_LETS_ENCRYPT}" =~ ^([yY][eE][sS]|[yY])+$ ]]; then
+  ${REDIS_CMDLINE} DEL ACME_TLSA > /dev/null
   log_f "SKIP_LETS_ENCRYPT=y, skipping Let's Encrypt..."
-  sleep 365d
-  exec $(readlink -f "$0")
+  exit 4
 fi
 
 log_f "Waiting for Docker API..."
@@ -108,11 +111,11 @@ fi
 [[ ! -f ${ACME_BASE}/dhparams.pem ]] && cp ${SSL_EXAMPLE}/dhparams.pem ${ACME_BASE}/dhparams.pem
 
 if [[ -f ${ACME_BASE}/cert.pem ]] && [[ -f ${ACME_BASE}/key.pem ]] && [[ $(stat -c%s ${ACME_BASE}/cert.pem) != 0 ]]; then
-  ISSUER=$(openssl x509 -in ${ACME_BASE}/cert.pem -noout -issuer)
-  if [[ ${ISSUER} != *"Let's Encrypt"* && ${ISSUER} != *"mailcow"* && ${ISSUER} != *"Fake LE Intermediate"* ]]; then
-    log_f "Found certificate with issuer other than mailcow snake-oil CA and Let's Encrypt, skipping ACME client..."
-    sleep 3650d
-    exec $(readlink -f "$0")
+  ISSUER=$(cert_issuer ${ACME_BASE}/cert.pem)
+  if ! is_own_issuer "${ISSUER}" && ! { is_custom_acme_server && issued_by_acme_client ${ACME_BASE}/cert.pem; }; then
+    log_f "Found certificate with issuer other than mailcow snake-oil CA and the ACME services of mailcow, skipping ACME client..."
+    ${REDIS_CMDLINE} DEL ACME_TLSA > /dev/null
+    exit 4
   fi
 else
   if [[ -f ${ACME_BASE}/${MAILCOW_HOSTNAME}/cert.pem ]] && [[ -f ${ACME_BASE}/${MAILCOW_HOSTNAME}/key.pem ]] && verify_hash_match ${ACME_BASE}/${MAILCOW_HOSTNAME}/cert.pem ${ACME_BASE}/${MAILCOW_HOSTNAME}/key.pem; then
@@ -130,6 +133,8 @@ else
 fi
 
 chmod 600 ${ACME_BASE}/key.pem
+
+ACME_KEY_TYPE=$(acme_key_type)
 
 log_f "Waiting for database..."
 while ! /usr/bin/mariadb-admin status --ssl=false --socket=/var/run/mysqld/mysqld.sock -u${DBUSER} -p${DBPASS} --silent > /dev/null; do
@@ -160,24 +165,51 @@ log_f "OK" no_date
 
 log_f "Initializing, please wait..."
 
-while true; do
-  POSTFIX_CERT_SERIAL="$(echo | openssl s_client -connect postfix:25 -starttls smtp 2>/dev/null | openssl x509 -inform pem -noout -serial | cut -d "=" -f 2)"
-  DOVECOT_CERT_SERIAL="$(echo | openssl s_client -connect dovecot:143 -starttls imap 2>/dev/null | openssl x509 -inform pem -noout -serial | cut -d "=" -f 2)"
-  POSTFIX_CERT_SERIAL_NEW="$(echo | openssl s_client -connect postfix:25 -starttls smtp 2>/dev/null | openssl x509 -inform pem -noout -serial | cut -d "=" -f 2)"
-  DOVECOT_CERT_SERIAL_NEW="$(echo | openssl s_client -connect dovecot:143 -starttls imap 2>/dev/null | openssl x509 -inform pem -noout -serial | cut -d "=" -f 2)"
+# Request a certificate if required and track the changes; $@ = domains
+obtain_certificate(){
+  DOMAINS="$*" /srv/obtain-certificate.sh ${ACME_KEY_TYPE}
+  RETURN="$?"
+  if [[ "$RETURN" == "0" ]]; then # 0 = cert created successfully
+    CERT_AMOUNT_CHANGED=1
+    CERT_CHANGED=1
+  elif [[ "$RETURN" == "1" ]]; then # 1 = cert renewed successfully
+    CERT_CHANGED=1
+  elif [[ "$RETURN" == "2" ]]; then # 2 = cert not due for renewal
+    :
+  else
+    CERT_ERRORS=1
+  fi
+}
+
+{
+  POSTFIX_CERT_SERIAL="$(get_cert_serial postfix:25 smtp)"
+  DOVECOT_CERT_SERIAL="$(get_cert_serial dovecot:143 imap)"
+  POSTFIX_CERT_SERIAL_NEW="${POSTFIX_CERT_SERIAL}"
+  DOVECOT_CERT_SERIAL_NEW="${DOVECOT_CERT_SERIAL}"
+  SERVER_CERT_SERIAL="$(openssl x509 -in ${ACME_BASE}/cert.pem -noout -serial 2> /dev/null)"
   # Re-using previous acme-mailcow account and domain keys
-  if [[ ! -f ${ACME_BASE}/acme/key.pem ]]; then
+  if [[ ! -s ${ACME_BASE}/acme/key.pem ]]; then
     log_f "Generating missing domain private rsa key..."
-    openssl genrsa 4096 > ${ACME_BASE}/acme/key.pem
+    write_key ${ACME_BASE}/acme/key.pem openssl genrsa 4096
   else
     log_f "Using existing domain rsa key ${ACME_BASE}/acme/key.pem"
   fi
-  if [[ ! -f ${ACME_BASE}/acme/account.pem ]]; then
+  if [[ ! -s ${ACME_BASE}/acme/account.pem ]]; then
     log_f "Generating missing Lets Encrypt account key..."
-    openssl genrsa 4096 > ${ACME_BASE}/acme/account.pem
+    write_key ${ACME_BASE}/acme/account.pem openssl genrsa 4096
   else
     log_f "Using existing Lets Encrypt account key ${ACME_BASE}/acme/account.pem"
   fi
+
+  # keys of both types exist, so the TLSA records of both can be published before the type changes
+  if [[ ! -s ${ACME_BASE}/acme/ecdsa-key.pem ]]; then
+    log_f "Generating missing domain private ecdsa key..."
+    write_key ${ACME_BASE}/acme/ecdsa-key.pem openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256
+  else
+    log_f "Using existing domain ecdsa key ${ACME_BASE}/acme/ecdsa-key.pem"
+  fi
+  chmod 600 ${ACME_BASE}/acme/ecdsa-key.pem
+  log_f "Requesting certificates with ${ACME_KEY_TYPE} keys"
 
   chmod 600 ${ACME_BASE}/acme/key.pem
   chmod 600 ${ACME_BASE}/acme/account.pem
@@ -188,7 +220,7 @@ while true; do
     if [[ ! -f ${cert_dir}domains ]] || [[ ! -f ${cert_dir}cert.pem ]] || [[ ! -f ${cert_dir}key.pem ]]; then
       continue
     fi
-    EXISTING_CERTS+=("$(basename ${cert_dir})")
+    EXISTING_CERTS+=("$(basename "${cert_dir}")")
   done
 
   # Cleaning up and init validation arrays
@@ -210,6 +242,7 @@ while true; do
   declare -a ADDITIONAL_WC_ARR
   declare -a ADDITIONAL_SAN_ARR
   declare -a VALIDATED_CERTIFICATES
+
   IFS=',' read -r -a TMP_ARR <<< "${ADDITIONAL_SAN}"
   for i in "${TMP_ARR[@]}" ; do
     if [[ "$i" =~ \.\*$ ]]; then
@@ -237,8 +270,7 @@ while true; do
   SQL_DOMAINS=$(mariadb --skip-ssl --socket=/var/run/mysqld/mysqld.sock -u ${DBUSER} -p${DBPASS} ${DBNAME} -e "SELECT domain FROM domain WHERE backupmx=0 and active=1" -Bs)
   if [[ ! $? -eq 0 ]]; then
     log_f "Failed to read SQL domains, retrying in 1 minute..."
-    sleep 1m
-    exec $(readlink -f "$0")
+    exit 2
   fi
   while read domains; do
     if [[ -z "${domains}" ]]; then
@@ -325,7 +357,7 @@ while true; do
     # Skip on CAA errors for SAN
     SAN_PARENT_DOMAIN=$(echo ${SAN} | cut -d. -f2-)
     SAN_CAAS=( $(dig CAA ${SAN_PARENT_DOMAIN} +short | sed -n 's/\d issue "\(.*\)"/\1/p') )
-    if [[ ! -z ${SAN_CAAS} ]]; then
+    if [[ ! -z ${SAN_CAAS} ]] && ! is_custom_acme_server; then
       if [[ ${SAN_CAAS[@]} =~ "letsencrypt.org" ]]; then
         log_f "Validated CAA for parent domain ${SAN_PARENT_DOMAIN} of ${SAN}"
       else
@@ -373,24 +405,14 @@ while true; do
     VALIDATED_CERTIFICATES+=("${CERT_NAME}")
 
     # obtain server certificate if required
-    DOMAINS=${SERVER_SAN_VALIDATED[@]} /srv/obtain-certificate.sh rsa
-    RETURN="$?"
-    if [[ "$RETURN" == "0" ]]; then # 0 = cert created successfully
-      CERT_AMOUNT_CHANGED=1
-      CERT_CHANGED=1
-    elif [[ "$RETURN" == "1" ]]; then # 1 = cert renewed successfully
-      CERT_CHANGED=1
-    elif [[ "$RETURN" == "2" ]]; then # 2 = cert not due for renewal
-      :
-    else
-      CERT_ERRORS=1
-    fi
+    obtain_certificate "${SERVER_SAN_VALIDATED[@]}"
     # copy hostname certificate to default/server certificate
     # do not a key when cert is missing, this can lead to a mismatch of cert/key
     if [[ -f ${ACME_BASE}/${CERT_NAME}/cert.pem ]]; then
-      cp ${ACME_BASE}/${CERT_NAME}/cert.pem ${ACME_BASE}/cert.pem
-      cp ${ACME_BASE}/${CERT_NAME}/key.pem ${ACME_BASE}/key.pem
+      cp "${ACME_BASE}/${CERT_NAME}/cert.pem" ${ACME_BASE}/cert.pem
+      cp "${ACME_BASE}/${CERT_NAME}/key.pem" ${ACME_BASE}/key.pem
     fi
+    set_tlsa_records "${ACME_BASE}/${CERT_NAME}"
   fi
 
   # individual certificates for SNI [@]
@@ -415,18 +437,7 @@ while true; do
       CERT_NAME=${VALIDATED_DOMAINS_SORTED[0]}
       VALIDATED_CERTIFICATES+=("${CERT_NAME}")
       # obtain certificate if required
-      DOMAINS=${VALIDATED_DOMAINS_SORTED[@]} /srv/obtain-certificate.sh rsa
-      RETURN="$?"
-      if [[ "$RETURN" == "0" ]]; then # 0 = cert created successfully
-        CERT_AMOUNT_CHANGED=1
-        CERT_CHANGED=1
-      elif [[ "$RETURN" == "1" ]]; then # 1 = cert renewed successfully
-        CERT_CHANGED=1
-      elif [[ "$RETURN" == "2" ]]; then # 2 = cert not due for renewal
-        :
-      else
-        CERT_ERRORS=1
-      fi
+      obtain_certificate "${VALIDATED_DOMAINS_SORTED[@]}"
     fi
   done
   fi
@@ -435,20 +446,19 @@ while true; do
     log_f "Cannot validate any hostnames, skipping Let's Encrypt for 1 hour."
     log_f "Use SKIP_LETS_ENCRYPT=y in mailcow.conf to skip it permanently."
     ${REDIS_CMDLINE} SET ACME_FAIL_TIME "$(date +%s)"
-    sleep 1h
-    exec $(readlink -f "$0")
+    exit 3
   fi
 
   # find orphaned certificates if no errors occurred
   if [[ "${CERT_ERRORS}" == "0" ]]; then
     for EXISTING_CERT in "${EXISTING_CERTS[@]}"; do
-      if [[ ! "`printf '_%s_\n' "${VALIDATED_CERTIFICATES[@]}"`" == *"_${EXISTING_CERT}_"* ]]; then
+      if [[ ! "`printf '_%s_\n' "${VALIDATED_CERTIFICATES[@]}"`" == *"_${EXISTING_CERT}_"* ]] && ! cmp -s "${ACME_BASE}/${EXISTING_CERT}/cert.pem" "${ACME_BASE}/cert.pem"; then
         DATE=$(date +%Y-%m-%d_%H_%M_%S)
         log_f "Found orphaned certificate: ${EXISTING_CERT} - archiving it at ${ACME_BASE}/backups/${EXISTING_CERT}/"
         BACKUP_DIR=${ACME_BASE}/backups/${EXISTING_CERT}/${DATE}
         # archive rsa cert and any other files
-        mkdir -p ${ACME_BASE}/backups/${EXISTING_CERT}
-        mv ${ACME_BASE}/${EXISTING_CERT} ${BACKUP_DIR}
+        mkdir -p "${ACME_BASE}/backups/${EXISTING_CERT}"
+        mv "${ACME_BASE}/${EXISTING_CERT}" "${BACKUP_DIR}"
         CERT_CHANGED=1
         CERT_AMOUNT_CHANGED=1
       fi
@@ -459,10 +469,11 @@ while true; do
   if [[ "${CERT_CHANGED}" == "1" ]]; then
     rm -f "${ACME_BASE}/force_renew" 2> /dev/null
     RELOAD_LOOP_C=1
-    while [[ "${POSTFIX_CERT_SERIAL}" == "${POSTFIX_CERT_SERIAL_NEW}" ]] || [[ "${DOVECOT_CERT_SERIAL}" == "${DOVECOT_CERT_SERIAL_NEW}" ]] || [[ ${#POSTFIX_CERT_SERIAL_NEW} -ne 36 ]] || [[ ${#DOVECOT_CERT_SERIAL_NEW} -ne 36 ]]; do
+    while [[ "${POSTFIX_CERT_SERIAL}" == "${POSTFIX_CERT_SERIAL_NEW}" ]] || [[ "${DOVECOT_CERT_SERIAL}" == "${DOVECOT_CERT_SERIAL_NEW}" ]] || ! valid_cert_serial "${POSTFIX_CERT_SERIAL_NEW}" || ! valid_cert_serial "${DOVECOT_CERT_SERIAL_NEW}"; do
       log_f "Reloading or restarting services... (${RELOAD_LOOP_C})"
       RELOAD_LOOP_C=$((RELOAD_LOOP_C + 1))
       CERT_AMOUNT_CHANGED=${CERT_AMOUNT_CHANGED} /srv/reload-configurations.sh
+      [[ "$(openssl x509 -in ${ACME_BASE}/cert.pem -noout -serial 2> /dev/null)" == "${SERVER_CERT_SERIAL}" ]] && break
       log_f "Waiting for containers to settle..."
       sleep 10
       until nc -z dovecot 143; do
@@ -471,8 +482,8 @@ while true; do
       until nc -z postfix 25; do
         sleep 1
       done
-      POSTFIX_CERT_SERIAL_NEW="$(echo | openssl s_client -connect postfix:25 -starttls smtp 2>/dev/null | openssl x509 -inform pem -noout -serial | cut -d "=" -f 2)"
-      DOVECOT_CERT_SERIAL_NEW="$(echo | openssl s_client -connect dovecot:143 -starttls imap 2>/dev/null | openssl x509 -inform pem -noout -serial | cut -d "=" -f 2)"
+      POSTFIX_CERT_SERIAL_NEW="$(get_cert_serial postfix:25 smtp)"
+      DOVECOT_CERT_SERIAL_NEW="$(get_cert_serial dovecot:143 imap)"
       if [[ ${RELOAD_LOOP_C} -gt 3 ]]; then
         log_f "Some services do return old end dates, something went wrong!"
         ${REDIS_CMDLINE} SET ACME_FAIL_TIME "$(date +%s)"
@@ -492,14 +503,13 @@ while true; do
       else
         log_f "Certificates were successfully validated, no changes or renewals required, sleeping for another day."
       fi
-      sleep 1d
+      write_next_run "${VALIDATED_CERTIFICATES[@]}"
+      exit 0
       ;;
     *) # non-zero
       log_f "Some errors occurred, retrying in 30 minutes..."
       ${REDIS_CMDLINE} SET ACME_FAIL_TIME "$(date +%s)"
-      sleep 30m
-      exec $(readlink -f "$0")
+      exit 1
       ;;
   esac
-
-done
+}

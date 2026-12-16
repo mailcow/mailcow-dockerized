@@ -774,10 +774,16 @@ function generate_tlsa_digest($hostname, $port, $starttls = null) {
     }
     $banner = fread($stream, 512 );
     if (preg_match("/^220/i", $banner)) { // SMTP
-      fwrite($stream,"HELO tlsa.generator.local\r\n");
-      fread($stream, 512);
+      $read_smtp_reply = function($reply) use ($stream) {
+        while (!preg_match('/^\d{3}( .*)?\r?\n/m', $reply) && ($line = fgets($stream, 512)) !== false) {
+          $reply .= $line;
+        }
+      };
+      $read_smtp_reply($banner);
+      fwrite($stream,"EHLO tlsa.generator.local\r\n");
+      $read_smtp_reply('');
       fwrite($stream,"STARTTLS\r\n");
-      fread($stream, 512);
+      $read_smtp_reply('');
     }
     elseif (preg_match("/imap.+starttls/i", $banner)) { // IMAP
       fwrite($stream,"A1 STARTTLS\r\n");
@@ -2662,7 +2668,7 @@ function identity_provider($_action = null, $_data = null, $_extra = null) {
           $code = curl_getinfo($curl, CURLINFO_HTTP_CODE);
           curl_close ($curl);
 
-          if ($code != 200) {
+          if ($code < 200 || $code >= 300) {
             return false;
           }
         break;
@@ -2820,8 +2826,14 @@ function identity_provider($_action = null, $_data = null, $_extra = null) {
         return false;
       }
 
+      $token_options = ['code' => $_GET['code']];
+      if (!empty($_SESSION['oauth2_redirect_uri'])) {
+        $token_options['redirect_uri'] = $_SESSION['oauth2_redirect_uri'];
+      }
+      unset($_SESSION['oauth2_redirect_uri']);
+
       try {
-        $token = $iam_provider->getAccessToken('authorization_code', ['code' => $_GET['code']]);
+        $token = $iam_provider->getAccessToken('authorization_code', $token_options);
         $plain_token = $token->getToken();
         $plain_refreshtoken = $token->getRefreshToken();
         $info = $iam_provider->getResourceOwner($token)->toArray();
@@ -3084,6 +3096,7 @@ function identity_provider($_action = null, $_data = null, $_extra = null) {
       }
       $authUrl = $iam_provider->getAuthorizationUrl($options);
       $_SESSION['oauth2state'] = $iam_provider->getState();
+      $_SESSION['oauth2_redirect_uri'] = $options['redirect_uri'] ?? null;
       return $authUrl;
     break;
     case "get-keycloak-admin-token":
