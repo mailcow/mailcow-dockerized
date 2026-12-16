@@ -774,10 +774,16 @@ function generate_tlsa_digest($hostname, $port, $starttls = null) {
     }
     $banner = fread($stream, 512 );
     if (preg_match("/^220/i", $banner)) { // SMTP
-      fwrite($stream,"HELO tlsa.generator.local\r\n");
-      fread($stream, 512);
+      $read_smtp_reply = function($reply) use ($stream) {
+        while (!preg_match('/^\d{3}( .*)?\r?\n/m', $reply) && ($line = fgets($stream, 512)) !== false) {
+          $reply .= $line;
+        }
+      };
+      $read_smtp_reply($banner);
+      fwrite($stream,"EHLO tlsa.generator.local\r\n");
+      $read_smtp_reply('');
       fwrite($stream,"STARTTLS\r\n");
-      fread($stream, 512);
+      $read_smtp_reply('');
     }
     elseif (preg_match("/imap.+starttls/i", $banner)) { // IMAP
       fwrite($stream,"A1 STARTTLS\r\n");
