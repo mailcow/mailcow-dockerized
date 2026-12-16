@@ -155,7 +155,7 @@ function notify_error() {
       CHECK_FOR_VALID_MX=$(dig +short ${RCPT_DOMAIN} mx)
       if [[ -z ${CHECK_FOR_VALID_MX} ]]; then
         log_msg "Cannot determine MX for ${rcpt}, skipping email notification..."
-        return 1
+        continue
       fi
       [ -f "/tmp/${1}" ] && BODY="/tmp/${1}"
       timeout 10s ./smtp-cli --missing-modules-ok \
