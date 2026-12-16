@@ -10,7 +10,8 @@ while ! mariadb-admin status --ssl=false --socket=/var/run/mysqld/mysqld.sock -u
   sleep 2
 done
 
-until dig +short mailcow.email > /dev/null; do
+for i in {1..120}; do
+  dig +short +time=2 +tries=1 mailcow.email | grep -q '^[^;]' && break
   echo "Waiting for DNS..."
   sleep 1
 done
@@ -462,7 +463,12 @@ EOF
     if [ -f "/opt/postfix/conf/dnsbl_reply.map" ]; then
       rm /opt/postfix/conf/dnsbl_reply.map
     fi
-    response=$(curl --connect-timeout 15 --max-time 30 -s -o /dev/null -w "%{http_code}" "https://asn-check.mailcow.email")
+    for attempt in 1 2 3; do
+      response=$(curl --connect-timeout 15 --max-time 30 -s -o /dev/null -w "%{http_code}" "https://asn-check.mailcow.email")
+      [[ "$response" == "200" || "$response" == "503" || $attempt -eq 3 ]] && break
+      echo -e "\e[33mASN check failed (response code $response), retrying in 5 seconds...\e[0m"
+      sleep 5
+    done
     if [ "$response" -eq 503 ]; then
       echo -e "\e[31mThe AS of your IP is listed as a banned AS from Spamhaus!\e[0m"
       echo -e "\e[33mNo SPAMHAUS_DQS_KEY found... Skipping Spamhaus blocklists entirely!\e[0m"
