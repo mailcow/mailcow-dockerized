@@ -47,6 +47,7 @@ class MailboxSettingsRoutesTest extends ApiTestCase
             'tls_policy' => ['tls_enforce_in' => 1],
             'quarantine_notification' => ['quarantine_notification' => 'daily'],
             'quarantine_category' => ['quarantine_category' => 'all'],
+            'save_sent_copy' => ['save_sent_copy' => 1],
             'spam_score' => ['spam_score' => '6,12'],
         ];
         foreach ($routes as $type => $attr) {
