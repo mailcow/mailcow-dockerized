@@ -12,23 +12,32 @@ $session_var_pass = 'sogo-sso-pass';
 // external clients can never supply it (bare fastcgi param, not an HTTP header)
 $is_internal_auth = (($_SERVER['SOGO_AUTH_INTERNAL'] ?? '') === '1');
 
+// Determine service type for protocol access check
+$service = 'NONE';
+if ($is_internal_auth) {
+  $original_uri = isset($_SERVER['HTTP_X_ORIGINAL_URI']) ? $_SERVER['HTTP_X_ORIGINAL_URI'] : '';
+  // match the path nginx routes on
+  $route_path = preg_replace('#/{2,}#', '/', rawurldecode(explode('?', $original_uri, 2)[0]));
+  if (preg_match('#(^|/)\.\.?(/|$)#', $route_path) === 1) {
+    header('HTTP/1.0 401 Unauthorized');
+    echo 'Invalid login';
+    exit;
+  }
+  if (preg_match('#^/SOGo/dav(/|$)#', $route_path) === 1) {
+    $service = 'DAV';
+  }
+  elseif (preg_match('#^(/SOGo)?/Microsoft-Server-ActiveSync(/|$)#', $route_path) === 1) {
+    $service = 'EAS';
+  }
+}
+
 // validate credentials for basic auth requests
-if ($is_internal_auth && isset($_SERVER['PHP_AUTH_USER'])) {
+if ($is_internal_auth && $service != 'NONE' && isset($_SERVER['PHP_AUTH_USER'])) {
   // load prerequisites only when required
   require_once $_SERVER['DOCUMENT_ROOT'] . '/inc/prerequisites.inc.php';
 
   $username = $_SERVER['PHP_AUTH_USER'];
   $password = $_SERVER['PHP_AUTH_PW'];
-
-  // Determine service type for protocol access check
-  $service = 'NONE';
-  $original_uri = isset($_SERVER['HTTP_X_ORIGINAL_URI']) ? $_SERVER['HTTP_X_ORIGINAL_URI'] : '';
-  if (preg_match('/^(\/SOGo|)\/dav.*/', $original_uri) === 1) {
-    $service = 'DAV';
-  }
-  elseif (preg_match('/^(\/SOGo|)\/Microsoft-Server-ActiveSync.*/', $original_uri) === 1) {
-    $service = 'EAS';
-  }
 
   $login_check = check_login($username, $password, array('service' => $service));
   if ($login_check === 'user') {
@@ -89,7 +98,7 @@ elseif (isset($_GET['login'])) {
   exit;
 }
 // only check for admin-login on sogo GUI requests
-elseif ($is_internal_auth && isset($_SERVER['HTTP_X_ORIGINAL_URI']) && strcasecmp(substr($_SERVER['HTTP_X_ORIGINAL_URI'], 0, 9), "/SOGo/so/") === 0) {
+elseif ($is_internal_auth && $service == 'NONE') {
   // this is an nginx auth_request call, we check for existing sogo-sso session variables
   require_once $_SERVER['DOCUMENT_ROOT'] . '/inc/vars.inc.php';
   if (file_exists($_SERVER['DOCUMENT_ROOT'] . '/inc/vars.local.inc.php')) {
@@ -121,7 +130,13 @@ elseif ($is_internal_auth && isset($_SERVER['HTTP_X_ORIGINAL_URI']) && strcasecm
   }
 }
 
-// if username is empty, SOGo will use the normal login methods / login form
+// the SOGo web UI is only reachable through the mailcow login
+if ($is_internal_auth && $service == 'NONE') {
+  header('HTTP/1.0 403 Forbidden');
+  exit;
+}
+
+// DAV and EAS without credentials get the Basic auth challenge from SOGo
 header("X-User: ");
 header("X-Auth: ");
 header("X-Auth-Type: ");

@@ -2012,6 +2012,9 @@ function init_db_schema()
     $pdo->query("DELETE FROM `admin` WHERE `superadmin` = 0 AND `username` NOT IN (SELECT `username`FROM `domain_admins`);");
     $pdo->query("DELETE FROM `da_acl` WHERE `username` NOT IN (SELECT `username`FROM `domain_admins`);");
 
+    // Remove legacy U2F keys
+    $pdo->query("DELETE FROM `tfa` WHERE `authmech` = 'u2f';");
+
     // Migrate attributes
     // pushover
     $pdo->query("UPDATE `pushover` SET `attributes` = '{}' WHERE `attributes` = '' OR `attributes` IS NULL;");
