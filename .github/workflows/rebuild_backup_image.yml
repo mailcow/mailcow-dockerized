@@ -1,7 +1,9 @@
 name: Build mailcow backup image
 
-# Pushes ghcr.io/mailcow/backup:latest from master with the push account of the environment release, as the
-# maintenance publish does. The workflows of the repository have no write access to the packages.
+# Builds data/Dockerfiles/backup from master for amd64 and arm64 on native runners into ghcr.io/<owner>/ci, as the
+# maintenance CI builds its images. Only the job latest gets the push account of the environment release, it copies
+# the build by digest to ghcr.io/<owner>/backup:latest with the Docker CLI alone. The workflows of the repository
+# have no write access to the packages. Values reach scripts only through env, never through ${{ }} in run.
 on:
   schedule:
     # At 00:00 on Sunday
@@ -10,37 +12,101 @@ on:
 
 permissions: {}
 
+defaults:
+  run:
+    shell: bash
+
 jobs:
-  docker_image_build:
+  build:
     if: github.ref == 'refs/heads/master'
+    name: build backup ${{ matrix.arch }}
+    strategy:
+      matrix:
+        arch: [ amd64, arm64 ]
+    runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-latest' }}
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      packages: write
+    env:
+      ARCH: ${{ matrix.arch }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Log in to ghcr.io
+        env:
+          TOKEN: ${{ github.token }}
+        run: docker login ghcr.io -u "${GITHUB_ACTOR}" --password-stdin <<< "${TOKEN}"
+      - name: Build
+        run: |
+          docker buildx create --name mailcow-ci --driver docker-container > /dev/null
+          python3 helper-scripts/ci/build.py build --name backup --arch "${ARCH}" --sha "${GITHUB_SHA}" \
+            --builder mailcow-ci --output "build-backup-${ARCH}.json"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: build-backup-${{ matrix.arch }}
+          path: build-backup-${{ matrix.arch }}.json
+          if-no-files-found: error
+          overwrite: true
+      - name: Log out
+        if: always()
+        run: docker logout ghcr.io
+
+  image:
+    needs: build
     runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      digest: ${{ steps.manifest.outputs.digest }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: build-backup-*
+          path: builds
+          merge-multiple: true
+      - name: Log in to ghcr.io
+        env:
+          TOKEN: ${{ github.token }}
+        run: docker login ghcr.io -u "${GITHUB_ACTOR}" --password-stdin <<< "${TOKEN}"
+      - name: Manifest list
+        id: manifest
+        env:
+          REGISTRY_USER: ${{ github.actor }}
+          REGISTRY_PASSWORD: ${{ github.token }}
+        run: |
+          python3 helper-scripts/ci/build.py manifest --name backup --tag latest --sha "${GITHUB_SHA}" \
+            --output image-backup.json builds/build-backup-amd64.json builds/build-backup-arm64.json
+          echo "digest=$(jq -r .digest image-backup.json)" >> "${GITHUB_OUTPUT}"
+      - name: Log out
+        if: always()
+        run: docker logout ghcr.io
+
+  latest:
+    needs: image
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
     environment: release
     permissions:
       contents: read
     steps:
-      - name: Checkout
-        uses: actions/checkout@v7
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
-
-      - name: Set up QEMU
-        uses: docker/setup-qemu-action@v4
-
-      - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v4
-
-      - name: Login to GHCR
-        uses: docker/login-action@v4
-        with:
-          registry: ghcr.io
-          username: ${{ vars.GHCR_PUSH_USER }}
-          password: ${{ secrets.GHCR_PUSH_TOKEN }}
-
-      - name: Build and push
-        uses: docker/build-push-action@v7
-        with:
-          context: .
-          platforms: linux/amd64,linux/arm64
-          file: data/Dockerfiles/backup/Dockerfile
-          push: true
-          tags: ghcr.io/mailcow/backup:latest
+      - name: Copy the build to its tag
+        env:
+          REGISTRY_USER: ${{ vars.GHCR_PUSH_USER }}
+          REGISTRY_PASSWORD: ${{ secrets.GHCR_PUSH_TOKEN }}
+          DIGEST: ${{ needs.image.outputs.digest }}
+        run: |
+          docker login ghcr.io -u "${REGISTRY_USER}" --password-stdin <<< "${REGISTRY_PASSWORD}"
+          python3 helper-scripts/ci/build.py latest --name backup --digest "${DIGEST}"
+      - name: Log out
+        if: always()
+        run: docker logout ghcr.io

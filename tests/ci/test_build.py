@@ -84,6 +84,15 @@ class BuildTest(unittest.TestCase):
         self.assertNotIn("--build-context", argv)
         self.assertEqual(argv[-1], "data/Dockerfiles/nginx")
 
+    def test_images_of_their_own_workflows(self):
+        result = build.build(self.root, "backup", "amd64", "owner", SHA, "mailcow-ci", self.fake_run())
+        self.assertEqual(result, {"name": "backup", "arch": "amd64", "digest": D1})
+        argv = self.calls[0][0]
+        self.assertEqual(argv[argv.index("--tag") + 1], f"ghcr.io/owner/ci:backup-{SHA}-amd64")
+        self.assertEqual(argv[-1], "data/Dockerfiles/backup")
+        with self.assertRaisesRegex(build.Error, "pmx is no image"):
+            build.build(self.root, "pmx", "amd64", "owner", SHA, "mailcow-ci", self.fake_run())
+
     def test_load_keeps_the_image_local(self):
         result = build.build(self.root, "nginx", "amd64", "owner", SHA, "mailcow-ci", self.fake_run(digest=None),
                              push=False)
@@ -257,6 +266,38 @@ class PullTest(unittest.TestCase):
                 build.read_images(path, digest)
         with self.assertRaises(SystemExit), mock.patch("sys.stderr"):
             build.main(["pull", "--images", path])
+
+
+class LatestTest(unittest.TestCase):
+    def setUp(self):
+        self.calls, self.registry = [], {}
+
+    def run_cmd(self, argv, timeout=None):
+        self.calls.append(argv)
+        self.registry[argv[argv.index("--tag") + 1]] = argv[-1].split("@")[1]
+        return 0, ""
+
+    def digest_of(self, image, user, password):
+        return self.registry.get(image)
+
+    def test_copies_the_build_by_digest(self):
+        self.registry["ghcr.io/owner/backup:latest"] = D1
+        self.assertEqual(build.latest("backup", "owner", D2, "u", "p", self.run_cmd, self.digest_of),
+                         "ghcr.io/owner/backup:latest")
+        self.assertEqual(self.calls, [["docker", "buildx", "imagetools", "create", "--tag",
+                                       "ghcr.io/owner/backup:latest", f"ghcr.io/owner/ci@{D2}"]])
+
+    def test_failures(self):
+        for args, text in ((("nginx", "owner", D1), "fixed tags"), (("backup", "owner", "latest"), "invalid digest"),
+                           (("backup", "Owner", D1), "invalid owner"), (("backup", "owner", D1 + "\n"), "invalid")):
+            with self.assertRaisesRegex((build.Error, images.Error), text):
+                build.latest(*args, run=self.run_cmd, digest_of=self.digest_of)
+        self.assertEqual(self.calls, [])
+        with self.assertRaisesRegex(build.Error, "failed: denied"):
+            build.latest("backup", "owner", D1, run=lambda argv, timeout=None: (1, "denied"), digest_of=self.digest_of)
+        with self.assertRaisesRegex(build.Error, f"has digest {D3}, the build was {D1}"):
+            build.latest("backup", "owner", D1, run=lambda argv, timeout=None: (0, ""),
+                         digest_of=lambda image, user, password: D3)
 
 
 class MainTest(unittest.TestCase):

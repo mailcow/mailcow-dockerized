@@ -5,6 +5,7 @@ plan      images a pull request needs, fails on broken tag rules and on tags tha
 build     builds one image for one architecture and pushes it to ghcr.io/<owner>/ci (--load: local only)
 manifest  joins both architectures of an image into one manifest list, --source annotates its sources
 pull      pulls the tested images and tags them with their names from docker-compose.yml
+latest    copies a manifest list of an image that is not in docker-compose.yml (backup) to its tag latest
 
 External programs get argument lists, never a shell. Registry credentials come from
 REGISTRY_USER and REGISTRY_PASSWORD, the owner from GITHUB_REPOSITORY.
@@ -74,7 +75,7 @@ def build(root, name, arch, owner, sha, builder, run=subprocess.run, push=True):
         raise Error(f"unknown architecture: {arch!r}")
     with open(os.path.join(root, images.COMPOSE), encoding="utf-8") as f:
         names = images.compose_images(f.read())
-    if name not in names:
+    if name not in names and name not in images.IGNORED_DIRS:
         raise Error(f"{name} is no image in {images.COMPOSE}")
     target = f"{ci_repo(owner)}:{name}-{sha}-{arch}"
     path = context_dir(root, name)
@@ -176,6 +177,22 @@ def pull(items, owner, run=images.run):
         print(f"{local} = {source}")
 
 
+def latest(name, owner, digest, user=None, password=None, run=images.run, digest_of=images.registry_digest):
+    """Copies ghcr.io/<owner>/ci@<digest> to ghcr.io/<owner>/<name>:latest for the images of their own workflows."""
+    if name not in images.IGNORED_DIRS:
+        raise Error(f"{name} has fixed tags in {images.COMPOSE}")
+    valid(images.DIGEST_RE, digest, f"digest of {name}")
+    final = f"ghcr.io/{valid(images.NAME_RE, owner, 'owner')}/{name}:latest"
+    source = f"{ci_repo(owner)}@{digest}"
+    code, out = run(["docker", "buildx", "imagetools", "create", "--tag", final, source], timeout=900)
+    if code != 0:
+        raise Error(f"copying {source} to {final} failed: {out.strip()[-500:]}")
+    current = digest_of(final, user, password)
+    if current != digest:
+        raise Error(f"{final} has digest {current}, the build was {digest}")
+    return final
+
+
 def owner_from_env():
     repository = os.environ.get("GITHUB_REPOSITORY", "")
     return valid(images.NAME_RE, repository.split("/")[0].lower(), "owner of GITHUB_REPOSITORY")
@@ -211,6 +228,9 @@ def main(argv=None):
     p = sub.add_parser("pull")
     p.add_argument("--images", required=True)
     p.add_argument("--digest", required=True, help="sha256 of the image list")
+    p = sub.add_parser("latest")
+    p.add_argument("--name", required=True)
+    p.add_argument("--digest", required=True, help="digest of the manifest list in ghcr.io/<owner>/ci")
     args = parser.parse_args(argv)
     root = os.getcwd()
     user, password = os.environ.get("REGISTRY_USER"), os.environ.get("REGISTRY_PASSWORD")
@@ -243,6 +263,8 @@ def main(argv=None):
             print(json.dumps(result))
         elif args.command == "pull":
             pull(read_images(args.images, args.digest), owner)
+        elif args.command == "latest":
+            print(f"{latest(args.name, owner, args.digest, user, password)} = {args.digest}")
     except (Error, images.Error, OSError, ValueError, subprocess.TimeoutExpired) as e:
         print(f"error: {e}", file=sys.stderr)
         return 1
