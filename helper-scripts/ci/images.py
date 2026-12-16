@@ -84,8 +84,8 @@ def compose_images(text):
     for line in text.splitlines():
         match = IMAGE_LINE_RE.fullmatch(line)
         if not match or not match.group("ref").startswith(REGISTRY + "/"):
-            if line.lstrip().startswith("image:") and "ghcr.io/" in line.lower():
-                raise Error(f"unexpected image line in {COMPOSE}: {line.strip()!r}")
+            if "ghcr.io" in line.lower() and not line.lstrip().startswith("#"):
+                raise Error(f"unexpected line with ghcr.io in {COMPOSE}: {line.strip()!r}")
             continue
         name, _, tag = match.group("ref")[len(REGISTRY) + 1:].partition(":")
         valid(NAME_RE, name, "image name")
@@ -174,6 +174,16 @@ def next_release(latest):
     if letter == "z":
         raise Error(f"no revision letter left after {latest}")
     return match.group("month") + (chr(ord(letter) + 1) if letter else "a")
+
+
+def unique_keys(pairs):
+    """object_pairs_hook for JSON that Go reads too: Go puts keys that differ only in case into the same field."""
+    seen = set()
+    for key, _ in pairs:
+        if key.casefold() in seen:
+            raise ValueError(f"duplicate key {key!r}")
+        seen.add(key.casefold())
+    return dict(pairs)
 
 
 def read_sealed(path, digest):
@@ -348,9 +358,9 @@ def registry_manifest(image, user=None, password=None, opener=urllib.request.url
     if len(body) > MAX_MANIFEST or "sha256:" + hashlib.sha256(body).hexdigest() != digest:
         raise Error(f"the manifest of {image} does not match its digest")
     try:
-        manifest = json.loads(body)
-    except ValueError:
-        manifest = None
+        manifest = json.loads(body.decode("utf-8"), object_pairs_hook=unique_keys)
+    except ValueError as e:
+        raise Error(f"the manifest of {image} is no valid JSON: {str(e)[:200]}")
     if not isinstance(manifest, dict):
         raise Error(f"the manifest of {image} is no JSON object")
     return digest, manifest

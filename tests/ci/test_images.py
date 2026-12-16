@@ -67,6 +67,14 @@ class ComposeTest(unittest.TestCase):
             with self.assertRaises(images.Error):
                 images.compose_images(line + "\n")
 
+    def test_ghcr_io_only_in_image_lines(self):
+        for text in ("x-ci: &ci ghcr.io/mailcow/ci@sha256:" + "a" * 64 + "\nservices:\n  a:\n    image: *ci\n",
+                     "services:\n  a:\n    image: >-\n      ghcr.io/mailcow/ci:x\n",
+                     "services:\n  a:\n    image: ghcr.io/mailcow/nginx:1.30.7-1\n    restart: always  # GHCR.IO\n"):
+            with self.assertRaisesRegex(images.Error, "unexpected line with ghcr.io"):
+                images.compose_images(text)
+        self.assertEqual(images.compose_images("  # image: ghcr.io/mailcow/ci:x\n"), {})
+
     def test_set_tag_command_keeps_the_file_on_errors(self):
         with tempfile.TemporaryDirectory() as tmp, contextlib.chdir(tmp):
             with open(images.COMPOSE, "w", encoding="utf-8") as f:
@@ -304,6 +312,25 @@ class RegistryTest(unittest.TestCase):
             opener, _ = self.index_opener(body, digest)
             with self.assertRaises(images.Error):
                 images.registry_annotations("ghcr.io/mailcow/nginx:1.30.9-1", opener=opener)
+
+    def test_manifest_keys_are_read_as_go_reads_them(self):
+        good = '{"manifests": [{"digest": "%s", "platform": {"os": "linux"}}], "annotations": {}}' % DIGEST_A
+        for body in (good.replace('"annotations"', '"Manifests": [], "annotations"'),
+                     good.replace('"annotations"', '"manife\u017fts": [], "annotations"'),
+                     good.replace('"annotations"', '"MANIFESTS": [], "annotations"'),
+                     good.replace('"os"', '"OS": "windows", "os"'),
+                     good.replace('"platform"', '"Digest": "%s", "platform"' % DIGEST_A),
+                     good.replace('"annotations"', '"manifests": [], "annotations"')):
+            opener, _ = self.index_opener(body.encode())
+            with self.assertRaisesRegex(images.Error, "no valid JSON: duplicate key"):
+                images.registry_manifest("ghcr.io/mailcow/ci:nginx-x", opener=opener, method="GET")
+        for body in (good.encode("utf-16"), b"\xef\xbb\xbf" + good.encode(), good.encode().replace(b"linux", b"l\xffx")):
+            opener, _ = self.index_opener(body)
+            with self.assertRaisesRegex(images.Error, "no valid JSON"):
+                images.registry_manifest("ghcr.io/mailcow/ci:nginx-x", opener=opener, method="GET")
+        opener, _ = self.index_opener(good.encode())
+        self.assertEqual(images.registry_manifest("ghcr.io/mailcow/ci:nginx-x", opener=opener, method="GET")[1],
+                         json.loads(good))
 
 
 DIGEST_A = "sha256:" + "a" * 64
