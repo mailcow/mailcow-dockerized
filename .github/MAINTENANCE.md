@@ -15,7 +15,6 @@ as well, see [Staging images](#staging-images).
 |---|---|---|
 | `maint/updates` | the update bot, every hour | patch versions of the components and of mariadb, redis, memcached and ofelia, new base images, fixable vulnerabilities |
 | `maint/<topic>` | a maintainer | anything urgent, branched from `origin/master` |
-| `maint/updates-staging` | the update bot, after the label `staging` | updates of the bot for the next release, against `staging` |
 
 Renovate only works on `staging`: minor and major updates. Patch updates of the components come from the bot
 and reach `staging` with the back-merge.
@@ -39,11 +38,10 @@ A maintenance pull request must not change `.github/`, `helper-scripts/ci/`, `he
 Everything goes into one commit on top of `master` in the branch `maint/updates` and one pull request. It lists
 every image with its old and new tag and the reason, and the fixed findings. The bot rebuilds the commit when
 `master` moves or something new comes up, and closes the pull request when nothing is left to update.
-New tags skip tags that exist in ghcr.io or are used in `docker-compose.yml` of `staging`, `nightly` or the open
-pull request `maint/updates-staging`.
+New tags skip tags that exist in ghcr.io or are used in `docker-compose.yml` of `staging` or `nightly`.
 
-Updates that `staging` (or the open pull request `maint/updates-staging`, while the bot made its last push) carries
-already are left to the next release, the pull request lists them under "Left to staging":
+Updates that `staging` carries already are left to the next release, the pull request lists them under
+"Left to staging":
 
 - a new version: `staging` has the same version or a later patch of the same minor version
   (`nginx:1.30.9-1` covers nginx 1.30.9, a different minor version such as `1.31.0-1` does not)
@@ -71,22 +69,17 @@ says so: re-run the failed jobs, or set `hold` and push a fix.
 The bot keeps the answers of its sources and the results of scans and fresh builds in the Actions cache.
 Without the cache it starts from scratch, that only costs time.
 
-### Moving the updates to the next release (label `staging`)
+### Updates through staging (label `staging`)
 
-When the updates can wait, set the label `staging` on the pull request of the bot (no approval needed). Within the
-hour the bot works its updates out again against `staging`, writes them as one commit on top of `staging` into the
-branch `maint/updates-staging`, opens or updates the pull request against `staging` and closes its pull request
-against `master` with a link. A second move puts the updates of both into `maint/updates-staging`, written anew on
-top of `staging`. Merge that pull request like any other into `staging`, `staging_images.yml` builds its images.
+When the updates can wait for the next release, set the label `staging` on the pull request of the bot (no approval
+needed). Within the hour the bot closes the pull request with a comment and deletes its branch. The updates then go
+through `staging` by hand, like any other change.
 
-- Publish never takes a pull request with the label `staging`. `hold`, a draft or a fix by hand stop the move,
-  on both pull requests.
-- A fresh build of an image moves only while `staging` uses the tag of `master`, otherwise `staging` builds the image
-  anyway. A new version moves only when `staging` uses the same minor version, otherwise the next release brings
-  the version of `staging`.
-- The bot leaves the versions of the closed pull request out for `master` until the next release (as long as `master`
-  keeps the tags it had then), also those it could not move. A newer version comes to `master` again, as do updates
-  that fix CRITICAL findings. Remove the label `staging` from the closed pull request to get its versions back.
+- Publish never takes a pull request with the label `staging`. `hold`, a draft or a fix by hand keep the bot from
+  closing it.
+- The bot leaves the versions of the closed pull request out for `master` until the next release, as long as `master`
+  keeps the tags it had then and the pull request keeps the label. A newer version comes to `master` again, as do
+  updates that fix CRITICAL findings. Remove the label `staging` from the closed pull request to get its versions back.
 
 ## Image tags
 
@@ -112,8 +105,8 @@ and give it a tag above both.
 
 ## CI (`maintenance_ci.yml`)
 
-Runs for every push to a branch `maint/*` of this repository (not `maint/updates-staging`), with the workflow and
-the helpers of the pushed commit:
+Runs for every push to a branch `maint/*` of this repository, with the workflow and the helpers of the pushed
+commit:
 
 1. Images to build (changes since the branch left `master`) and tag rules.
 2. Build of every changed image for amd64 and arm64 on native runners, pushed to `ghcr.io/<owner>/ci`.

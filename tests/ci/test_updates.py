@@ -21,7 +21,6 @@ from test_publish import BOT_LOGIN, REPO, FakeGitHub, ci_run, review  # noqa: E4
 MASTER = "1" * 40
 HEAD = "2" * 40
 PARENT = "9" * 40
-TARGET_HEAD = "8" * 40
 D1, D2, D3 = ("sha256:" + c * 64 for c in "abc")
 NOW = 1_800_000_000
 HOUR = updates.HOUR
@@ -84,12 +83,6 @@ def bot_pull(body="", labels=(), draft=False):
     return {"number": 7, "draft": draft, "title": updates.TITLE, "body": body, "base": {"ref": "master"},
             "labels": [{"name": name} for name in labels],
             "head": {"sha": HEAD, "ref": updates.BRANCH, "repo": {"full_name": REPO}}}
-
-
-def staging_pull(labels=()):
-    return {"number": 9, "draft": False, "title": updates.STAGING_TITLE, "body": "", "base": {"ref": "staging"},
-            "labels": [{"name": name} for name in labels],
-            "head": {"sha": TARGET_HEAD, "ref": updates.STAGING_BRANCH, "repo": {"full_name": REPO}}}
 
 
 def pushed(gh, branch=updates.BRANCH, sha=HEAD, login=BOT_LOGIN):
@@ -480,9 +473,9 @@ class PlanTest(unittest.TestCase):
     def digest_of(self, image):
         return D1 if image in self.published else None
 
-    def plan(self, reserved=None, carried=(), only=None):
+    def plan(self, reserved=None, carried=()):
         return updates.plan_items(self.files, self.data, self.state, updates.Sources(self.state, offline=True),
-                                  self.digest_of, self.warnings.append, reserved, carried, only)
+                                  self.digest_of, self.warnings.append, reserved, carried)
 
     def test_nothing_to_do(self):
         self.assertEqual(self.plan(), ([], {}, [], []))
@@ -588,17 +581,13 @@ class PlanTest(unittest.TestCase):
                                          carried=self.staged(("unbound:1.26.2-1", "unbound:1.26.3-1")))
         self.assertEqual(([i["new"] for i in items], skipped), (["2.01", "1.26.3-2"], []))
 
-    def test_only_given_images_and_fresh_builds_of_the_tested_tag(self):
-        self.state["lookups"]["hub library/nginx 1.30."] = ["1.30.9-alpine"]
-        self.state["lookups"]["hub library/redis 7.4."] = ["7.4.13-alpine"]
-        self.state["lookups"]["hub library/mariadb 10.11."] = ["10.11.21"]
+    def test_fresh_builds_only_for_the_tested_tag(self):
         self.data["images"]["acme"] = {"tag": "1.99", "digest": D1, "bases": {}}
         self.state["scans"]["acme"] = scan_entry({"CVE-1 a": "HIGH"})
         self.state["probes"]["acme"] = probe_entry(published_fixable=["CVE-1 a"])
-        only = {"ghcr.io/mailcow/acme", "redis"}
-        self.assertEqual([i["image"] for i in self.plan(only=only)[0]], ["ghcr.io/mailcow/acme", "redis"])
+        self.assertEqual([i["image"] for i in self.plan()[0]], ["ghcr.io/mailcow/acme"])
         self.files["docker-compose.yml"] = COMPOSE.replace("acme:1.99", "acme:2.00")
-        self.assertEqual([i["image"] for i in self.plan(only=only)[0]], ["redis"])
+        self.assertEqual(self.plan()[0], [])
 
 
 class TextTest(unittest.TestCase):
@@ -620,13 +609,8 @@ class TextTest(unittest.TestCase):
                                                          "carried": "#7 with the label staging had 7.4.13"}])
         self.assertIn("\nLeft to staging, they come with the next release:\n"
                       "- redis: patch version 7.4.13, #7 with the label staging had 7.4.13\n", body)
-
-    def test_staging_body(self):
-        items = [{"image": "ghcr.io/mailcow/nginx", "old": "1.30.7-1", "new": "1.30.9-1", "reasons": ["nginx 1.30.9"],
-                  "fixed": {}}]
-        body = updates.staging_body(items)
-        self.assertIn("with the label `staging`", body)
-        self.assertIn("\n| ghcr.io/mailcow/nginx | 1.30.7-1 | 1.30.9-1 | nginx 1.30.9 |\n", body)
+        self.assertTrue(body.endswith("The label `staging` closes this pull request when its updates go through "
+                                      "`staging` by hand.\n"))
 
     def test_findings_critical_first_and_the_rest_counted(self):
         found = {f"CVE-{i:02d} pkg": "HIGH" for i in range(20)}
@@ -642,7 +626,6 @@ class TextTest(unittest.TestCase):
         self.assertIn("staging brings the remaining updates", updates.close_comment([], skipped))
         self.assertTrue(updates.close_comment([{"until": 3600}], skipped).endswith(
             "Staging brings the other updates with the next release."))
-        self.assertTrue(updates.commit_message([], updates.STAGING_TITLE).startswith(updates.STAGING_TITLE + "\n"))
         items = [{"image": "mariadb", "old": "10.11.20", "new": "10.11.21", "reasons": ["patch version"]}]
         self.assertEqual(updates.commit_message(items),
                          f"{updates.TITLE}\n\n- mariadb 10.11.20 -> 10.11.21: patch version\n")
@@ -831,7 +814,7 @@ class FailedImagesTest(unittest.TestCase):
                 ([self.FAILED, dict(later, status="in_progress", conclusion=None)], (set(), False)),
                 ([self.FAILED, later], (set(), False)),
                 ([self.FAILED, dict(later, event="pull_request")], ({"nginx", "unbound"}, False)),
-                ([dict(self.FAILED, head_branch=updates.STAGING_BRANCH)], (set(), False))):
+                ([dict(self.FAILED, head_branch="maint/other")], (set(), False))):
             gh.add("GET", "/actions/workflows/maintenance_ci.yml/runs", {"workflow_runs": runs})
             self.assertEqual(updates.failed_images(gh.github(), HEAD, updates.BRANCH), expected)
         query = [c[2] for c in gh.calls if c[1] == "/actions/workflows/maintenance_ci.yml/runs"][-1]
@@ -1004,31 +987,17 @@ class CollectTest(unittest.TestCase):
                     content(COMPOSE.replace("nginx:1.30.7-1", "nginx:1.30.8-1")))
         self.assertEqual(self.collect()["items"][0]["new"], "1.30.8-2")
 
-    def test_updates_of_staging_and_of_its_pull_request_are_left_to_them(self):
+    def test_updates_of_staging_are_left_to_it(self):
         self.staging.write("docker-compose.yml", COMPOSE.replace("nginx:1.30.7-1", "nginx:1.30.8-1"))
         plan = self.collect()
         self.assertEqual((plan["action"], plan["items"], plan["reason"]), ("none", [], "nothing to update"))
         self.gh.add("GET", "/pulls", [bot_pull()])
         plan = self.collect()
-        self.assertEqual(plan["action"], "close")
+        self.assertEqual((plan["action"], plan["staging_label"]), ("close", False))
         self.assertIn("staging brings the remaining updates", plan["comment"])
-        self.staging.write("docker-compose.yml", COMPOSE)
-        self.gh.add("GET", "/pulls", [staging_pull()])
-        pushed(self.gh, updates.STAGING_BRANCH, TARGET_HEAD)
-        self.gh.add("GET", f"/contents/docker-compose.yml?ref={TARGET_HEAD}",
-                    content(COMPOSE.replace("nginx:1.30.7-1", "nginx:1.30.8-1")))
-        self.assertEqual(self.collect()["items"], [])
-        self.gh.add("GET", f"/contents/docker-compose.yml?ref={TARGET_HEAD}",
-                    content(COMPOSE.replace("nginx:1.30.7-1", "nginx:1.30.7-2")))
+        self.staging.write("docker-compose.yml", COMPOSE.replace("nginx:1.30.7-1", "nginx:1.30.7-2"))
+        self.gh.add("GET", "/pulls", [])
         self.assertEqual(self.collect()["items"][0]["new"], "1.30.8-1")
-
-    def test_pull_request_against_staging_carries_only_what_the_bot_pushed(self):
-        self.gh.add("GET", "/pulls", [staging_pull()])
-        pushed(self.gh, updates.STAGING_BRANCH, TARGET_HEAD, login="helper")
-        self.gh.add("GET", f"/contents/docker-compose.yml?ref={TARGET_HEAD}",
-                    content(COMPOSE.replace("nginx:1.30.7-1", "nginx:1.30.8-1")))
-        plan = self.collect()
-        self.assertEqual([(i["image"], i["new"]) for i in plan["items"]], [("ghcr.io/mailcow/nginx", "1.30.8-2")])
 
     def test_branch_with_another_history_is_written_again(self):
         written = self.collect()["files"]
@@ -1047,68 +1016,19 @@ class CollectTest(unittest.TestCase):
         self.gh.add("GET", f"/contents/docker-compose.yml?ref={PARENT}", content(COMPOSE))
         self.gh.add("GET", f"/contents/docker-compose.yml?ref={HEAD}", content(text))
 
-    def commit_staging(self, dockerfile, compose):
-        self.staging.write("data/Dockerfiles/nginx/Dockerfile", dockerfile)
-        self.staging.write("docker-compose.yml", compose)
-        self.staging.git("commit", "-q", "-a", "-m", "staging")
-        return self.staging.git("rev-parse", "HEAD").strip()
-
-    def test_label_staging_moves_the_updates_on_top_of_staging(self):
-        sha = self.commit_staging(DOCKERFILES["nginx"] + "RUN true\n",
-                                  COMPOSE.replace("acme:1.99", "acme:2.00").replace("nginx:1.30.7-1", "nginx:1.30.7-2"))
+    def test_label_staging_closes_the_pull_request(self):
         self.label_staging()
         self.gh.add("GET", "/pulls/7/reviews", [review("lynn", "APPROVED", HEAD)])
-        self.data["images"]["acme"] = {"tag": "1.99", "digest": D1, "bases": {}}
-        self.state["scans"]["acme"] = scan_entry({"CVE-1 a": "HIGH"})
-        self.state["probes"]["acme"] = probe_entry(published_fixable=["CVE-1 a"])
         plan = self.collect()
-        self.assertEqual((plan["action"], plan["pull"], plan["pull_head"], plan["staging"], plan["target"],
-                          plan["branch_head"]), ("move", 7, HEAD, sha, None, None))
-        self.assertEqual([(i["image"], i["old"], i["new"]) for i in plan["items"]],
-                         [("ghcr.io/mailcow/nginx", "1.30.7-2", "1.30.8-1"), ("mariadb", "10.11.20", "10.11.21")])
-        written = {f["path"]: f["content"] for f in plan["files"]}
-        self.assertEqual(written["data/Dockerfiles/nginx/Dockerfile"],
-                         "FROM nginx:1.30.8-alpine\nRUN apk upgrade --no-cache\nRUN true\n")
-        self.assertIn("acme:2.00", written["docker-compose.yml"])
-        self.assertEqual((plan["title"], plan["message"].splitlines()[0]),
-                         (updates.STAGING_TITLE, updates.STAGING_TITLE))
-        self.assertIn("with the label `staging`", plan["body"])
-        self.assertEqual([c for c in self.gh.calls if c[0] != "GET"], [])
-
-    def test_second_move_joins_the_pull_request_against_staging(self):
-        sha = self.staging.head
-        self.label_staging(("nginx:1.30.7-1", "nginx:1.30.8-1"))
-        self.gh.add("GET", "/pulls", [bot_pull(labels=["staging"]), staging_pull()])
-        self.gh.add("GET", f"/commits/{TARGET_HEAD}", {"parents": [{"sha": "a" * 40}]})
-        pushed(self.gh, updates.STAGING_BRANCH, TARGET_HEAD)
-        self.gh.add("GET", f"/contents/docker-compose.yml?ref={'a' * 40}", content(COMPOSE))
-        self.gh.add("GET", f"/contents/docker-compose.yml?ref={TARGET_HEAD}",
-                    content(COMPOSE.replace("mariadb:10.11.20", "mariadb:10.11.21")))
-        self.gh.add("GET", "/git/ref/heads/maint/updates-staging", {"object": {"sha": TARGET_HEAD}})
-        self.gh.add("GET", f"/compare/{sha}...{TARGET_HEAD}",
-                    {"merge_base_commit": {"sha": "a" * 40}, "behind_by": 1})
-        plan = self.collect()
-        self.assertEqual((plan["action"], plan["target"], plan["branch_head"]), ("move", 9, TARGET_HEAD))
-        self.assertEqual([i["image"] for i in plan["items"]], ["ghcr.io/mailcow/nginx", "mariadb"])
-        written = [{"filename": f["path"], "sha": updates.blob_sha(f["content"])} for f in plan["files"]]
-        self.gh.add("GET", f"/compare/{sha}...{TARGET_HEAD}",
-                    {"merge_base_commit": {"sha": sha}, "behind_by": 0, "files": written})
-        plan = self.collect()
-        self.assertEqual((plan["action"], plan["files"], len(plan["items"])), ("move", [], 2))
-        self.gh.add("GET", "/pulls", [bot_pull(labels=["staging"]), staging_pull(labels=["hold"])])
-        plan = self.collect()
-        self.assertEqual((plan["action"], plan["reason"]), ("none", "#7 waits, #9 is left alone: label hold"))
-
-    def test_move_when_staging_has_everything_closes(self):
-        compose = COMPOSE.replace("nginx:1.30.7-1", "nginx:1.30.8-1").replace("mariadb:10.11.20", "mariadb:10.11.21")
-        self.commit_staging("FROM nginx:1.30.8-alpine\nRUN apk upgrade --no-cache\n", compose)
-        self.label_staging()
-        plan = self.collect()
-        self.assertEqual((plan["action"], plan["items"], plan["files"]), ("move", [], []))
-        self.assertEqual(plan["reason"], "staging takes none of the updates of #7, it gets closed")
+        self.assertEqual((plan["action"], plan["pull"], plan["pull_head"], plan["staging_label"], plan["items"]),
+                         ("close", 7, HEAD, True, []))
+        self.assertEqual(plan["reason"], "#7 has the label staging, it gets closed")
+        self.assertIn("these updates go through `staging` by hand", plan["comment"])
         self.assertEqual(self.state["left"], {
             "ghcr.io/mailcow/nginx": {"from": "1.30.7-1", "to": "1.30.8-1", "pull": 7},
             "mariadb": {"from": "10.11.20", "to": "10.11.21", "pull": 7}})
+        self.assertEqual({c[1] for c in self.gh.calls},
+                         {"/pulls", "/activity", f"/commits/{HEAD}", "/contents/docker-compose.yml"})
 
     def closed_pull(self, number=7, labels=("staging",), merged=False, status=200):
         self.gh.add("GET", f"/pulls/{number}", {
@@ -1117,7 +1037,7 @@ class CollectTest(unittest.TestCase):
 
     def test_label_staging_leaves_the_versions_out_for_master_until_the_next_release(self):
         self.label_staging()
-        self.assertEqual(self.collect()["action"], "move")
+        self.assertEqual(self.collect()["action"], "close")
         self.gh.add("GET", "/pulls", [])
         self.closed_pull()
         plan = self.collect()
@@ -1150,19 +1070,11 @@ class CollectTest(unittest.TestCase):
         self.gh.add("GET", "/pulls/7", dict(bot_pull(labels=["staging"]), state="open"))
         self.assertEqual((updates.left_refs(gh, self.state, master), self.state["left"]), ({}, {}))
 
-    def test_move_needs_a_single_commit_of_the_bot(self):
+    def test_label_staging_needs_a_single_commit_of_the_bot(self):
         self.label_staging()
         self.gh.add("GET", f"/commits/{HEAD}", {"parents": [{"sha": PARENT}, {"sha": MASTER}]})
         with self.assertRaisesRegex(updates.Error, "no single commit of the bot"):
             self.collect()
-        self.assertEqual(self.state["left"], {})
-
-    def test_move_waits_when_the_updates_for_staging_fail(self):
-        self.label_staging()
-        plan = updates.collect(self.repo.root, self.data, {}, self.gh.github(), NOW, lambda image: D1,
-                               self.warnings.append, self.staging.root)
-        self.assertEqual((plan["action"], plan["reason"]), ("none", "#7 waits, the updates for staging failed"))
-        self.assertTrue(self.warnings[0].startswith("nginx: no free tag"))
         self.assertEqual(self.state["left"], {})
 
     def test_results_of_the_test_builds_are_kept(self):
@@ -1239,10 +1151,10 @@ class ApplyTest(unittest.TestCase):
 
     def test_plans_for_an_older_master_change_nothing(self):
         self.gh.add("GET", "/git/ref/heads/master", {"object": {"sha": PARENT}})
-        for action in ("write", "open", "body", "close", "move"):
+        for action in ("write", "open", "body", "close"):
             self.assertEqual(updates.apply(self.gh.github(), dict(self.plan, action=action)),
                              "master moved after the check, the next run takes care of it")
-        self.assertEqual([c[1] for c in self.gh.calls], ["/git/ref/heads/master"] * 5)
+        self.assertEqual([c[1] for c in self.gh.calls], ["/git/ref/heads/master"] * 4)
 
     def test_open_only_over_the_push_of_the_bot_the_check_saw(self):
         plan = dict(self.plan, action="open", branch_head=HEAD, files=None)
@@ -1292,8 +1204,10 @@ class ApplyTest(unittest.TestCase):
         self.gh.add("GET", "/pulls", [bot_pull()])
         self.gh.add("POST", "/issues/7/comments", {}, status=201)
         self.gh.add("DELETE", "/git/refs/heads/maint/updates", None, status=204)
-        plan = {"action": "close", "master": MASTER, "comment": "Nothing left.", "pull": 7, "pull_head": HEAD}
-        for changes in ({"pull": 8}, {"pull_head": PARENT}, {"pull": None}):
+        plan = {"action": "close", "master": MASTER, "comment": "Nothing left.", "pull": 7, "pull_head": HEAD,
+                "staging_label": False}
+        for changes in ({"pull": 8}, {"pull_head": PARENT}, {"pull": None}, {"staging_label": True},
+                        {"staging_label": None}):
             self.assertEqual(updates.apply(self.gh.github(), dict(plan, **changes)),
                              "#7 changed after the check, the next run takes care of it")
         self.assertEqual(self.writes(), [])
@@ -1305,7 +1219,8 @@ class ApplyTest(unittest.TestCase):
     def test_close_comments_only_on_a_closed_pull_request(self):
         self.gh.add("GET", "/pulls", [bot_pull()])
         self.gh.add("PATCH", "/pulls/7", {"message": "Validation Failed"}, status=422)
-        plan = {"action": "close", "master": MASTER, "comment": "Nothing left.", "pull": 7, "pull_head": HEAD}
+        plan = {"action": "close", "master": MASTER, "comment": "Nothing left.", "pull": 7, "pull_head": HEAD,
+                "staging_label": False}
         with self.assertRaises(updates.Error):
             updates.apply(self.gh.github(), plan)
         self.assertEqual(self.writes(), [("PATCH", "/pulls/7", {"state": "closed"})])
@@ -1316,96 +1231,31 @@ class ApplyTest(unittest.TestCase):
             self.assertEqual(updates.apply(self.gh.github(), plan), "closed #7")
         self.assertEqual(self.writes()[-1], ("DELETE", "/git/refs/heads/maint/updates", None))
 
-    def move_plan(self, **changes):
-        plan = {"action": "move", "master": MASTER, "pull": 7, "pull_head": HEAD, "staging": PARENT, "target": None,
-                "branch_head": None, "items": [{"image": "mariadb"}], "title": updates.STAGING_TITLE, "body": "body\n",
-                "message": "message\n",
-                "files": [{"path": "docker-compose.yml", "mode": "100644", "content": "x\n"}]}
-        plan.update(changes)
-        self.gh.add("GET", f"/git/commits/{PARENT}", {"tree": {"sha": "5" * 40}})
+    def test_close_with_the_label_staging_only_while_it_is_set(self):
         self.gh.add("POST", "/issues/7/comments", {}, status=201)
         self.gh.add("DELETE", "/git/refs/heads/maint/updates", None, status=204)
-        return plan
-
-    def closed(self, comment):
-        comment += (" The bot leaves these versions out for master until then. "
-                    "Remove the label `staging` here to get them back.")
-        return [("PATCH", "/pulls/7", {"state": "closed"}), ("POST", "/issues/7/comments", {"body": comment}),
-                ("DELETE", "/git/refs/heads/maint/updates", None)]
-
-    def test_move_to_a_new_pull_request_against_staging(self):
-        self.gh.add("GET", "/pulls", [bot_pull(labels=["staging"])])
-        self.assertEqual(updates.apply(self.gh.github(), self.move_plan(), ["lynn"]), "moved #7 to #8")
-        self.assertEqual(self.writes()[2:], [
-            ("POST", "/git/commits", {"message": "message\n", "tree": "6" * 40, "parents": [PARENT]}),
-            ("POST", "/git/refs", {"ref": "refs/heads/maint/updates-staging", "sha": "7" * 40}),
-            ("POST", "/pulls", {"title": updates.STAGING_TITLE, "head": "maint/updates-staging", "base": "staging",
-                                "body": "body\n"}),
-            ("POST", "/pulls/8/requested_reviewers", {"reviewers": ["lynn"]})]
-            + self.closed("Moved to staging: #8, the updates come with the next release."))
-
-    def test_move_into_the_open_pull_request_against_staging(self):
-        self.gh.add("GET", "/pulls", [bot_pull(labels=["staging"]), staging_pull()])
-        pushed(self.gh, updates.STAGING_BRANCH, TARGET_HEAD)
-        self.gh.add("GET", "/git/ref/heads/maint/updates-staging", {"object": {"sha": TARGET_HEAD}})
-        self.gh.add("PATCH", "/git/refs/heads/maint/updates-staging", {})
-        self.gh.add("PATCH", "/pulls/9", {})
-        plan = self.move_plan(target=9, branch_head=TARGET_HEAD)
-        self.assertEqual(updates.apply(self.gh.github(), plan), "moved #7 to #9")
-        self.assertEqual(self.writes()[3:], [
-            ("PATCH", "/git/refs/heads/maint/updates-staging", {"sha": "7" * 40, "force": True}),
-            ("PATCH", "/pulls/9", {"title": updates.STAGING_TITLE, "body": "body\n"})]
-            + self.closed("Moved to staging: #9, the updates come with the next release."))
-        self.gh.calls.clear()
-        self.assertEqual(updates.apply(self.gh.github(), dict(plan, files=[])), "moved #7 to #9")
-        self.assertEqual(self.writes()[0], ("PATCH", "/pulls/9", {"title": updates.STAGING_TITLE, "body": "body\n"}))
-
-    def test_move_opens_only_over_the_push_of_the_bot(self):
-        self.gh.add("GET", "/pulls", [bot_pull(labels=["staging"])])
-        self.gh.add("GET", "/git/ref/heads/maint/updates-staging", {"object": {"sha": TARGET_HEAD}})
-        self.gh.add("POST", "/pulls", {"number": 8, "head": {"sha": TARGET_HEAD}}, status=201)
-        plan = self.move_plan(branch_head=TARGET_HEAD, files=[])
-        pushed(self.gh, updates.STAGING_BRANCH, TARGET_HEAD, login="helper")
-        self.assertEqual(updates.apply(self.gh.github(), plan), "maint/updates-staging changed after the check, the "
-                                                                "next run takes care of it")
-        self.assertEqual(self.writes(), [])
-        pushed(self.gh, updates.STAGING_BRANCH, TARGET_HEAD)
-        self.assertEqual(updates.apply(self.gh.github(), plan), "moved #7 to #8")
-        self.assertEqual(self.writes()[0], ("POST", "/pulls", {"title": updates.STAGING_TITLE,
-                                                               "head": "maint/updates-staging", "base": "staging",
-                                                               "body": "body\n"}))
-
-    def test_move_without_updates_only_closes(self):
-        self.gh.add("GET", "/pulls", [bot_pull(labels=["staging"])])
-        plan = self.move_plan(items=[], files=[])
-        self.assertEqual(updates.apply(self.gh.github(), plan), "closed #7")
-        self.assertEqual(self.writes(), self.closed("Staging has the updates of this pull request already, builds "
-                                                    "these images anew or uses other versions, they come with the "
-                                                    "next release."))
-
-    def test_move_stops_when_something_changed_after_the_check(self):
-        plan = self.move_plan()
-        for pulls in ([bot_pull()], [bot_pull(labels=["staging"]), staging_pull()],
-                      [dict(bot_pull(labels=["staging"]), head=dict(bot_pull()["head"], sha=PARENT))]):
-            self.gh.add("GET", "/pulls", pulls)
-            pushed(self.gh, sha=pulls[0]["head"]["sha"])
-            self.assertIn("changed after the check", updates.apply(self.gh.github(), plan))
-        pushed(self.gh)
+        self.gh.add("GET", "/collaborators/lynn/permission", {"role_name": "maintain"})
+        plan = {"action": "close", "master": MASTER, "comment": "Left to staging.", "pull": 7, "pull_head": HEAD,
+                "staging_label": True}
         self.gh.add("GET", "/pulls", [bot_pull(labels=["staging", "hold"])])
         self.assertEqual(updates.apply(self.gh.github(), plan), "#7 is left alone: label hold")
+        self.gh.add("GET", "/pulls", [bot_pull()])
+        self.assertEqual(updates.apply(self.gh.github(), plan), "#7 changed after the check, the next run takes "
+                                                                "care of it")
+        self.assertEqual(self.writes(), [])
         self.gh.add("GET", "/pulls", [bot_pull(labels=["staging"])])
-        self.gh.add("GET", "/git/ref/heads/maint/updates-staging", {"object": {"sha": TARGET_HEAD}})
-        self.assertIn("changed after the check", updates.apply(self.gh.github(), plan))
-        self.assertEqual(self.writes(), [])
-        self.assertIn("the next run moves it", updates.apply(self.gh.github(), self.plan))
-        self.assertEqual(self.writes(), [])
+        self.gh.add("GET", "/pulls/7/reviews", [review("lynn", "APPROVED", HEAD)])
+        self.assertEqual(updates.apply(self.gh.github(), plan), "closed #7")
+        self.assertEqual(self.writes(), [("PATCH", "/pulls/7", {"state": "closed"}),
+                                         ("POST", "/issues/7/comments", {"body": "Left to staging."}),
+                                         ("DELETE", "/git/refs/heads/maint/updates", None)])
 
-    def test_unexpected_move_plans_write_nothing(self):
+    def test_label_after_the_check_stops_the_other_actions(self):
         self.gh.add("GET", "/pulls", [bot_pull(labels=["staging"])])
-        for changes in ({"title": updates.TITLE}, {"staging": "staging"}, {"items": None}, {"body": None},
-                        {"files": [{"path": ".github/workflows/x.yml", "mode": "100644", "content": "x"}]}):
-            with self.assertRaises((updates.Error, images.Error)):
-                updates.apply(self.gh.github(), self.move_plan(**changes))
+        self.gh.add("GET", "/git/ref/heads/maint/updates", {"object": {"sha": HEAD}})
+        for action in ("write", "open", "body"):
+            self.assertEqual(updates.apply(self.gh.github(), dict(self.plan, action=action, branch_head=HEAD)),
+                             "#7 got the label staging, the next run closes it")
         self.assertEqual(self.writes(), [])
 
     def test_unexpected_plans_write_nothing(self):

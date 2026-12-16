@@ -9,8 +9,8 @@ apply    writes the branch maint/updates and opens, updates or closes the pull r
 Patch versions come from Docker Hub, GitHub and the rspamd package pool. A published image is built again
 when a fresh build fixes HIGH or CRITICAL vulnerabilities or brings a new version of its component.
 Updates that staging carries already are left to the next release unless they fix CRITICAL findings.
-The label "staging" moves the updates of the pull request to the pull request maint/updates-staging against staging,
-and leaves its versions out for master until the next release.
+The label "staging" closes the pull request, its updates go through staging by hand: the bot leaves their versions
+out for master until the next release.
 External programs get argument lists, never a shell. Values from outside are checked against strict patterns,
 GH_TOKEN is only sent to GitHub.
 """
@@ -38,9 +38,6 @@ import vulns  # noqa: E402
 BRANCH = "maint/updates"
 TITLE = "[Maintenance] Component and security updates"
 HOLD_LABEL = "hold"
-STAGING = "staging"
-STAGING_BRANCH = "maint/updates-staging"
-STAGING_TITLE = "[Maintenance] Component and security updates for staging"
 # Its docker-compose.yml, like the one of staging, names tags of later releases, the bot does not take them.
 NIGHTLY = "nightly"
 STATE_VERSION = 1
@@ -607,15 +604,13 @@ def staged_tag(carried, repo, test):
     return None
 
 
-def plan_items(files, data, state, src, digest_of=images.registry_digest, warn=print, reserved=None, carried=(),
-               only=None):
+def plan_items(files, data, state, src, digest_of=images.registry_digest, warn=print, reserved=None, carried=()):
     """Items of the pull request, the changed files, the images held back after a failed CI build and the updates
     left to staging.
 
-    carried lists pairs of image references and who has them: staging, the open pull request against staging and
-    the updates the label staging left to the next release. An update they carry comes with the next release,
-    unless it fixes CRITICAL findings: the same or a later patch version, and for a fresh build of the same version
-    a newer tag. only limits the plan to these images.
+    carried lists pairs of image references and who has them: staging and the updates the label staging left to the
+    next release. An update they carry comes with the next release, unless it fixes CRITICAL findings: the same or a
+    later patch version, and for a fresh build of the same version a newer tag.
     A fresh build only counts while the compose file still uses the published image the bot tested.
     """
     reserved = reserved or {}
@@ -630,8 +625,6 @@ def plan_items(files, data, state, src, digest_of=images.registry_digest, warn=p
 
     for name in sorted(tags):
         image = f"{images.REGISTRY}/{name}"
-        if only is not None and image not in only:
-            continue
         update, better = None, None
         if name in PINS:
             try:
@@ -674,8 +667,6 @@ def plan_items(files, data, state, src, digest_of=images.registry_digest, warn=p
         current[images.COMPOSE] = images.set_tag(current[images.COMPOSE], name, tag)
         items.append({"image": image, "old": tags[name], "new": tag, "reasons": reasons, "fixed": fixed})
     for repo, update in sorted(other_updates(compose, src).items()):
-        if only is not None and repo not in only:
-            continue
         staged = staged_tag(carried, repo, lambda tag: other_carries(tag, update["new"]))
         if staged:
             skipped.append({"image": repo, "why": f"patch version {update['new']}", "carried": staged})
@@ -734,17 +725,7 @@ def render_body(items, held, ci_failed=False, skipped=()):
         lines += [f"- {entry['image']}: {entry['why']}, {entry['carried']}" for entry in skipped]
     lines += ["", "Approve to publish (role maintain or admin). Until then the bot adds new updates every hour.",
               "The label `hold` stops the bot, for example before pushing a fix by hand. "
-              "The label `staging` moves the updates to the next release."]
-    return ("\n".join(lines) + "\n")[:MAX_BODY]
-
-
-def staging_body(items):
-    lines = ["Updates of the maintenance bot, moved here from its pull request against master with the label "
-             "`staging` (see `.github/MAINTENANCE.md`). They come with the next release, "
-             "`staging_images.yml` builds the images after the merge.", ""]
-    lines += item_lines(items)
-    lines += ["", "When the label `staging` moves more updates, the bot writes this branch anew on top of `staging`. "
-              "The label `hold` stops that."]
+              "The label `staging` closes this pull request when its updates go through `staging` by hand."]
     return ("\n".join(lines) + "\n")[:MAX_BODY]
 
 
@@ -759,8 +740,8 @@ def close_comment(held, skipped=()):
     return " ".join(parts) or "Nothing left to update, master has everything of this pull request."
 
 
-def commit_message(items, title=TITLE):
-    lines = [title, ""] + [f"- {item['image']} {item['old']} -> {item['new']}: {'; '.join(item['reasons'])}"
+def commit_message(items):
+    lines = [TITLE, ""] + [f"- {item['image']} {item['old']} -> {item['new']}: {'; '.join(item['reasons'])}"
                            for item in items]
     return "\n".join(lines) + "\n"
 
@@ -770,13 +751,13 @@ def blob_sha(text):
     return hashlib.sha1(b"blob %d\0" % len(data) + data, usedforsecurity=False).hexdigest()
 
 
-def current_pull(gh, branch=BRANCH, base=publish.BASE_BRANCH):
+def current_pull(gh):
     owner = gh.repo.split("/")[0]
-    query = urllib.parse.urlencode({"state": "open", "base": base, "head": f"{owner}:{branch}"})
+    query = urllib.parse.urlencode({"state": "open", "base": publish.BASE_BRANCH, "head": f"{owner}:{BRANCH}"})
     for pull in gh.paginate(f"/pulls?{query}"):
         head = pull.get("head") or {}
-        if head.get("ref") == branch and (head.get("repo") or {}).get("full_name") == gh.repo \
-                and (pull.get("base") or {}).get("ref") == base:
+        if head.get("ref") == BRANCH and (head.get("repo") or {}).get("full_name") == gh.repo \
+                and (pull.get("base") or {}).get("ref") == publish.BASE_BRANCH:
             return pull
     return None
 
@@ -794,9 +775,9 @@ def bot_commit(gh, branch, sha):
 
 
 def frozen(gh, pull):
-    """Why the bot has to leave a pull request alone, None if it may change it.
+    """Why the bot has to leave its pull request alone, None if it may change it.
 
-    Approvals only count on a pull request against master that stays there.
+    An approval does not count with the label staging, publish never takes such a pull request.
     """
     if pull.get("draft"):
         return "draft"
@@ -804,7 +785,7 @@ def frozen(gh, pull):
     if HOLD_LABEL in labels:
         return f"label {HOLD_LABEL}"
     head = valid(publish.SHA_RE, pull["head"]["sha"], "head commit")
-    if pull["base"]["ref"] == publish.BASE_BRANCH and publish.STAGING_LABEL not in labels:
+    if publish.STAGING_LABEL not in labels:
         latest = {}
         for review in gh.paginate(f"/pulls/{pull['number']}/reviews"):
             login = (review.get("user") or {}).get("login")
@@ -917,13 +898,13 @@ def drop_failed(gh, pull, state, now):
     return dropped, False
 
 
-def branch_state(gh, base, branch=BRANCH):
-    status, data, _ = gh.request("GET", f"/git/ref/heads/{branch}")
+def branch_state(gh, base):
+    status, data, _ = gh.request("GET", f"/git/ref/heads/{BRANCH}")
     if status == 404:
         return None
     if status != 200:
-        raise Error(f"GitHub answered {status} for {branch}")
-    head = valid(publish.SHA_RE, data["object"]["sha"], f"head of {branch}")
+        raise Error(f"GitHub answered {status} for {BRANCH}")
+    head = valid(publish.SHA_RE, data["object"]["sha"], f"head of {BRANCH}")
     status, compare, _ = gh.request("GET", f"/compare/{base}...{head}")
     if status != 200 or not isinstance(compare, dict):
         return {"head": head, "based": False, "files": {}}
@@ -943,50 +924,18 @@ def normalized(text):
     return (text or "").replace("\r\n", "\n").strip()
 
 
-def move_plan(staging_root, data, state, gh, pull, digest_of, warn):
-    """Plan to move the updates of the pull request against master to the pull request against staging.
-
-    The commit on top of staging holds the images of both pull requests, worked out again against staging.
-    A fresh build only moves while staging still uses the published tag, otherwise staging builds the image anyway.
-    """
+def leave_plan(data, state, gh, pull):
+    """Plan to close the pull request with the label staging, left_refs then leaves its versions to the next release."""
     number = pull["number"]
-    plan = {"action": "none", "master": data["master"], "items": [], "title": STAGING_TITLE, "body": ""}
-    target = current_pull(gh, STAGING_BRANCH, STAGING)
-    moved = changed_images(gh, pull)
-    names = set(moved)
-    if target:
-        reason = frozen(gh, target)
-        if reason:
-            plan["reason"] = f"#{number} waits, #{target['number']} is left alone: {reason}"
-            return plan
-        names |= set(changed_images(gh, target))
-    sha = valid(publish.SHA_RE, images.git(staging_root, "rev-parse", "HEAD").strip(), "staging commit")
-    files = read_files(staging_root)
-    errors = []
-    items, changed, _, _ = plan_items(files, data, state, Sources(state, offline=True), digest_of, errors.append,
-                                      mailcow_tags(refs_at(gh, NIGHTLY, warn)), only=names)
-    for text in errors:
-        warn(text)
-    if errors:
-        plan["reason"] = f"#{number} waits, the updates for staging failed"
-        return plan
-    for repo, change in moved.items():
+    for repo, change in changed_images(gh, pull).items():
         if change["from"] and change["to"]:
             state["left"][repo] = dict(change, pull=number)
-    plan.update(action="move", pull=number, pull_head=pull["head"]["sha"], staging=sha,
-                target=target["number"] if target else None, items=items, body=staging_body(items), files=[])
-    branch = branch_state(gh, sha, STAGING_BRANCH) if changed else None
-    wanted = {path: blob_sha(text) for path, text in changed.items()}
-    plan["branch_head"] = branch["head"] if branch else None
-    if changed and (not branch or not branch["based"] or branch["files"] != wanted):
-        plan.update(message=commit_message(items, STAGING_TITLE),
-                    files=[{"path": path, "mode": file_mode(staging_root, path), "content": text}
-                           for path, text in sorted(changed.items())])
-    if changed:
-        plan["reason"] = f"#{number} moves to staging with {len(items)} updates"
-    else:
-        plan["reason"] = f"staging takes none of the updates of #{number}, it gets closed"
-    return plan
+    comment = ("Closed with the label `staging`, these updates go through `staging` by hand. The bot leaves their "
+               "versions out for master until master uses other tags of these images, usually after the next "
+               "release. Remove the label `staging` here to get them back.")
+    return {"action": "close", "master": data["master"], "items": [], "title": TITLE, "body": "",
+            "reason": f"#{number} has the label {publish.STAGING_LABEL}, it gets closed", "comment": comment,
+            "pull": number, "pull_head": pull["head"]["sha"], "staging_label": True}
 
 
 def collect(root, data, probes, gh, now, digest_of=images.registry_digest, warn=print, staging_root=None):
@@ -1018,7 +967,7 @@ def collect(root, data, probes, gh, now, digest_of=images.registry_digest, warn=
     pull = current_pull(gh)
     reason = frozen(gh, pull) if pull else None
     if pull and not reason and publish.STAGING_LABEL in labels_of(pull):
-        return move_plan(staging_root, data, state, gh, pull, digest_of, warn)
+        return leave_plan(data, state, gh, pull)
     ci_failed = False
     if pull and not reason:
         dropped, ci_failed = drop_failed(gh, pull, state, now)
@@ -1028,16 +977,7 @@ def collect(root, data, probes, gh, now, digest_of=images.registry_digest, warn=
             warn(f"the last CI run of #{pull['number']} failed outside the image builds")
     with open(os.path.join(staging_root, images.COMPOSE), encoding="utf-8") as f:
         carried = [(publish.compose_refs(f.read()), "staging has")]
-    used = [refs_at(gh, NIGHTLY, warn)]
-    target = current_pull(gh, STAGING_BRANCH, STAGING)
-    if target:
-        target_head = valid(publish.SHA_RE, target["head"]["sha"], "head commit")
-        refs = refs_at(gh, target_head, warn)
-        if bot_commit(gh, STAGING_BRANCH, target_head):
-            carried.append((refs, f"#{int(target['number'])} has"))
-        else:
-            used.append(refs)
-    reserved = mailcow_tags(*(refs for refs, _ in carried), *used)
+    reserved = mailcow_tags(*(refs for refs, _ in carried), refs_at(gh, NIGHTLY, warn))
     for number, refs in sorted(left_refs(gh, state, publish.compose_refs(files[images.COMPOSE])).items()):
         carried.append((refs, f"#{number} with the label staging had"))
     items, changed, held, skipped = plan_items(files, data, state, Sources(state, offline=True), digest_of, warn,
@@ -1050,7 +990,8 @@ def collect(root, data, probes, gh, now, digest_of=images.registry_digest, warn=
         plan["reason"] = "nothing to update"
         if pull:
             plan.update(action="close", reason=f"nothing left to update, #{pull['number']} gets closed",
-                        comment=close_comment(held, skipped), pull=pull["number"], pull_head=pull["head"]["sha"])
+                        comment=close_comment(held, skipped), pull=pull["number"], pull_head=pull["head"]["sha"],
+                        staging_label=False)
     else:
         branch = branch_state(gh, data["master"])
         wanted = {path: blob_sha(text) for path, text in changed.items()}
@@ -1099,44 +1040,45 @@ def branch_head(gh, branch):
     return data["object"]["sha"] if status == 200 else None
 
 
-def write_branch(gh, branch, parent, plan):
-    """Writes the files of the plan as one commit on parent into branch. Returns (commit, None) or (None, why not)."""
-    head = branch_head(gh, branch)
+def write_branch(gh, parent, plan):
+    """Writes the files of the plan as one commit on parent. Returns (commit, None) or (None, why not)."""
+    head = branch_head(gh, BRANCH)
     if head != plan.get("branch_head"):
-        return None, f"{branch} changed after the check, the next run takes care of it"
+        return None, f"{BRANCH} changed after the check, the next run takes care of it"
     if not isinstance(plan.get("files"), list) or not plan["files"] or not isinstance(plan.get("message"), str):
         raise Error("the plan has no files")
     commit = write_commit(gh, parent, plan["files"], plan["message"])
     if head:
-        status, data, _ = gh.request("PATCH", f"/git/refs/heads/{branch}", {"sha": commit, "force": True})
+        status, data, _ = gh.request("PATCH", f"/git/refs/heads/{BRANCH}", {"sha": commit, "force": True})
         expected = 200
     else:
-        status, data, _ = gh.request("POST", "/git/refs", {"ref": f"refs/heads/{branch}", "sha": commit})
+        status, data, _ = gh.request("POST", "/git/refs", {"ref": f"refs/heads/{BRANCH}", "sha": commit})
         expected = 201
     if status != expected:
-        raise Error(f"moving {branch} failed: {message_of(data)}")
+        raise Error(f"moving {BRANCH} failed: {message_of(data)}")
     return commit, None
 
 
-def pushed_head(gh, branch, plan):
-    """The head of branch the plan saw, as long as the bot made the last push to it.
+def pushed_head(gh, plan):
+    """The head of the branch the plan saw, as long as the bot made the last push to it.
 
     Returns (head, None) or (None, why not).
     """
     head = plan.get("branch_head")
-    if head is None or branch_head(gh, branch) != head or not bot_commit(gh, branch, head):
-        return None, f"{branch} changed after the check, the next run takes care of it"
+    if head is None or branch_head(gh, BRANCH) != head or not bot_commit(gh, BRANCH, head):
+        return None, f"{BRANCH} changed after the check, the next run takes care of it"
     return head, None
 
 
-def open_pull(gh, title, branch, base, body, reviewers, head):
+def open_pull(gh, title, body, reviewers, head):
     """Opens the pull request and closes it again unless GitHub took head as its head commit."""
-    status, data, _ = gh.request("POST", "/pulls", {"title": title, "head": branch, "base": base, "body": body})
+    status, data, _ = gh.request("POST", "/pulls", {"title": title, "head": BRANCH, "base": publish.BASE_BRANCH,
+                                                    "body": body})
     if status != 201:
         raise Error(f"opening the pull request failed: {message_of(data)}")
     number = int(data["number"])
     if (data.get("head") or {}).get("sha") != head:
-        close_pull(gh, number, f"{branch} changed while the bot opened this pull request, it is closed.",
+        close_pull(gh, number, f"{BRANCH} changed while the bot opened this pull request, it is closed.",
                    delete_branch=False)
         raise Error(f"#{number} got another head than {head[:12]}, it is closed")
     if reviewers:
@@ -1165,52 +1107,10 @@ def close_pull(gh, number, comment, delete_branch=True):
         gh.request("DELETE", f"/git/refs/heads/{BRANCH}")
 
 
-def move(gh, plan, pull, reviewers=()):
-    """Writes the updates on top of staging, opens or updates its pull request and closes the one against master."""
-    number = pull["number"]
-    if plan.get("pull") != number or plan.get("pull_head") != pull["head"]["sha"] \
-            or publish.STAGING_LABEL not in labels_of(pull):
-        return f"#{number} changed after the check, the next run takes care of it"
-    title, body = plan.get("title"), plan.get("body")
-    if title != STAGING_TITLE or not isinstance(body, str) or len(body) > MAX_BODY:
-        raise Error("unexpected title or description")
-    if not isinstance(plan.get("items"), list) or not isinstance(plan.get("files"), list):
-        raise Error("unexpected plan")
-    moved_to = None
-    if plan["items"]:
-        target = current_pull(gh, STAGING_BRANCH, STAGING)
-        if (target["number"] if target else None) != plan.get("target"):
-            return f"the pull request against {STAGING} changed after the check, the next run takes care of it"
-        reason = frozen(gh, target) if target else None
-        if reason:
-            return f"#{target['number']} is left alone: {reason}"
-        if plan["files"]:
-            head, why = write_branch(gh, STAGING_BRANCH, valid(publish.SHA_RE, plan.get("staging"), "staging commit"),
-                                     plan)
-        else:
-            head, why = pushed_head(gh, STAGING_BRANCH, plan)
-        if why:
-            return why
-        if target:
-            moved_to = target["number"]
-            update_pull(gh, moved_to, title, body)
-        else:
-            moved_to = open_pull(gh, title, STAGING_BRANCH, STAGING, body, reviewers, head)
-    if moved_to:
-        comment = f"Moved to staging: #{moved_to}, the updates come with the next release."
-    else:
-        comment = ("Staging has the updates of this pull request already, builds these images anew or uses other "
-                   "versions, they come with the next release.")
-    comment += (" The bot leaves these versions out for master until then. "
-                "Remove the label `staging` here to get them back.")
-    close_pull(gh, number, comment)
-    return f"moved #{number} to #{moved_to}" if moved_to else f"closed #{number}"
-
-
 def apply(gh, plan, reviewers=()):
     """Carries out the plan of collect. Checks again that nobody approved or held the pull request meanwhile."""
     action = plan.get("action")
-    if action not in ("write", "open", "body", "close", "move"):
+    if action not in ("write", "open", "body", "close"):
         return "nothing to do"
     master = valid(publish.SHA_RE, plan.get("master"), "master commit")
     if branch_head(gh, publish.BASE_BRANCH) != master:
@@ -1219,24 +1119,23 @@ def apply(gh, plan, reviewers=()):
     reason = frozen(gh, pull) if pull else None
     if reason:
         return f"#{pull['number']} is left alone: {reason}"
-    if action == "move":
-        return move(gh, plan, pull, reviewers) if pull else "no pull request to move"
-    if pull and publish.STAGING_LABEL in labels_of(pull):
-        return f"#{pull['number']} got the label {publish.STAGING_LABEL}, the next run moves it"
     if action == "close":
         if not pull:
             return "no pull request to close"
-        if plan.get("pull") != pull["number"] or plan.get("pull_head") != pull["head"]["sha"]:
+        if plan.get("pull") != pull["number"] or plan.get("pull_head") != pull["head"]["sha"] \
+                or plan.get("staging_label") != (publish.STAGING_LABEL in labels_of(pull)):
             return f"#{pull['number']} changed after the check, the next run takes care of it"
         close_pull(gh, pull["number"], plan.get("comment"))
         return f"closed #{pull['number']}"
+    if pull and publish.STAGING_LABEL in labels_of(pull):
+        return f"#{pull['number']} got the label {publish.STAGING_LABEL}, the next run closes it"
     title, body = plan.get("title"), plan.get("body")
     if title != TITLE or not isinstance(body, str) or len(body) > MAX_BODY:
         raise Error("unexpected title or description")
     if action == "write":
-        head, why = write_branch(gh, BRANCH, master, plan)
+        head, why = write_branch(gh, master, plan)
     else:
-        head, why = pushed_head(gh, BRANCH, plan)
+        head, why = pushed_head(gh, plan)
     if why:
         return why
     if pull:
@@ -1244,7 +1143,7 @@ def apply(gh, plan, reviewers=()):
             return f"#{pull['number']} changed after the check, the next run takes care of it"
         update_pull(gh, pull["number"], title, body)
         return f"updated #{pull['number']}"
-    return f"opened #{open_pull(gh, title, BRANCH, publish.BASE_BRANCH, body, reviewers, head)}"
+    return f"opened #{open_pull(gh, title, body, reviewers, head)}"
 
 
 def reviewers_from(text):

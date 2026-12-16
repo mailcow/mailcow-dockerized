@@ -10,7 +10,7 @@ name: Maintenance CI
 
 on:
   push:
-    branches: [ "maint/**", "!maint/updates-staging" ]
+    branches: [ "maint/**" ]
 
 permissions: {}
 
