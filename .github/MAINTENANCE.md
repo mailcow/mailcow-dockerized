@@ -129,10 +129,10 @@ after re-running all jobs or a build push a new commit.
 ## Staging images
 
 A tag in `docker-compose.yml` of `staging` that `master` does not use is open: it has to be newer than the tag of
-`master` (`1.99` -> `2.00`, `1.30.7-1` -> `1.30.9-1`), and `staging` builds it again whenever the sources of the
-image change, until a release brings it to `master`. The sources are the git trees of `data/Dockerfiles/<image>`
-and of the shared build contexts the Dockerfile uses (`pm`). Their fingerprint is stored in the annotation
-`org.mailcow.source` of the manifest list.
+`master` (`1.99` -> `2.00`, `1.30.7-1` -> `1.30.9-1`), a new image needs a version tag such as `1.0` or `1.2.3-1`.
+`staging` builds an open tag again whenever the sources of the image change, until a release brings it to `master`.
+The sources are the git trees of `data/Dockerfiles/<image>` and of the shared build contexts the Dockerfile uses
+(`pm`). Their fingerprint is stored in the annotation `org.mailcow.source` of the manifest list.
 
 1. `staging_check.yml`, for every pull request against `staging`, also from forks: tag rules against `master` and a
    test build (amd64 and arm64, not pushed) with the version check of every image whose tag or sources the pull
@@ -151,7 +151,8 @@ A tag that exists but was not built by `staging` (no annotation `org.mailcow.sou
 or an old build by hand) stays untouched, `staging` needs another tag for it.
 
 Before a release: start `staging_images.yml` with `refresh`, wait for `Staging publish`, then merge `staging` into
-`master`. From then on `master` uses these tags and they stay as they are.
+`master` without another push in between (a push needs its own `Staging publish` first). From then on `master` uses
+these tags and they stay as they are.
 
 ## Publish
 

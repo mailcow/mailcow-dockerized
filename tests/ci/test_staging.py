@@ -99,6 +99,11 @@ class SurveyTest(Repo):
         found = staging.survey(self.repo, MASTER, STAGING)
         self.assertEqual((found["olefy"]["master"], found["olefy"]["error"]), (None, None))
         self.assertEqual(found["watchdog"]["error"], "ghcr.io/mailcow/watchdog has no folder data/Dockerfiles/watchdog")
+        for old, tag in (("1.16", "nightly-09112026"), ("nightly-09112026", "latest"), ("latest", "2.13a")):
+            self.commit((f"olefy:{old}", f"olefy:{tag}"))
+            found = staging.survey(self.repo, MASTER, STAGING)
+            self.assertEqual(found["olefy"]["error"], f"ghcr.io/mailcow/olefy:{tag} is no version tag such as 1.0 or "
+                                                      "1.2.3-1")
 
 
 class CheckTest(Repo):
@@ -346,7 +351,7 @@ class MainTest(Repo):
             digest = write_list(path, [item])
             env = {"GITHUB_REPOSITORY": "mailcow/mailcow-dockerized", "GH_TOKEN": "token"}
 
-            def publish(sha, run_id="77", seal=(digest, None)):
+            def publish(sha, run_id="21052584327", seal=(digest, None)):
                 argv = ["publish", "--master", MASTER, "--staging", STAGING, "--run-id", run_id, "--run-sha", sha,
                         "--run-path", staging.WORKFLOW, "--images", path]
                 with mock.patch.dict(os.environ, env), mock.patch("os.getcwd", return_value=self.repo), \
@@ -359,7 +364,7 @@ class MainTest(Repo):
 
             code, sealed, copy, out = publish(head)
             self.assertEqual(code, 0, out)
-            self.assertEqual(sealed.call_args.args[1], "77")
+            self.assertEqual(sealed.call_args.args[1], "21052584327")
             self.assertEqual(copy.call_args.args[3], [item])
             self.assertIn("Published: ghcr.io/mailcow/nginx:1.30.8-1", out)
             code, sealed, copy, out = publish(older)
@@ -367,7 +372,7 @@ class MainTest(Repo):
             self.assertIn(f"Nothing published: staging moved on to {head[:12]}", out)
             for args, text in (((head, "77", (None, "the run has no tested image list")), "no tested image list"),
                                ((head, "77", (D2, None)), "is not the file with"),
-                               ((head, "7 7"), "invalid run id")):
+                               ((head, "7 7"), "invalid run id"), ((head, "1" * 21), "invalid run id")):
                 code, sealed, copy, out = publish(*args)
                 self.assertEqual((code, copy.called), (1, False), out)
                 self.assertIn(text, out)

@@ -37,6 +37,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
+          ref: master
           fetch-depth: 0
           persist-credentials: false
       - uses: actions/download-artifact@v8

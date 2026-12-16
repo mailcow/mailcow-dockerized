@@ -42,7 +42,7 @@ def survey(repo, master, ref):
     """The mailcow images of ref, measured against master: {name: {"tag", "master", "source", "error"}}.
 
     A tag that master uses is released, the folder of the image has to be the one of master then.
-    Any other tag is open and has to be newer than the tag of master.
+    Any other tag is open and has to be newer than the tag of master, the tag of a new image a version tag.
     """
     released = images.compose_images(images.git_show(repo, master, images.COMPOSE))
     tags = images.compose_images(images.git_show(repo, ref, images.COMPOSE))
@@ -63,6 +63,8 @@ def survey(repo, master, ref):
                                   f"{images.REGISTRY}/{name}:{tag}, staging needs a newer tag")
         elif old is not None and not images.newer_tag(tag, old):
             entry["error"] = f"{images.REGISTRY}/{name}:{tag} has to be newer than {old}, the tag of master"
+        elif old is None and images.tag_key(tag) is None:
+            entry["error"] = f"{images.REGISTRY}/{name}:{tag} is no version tag such as 1.0 or 1.2.3-1"
     return found
 
 

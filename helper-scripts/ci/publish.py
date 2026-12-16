@@ -52,7 +52,7 @@ SHA_RE = re.compile(r"[0-9a-f]{40}")
 BRANCH_RE = re.compile(r"[A-Za-z0-9_][A-Za-z0-9._/-]{0,200}")
 LOGIN_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9-]{0,38}(\[bot\])?")
 BOT_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9-]{0,38}\[bot\]")
-NUMBER_RE = re.compile(r"[1-9][0-9]{0,9}")
+NUMBER_RE = re.compile(r"[1-9][0-9]{0,19}")
 REF_LINE_RE = re.compile(r"\s*image:\s*(?P<repo>[a-z0-9][a-z0-9._/-]*):(?P<tag>[A-Za-z0-9_][A-Za-z0-9._-]{0,127})\s*")
 REPO_REF_RE = re.compile(r"[a-z0-9][a-z0-9._/-]*")
 
