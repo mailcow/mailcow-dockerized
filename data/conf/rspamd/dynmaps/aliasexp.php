@@ -86,20 +86,31 @@ try {
     ':rcpt' => $rcpt
   ));
   $gotos = $stmt->fetch(PDO::FETCH_ASSOC)['goto'];
+  // Match Postfix virtual_alias expansion order:
+  // 1) exact alias
+  // 2) alias-domain rewrite only if mailbox exists on target domain
+  //    (same semantics as mysql_virtual_alias_domain_maps.cf)
+  // 3) catch-all @domain
+  if (empty($gotos)) {
+    $stmt = $pdo->prepare("SELECT `target_domain` FROM `alias_domain` WHERE `alias_domain` = :domain AND `active` = '1'");
+    $stmt->execute(array(':domain' => $parsed_rcpt['domain']));
+    $goto_branch = $stmt->fetch(PDO::FETCH_ASSOC)['target_domain'];
+    if ($goto_branch) {
+      $candidate = $parsed_rcpt['local'] . '@' . $goto_branch;
+      $stmt = $pdo->prepare("SELECT `username` FROM `mailbox` WHERE `username` = :candidate AND (`active` = '1' OR `active` = '2')");
+      $stmt->execute(array(':candidate' => $candidate));
+      $mailbox_hit = $stmt->fetch(PDO::FETCH_ASSOC)['username'];
+      if (!empty($mailbox_hit)) {
+        $gotos = $candidate;
+      }
+    }
+  }
   if (empty($gotos)) {
     $stmt = $pdo->prepare("SELECT `goto` FROM `alias` WHERE `address` = :rcpt AND `active` = '1'");
     $stmt->execute(array(
       ':rcpt' => '@' . $parsed_rcpt['domain']
     ));
     $gotos = $stmt->fetch(PDO::FETCH_ASSOC)['goto'];
-  }
-  if (empty($gotos)) {
-    $stmt = $pdo->prepare("SELECT `target_domain` FROM `alias_domain` WHERE `alias_domain` = :rcpt AND `active` = '1'");
-    $stmt->execute(array(':rcpt' => $parsed_rcpt['domain']));
-    $goto_branch = $stmt->fetch(PDO::FETCH_ASSOC)['target_domain'];
-    if ($goto_branch) {
-      $gotos = $parsed_rcpt['local'] . '@' . $goto_branch;
-    }
   }
   $gotos_array = explode(',', $gotos);
 
