@@ -1198,8 +1198,6 @@
         "tfa": "Autenticação de dois fatores",
         "tfa_token_invalid": "Token TFA inválido",
         "totp": "OTP baseado em tempo (Google Authenticator, Authy etc.)",
-        "u2f_deprecated": "Parece que sua chave foi registrada usando o método U2F obsoleto. Desativaremos a autenticação de dois fatores para você e excluiremos sua chave.",
-        "u2f_deprecated_important": "Registre sua chave no painel de administração com o novo método WebAuthn.",
         "webauthn": "Autenticação WebAuthn",
         "waiting_usb_auth": "<i>Aguardando o dispositivo USB...</i> <br><br>Toque no botão no seu dispositivo USB agora.",
         "waiting_usb_register": "<i>Aguardando o dispositivo USB...</i> <br><br>Digite sua senha acima e confirme seu registro tocando no botão no seu dispositivo USB.",

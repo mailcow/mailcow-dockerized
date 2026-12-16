@@ -42,6 +42,14 @@ function dkim($_action, $_data = null, $privkey = false) {
           );
           continue;
         }
+        if (dkim_key_name_taken($dkim_selector, $domain)) {
+          $_SESSION['return'][] = array(
+            'type' => 'danger',
+            'log' => array(__FUNCTION__, $_action, $_data),
+            'msg' => array('dkim_domain_or_sel_exists', $domain)
+          );
+          continue;
+        }
         $config = array(
           "digest_alg" => "sha256",
           "private_key_bits" => $key_length,
@@ -115,11 +123,19 @@ function dkim($_action, $_data = null, $privkey = false) {
           'log' => array(__FUNCTION__, $_action, $_data),
           'msg' => array('dkim_domain_or_sel_invalid', $from_domain)
         );
-        continue;
+        return false;
       }
       $to_domains = (array)$_data['to_domain'];
       $to_domains = array_filter($to_domains);
       foreach ($to_domains as $to_domain) {
+        if (dkim_key_name_taken($from_domain_dkim['dkim_selector'], $to_domain)) {
+          $_SESSION['return'][] = array(
+            'type' => 'danger',
+            'log' => array(__FUNCTION__, $_action, $_data),
+            'msg' => array('dkim_domain_or_sel_exists', $to_domain)
+          );
+          continue;
+        }
         try {
           $redis->hSet('DKIM_PUB_KEYS', $to_domain, $from_domain_dkim['pubkey']);
           $redis->hSet('DKIM_SELECTORS', $to_domain, $from_domain_dkim['dkim_selector']);
@@ -193,6 +209,14 @@ function dkim($_action, $_data = null, $privkey = false) {
           'type' => 'danger',
           'log' => array(__FUNCTION__, $_action, $_data),
           'msg' => array('dkim_domain_or_sel_invalid', $domain)
+        );
+        return false;
+      }
+      if (dkim_key_name_taken($dkim_selector, $domain)) {
+        $_SESSION['return'][] = array(
+          'type' => 'danger',
+          'log' => array(__FUNCTION__, $_action, $_data),
+          'msg' => array('dkim_domain_or_sel_exists', $domain)
         );
         return false;
       }
@@ -325,4 +349,9 @@ function dkim($_action, $_data = null, $privkey = false) {
       }
     break;
   }
+}
+function dkim_key_name_taken($dkim_selector, $domain) {
+  global $redis;
+  return $redis->hExists('DKIM_PRIV_KEYS', $dkim_selector . '.' . $domain)
+    && $redis->hGet('DKIM_SELECTORS', $domain) !== $dkim_selector;
 }

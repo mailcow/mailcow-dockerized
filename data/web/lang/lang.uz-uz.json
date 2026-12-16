@@ -1201,8 +1201,6 @@
         "tfa": "Ikki faktorli autentifikatsiya",
         "tfa_token_invalid": "TFA tokeni noto'g'ri",
         "totp": "Vaqt asosidagi OTP (Google Authenticator, Authy va h.k.)",
-        "u2f_deprecated": "Sizning kalitingiz eskirgan U2F usulidan foydalanib roʻyxatdan oʻtkazilganga oʻxshaydi. Biz siz uchun ikki faktorli autentifikatsiyani oʻchirib qoʻyamiz va kalitingizni oʻchiramiz.",
-        "u2f_deprecated_important": "Iltimos, kalitingizni admin panelida yangi WebAuthn usuli bilan roʻyxatdan oʻtkazing.",
         "webauthn": "WebAuthn autentifikatsiya",
         "waiting_usb_auth": "<i>USB qurilmasi kutilmoqda...</i><br><br>Iltimos, hozir USB qurilmangizdagi tugmani bosing.",
         "waiting_usb_register": "<i>USB qurilmasi kutilmoqda...</i><br><br>Iltimos, yuqorida parolingizni kiriting va USB qurilmangizdagi tugmani bosib roʻyxatga olinishingizni tasdiqlang.",

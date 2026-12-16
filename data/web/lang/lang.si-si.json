@@ -1363,8 +1363,6 @@
         "start_webauthn_validation": "Začni validacijo",
         "tfa_token_invalid": "Žeton TFA neveljaven",
         "totp": "Enkratno geslo na podlagi časa (Google Authenticator, Authy itd.)",
-        "u2f_deprecated": "Zdi se, da je bil vaš ključ registriran z zastarelo metodo U2F. Deaktivirali bomo dvofaktorsko overjanje in izbrisali vaš ključ.",
-        "u2f_deprecated_important": "Prosimo, registrirajte svoj ključ v skrbniški plošči z novo metodo WebAuthn.",
         "waiting_usb_auth": "<i>Čakanje na napravo USB ...</i><br><br>Zdaj se dotaknite gumba na napravi USB.",
         "waiting_usb_register": "<i>Čakanje na napravo USB ...</i><br><br>Vnesite svoje geslo zgoraj in potrdite registracijo tako, da tapnete gumb na napravi USB.",
         "yubi_otp": "Avtentikacija z enkratnim geslom Yubico",

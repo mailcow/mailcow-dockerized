@@ -87,19 +87,23 @@ try {
   ));
   $gotos = $stmt->fetch(PDO::FETCH_ASSOC)['goto'];
   if (empty($gotos)) {
+    $stmt = $pdo->prepare("SELECT `username` FROM `mailbox`, `alias_domain`
+      WHERE `alias_domain`.`alias_domain` = :domain
+        AND `mailbox`.`username` = CONCAT(:local, '@', `alias_domain`.`target_domain`)
+        AND (`mailbox`.`active` = '1' OR `mailbox`.`active` = '2')
+        AND `alias_domain`.`active` = '1'");
+    $stmt->execute(array(
+      ':domain' => $parsed_rcpt['domain'],
+      ':local' => $parsed_rcpt['local']
+    ));
+    $gotos = $stmt->fetch(PDO::FETCH_ASSOC)['username'];
+  }
+  if (empty($gotos)) {
     $stmt = $pdo->prepare("SELECT `goto` FROM `alias` WHERE `address` = :rcpt AND `active` = '1'");
     $stmt->execute(array(
       ':rcpt' => '@' . $parsed_rcpt['domain']
     ));
     $gotos = $stmt->fetch(PDO::FETCH_ASSOC)['goto'];
-  }
-  if (empty($gotos)) {
-    $stmt = $pdo->prepare("SELECT `target_domain` FROM `alias_domain` WHERE `alias_domain` = :rcpt AND `active` = '1'");
-    $stmt->execute(array(':rcpt' => $parsed_rcpt['domain']));
-    $goto_branch = $stmt->fetch(PDO::FETCH_ASSOC)['target_domain'];
-    if ($goto_branch) {
-      $gotos = $parsed_rcpt['local'] . '@' . $goto_branch;
-    }
   }
   $gotos_array = explode(',', $gotos);
 

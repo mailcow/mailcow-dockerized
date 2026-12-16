@@ -175,7 +175,7 @@ fi
 
 # Trigger a Redis save for a consistent Redis copy
 echo -ne "\033[1mRunning redis-cli save... \033[0m"
-docker exec $(docker ps -qf name=redis-mailcow) redis-cli -a ${REDISPASS} --no-auth-warning save
+REDISCLI_AUTH="${REDISPASS}" docker exec -e REDISCLI_AUTH $(docker ps -qf name=redis-mailcow) redis-cli save
 
 # Syncing volumes related to compose project
 # Same here: make sure destination exists
@@ -197,12 +197,13 @@ for vol in $(docker volume ls -qf name="${CMPS_PRJ}"); do
     rm -rf "${SCRIPT_DIR}/../_tmp_mariabackup/"
 
     echo -e "\033[1mCreating consistent backup of MariaDB volume...\033[0m"
-    if ! docker run --rm \
+    if ! DBROOT="${DBROOT}" docker run --rm \
       --network $(docker network ls -qf name=${CMPS_PRJ}_) \
       -v $(docker volume ls -qf name=${CMPS_PRJ}_mysql-vol-1):/var/lib/mysql/:ro \
       --entrypoint= \
+      -e DBROOT \
       -v "${SCRIPT_DIR}/../_tmp_mariabackup":/backup \
-      ${SQLIMAGE} mariabackup --host mysql --user root --password ${DBROOT} --backup --target-dir=/backup 2>/dev/null ; then
+      ${SQLIMAGE} /bin/sh -c '(umask 077 ; printf "[client]\npassword=%s\n" "${DBROOT}" > /tmp/mariabackup.cnf) ; mariabackup --defaults-extra-file=/tmp/mariabackup.cnf --host mysql --user root --backup --target-dir=/backup' 2>/dev/null ; then
         >&2 echo -e "\e[31m[ERR]\e[0m - Could not create MariaDB backup on source"
         rm -rf "${SCRIPT_DIR}/../_tmp_mariabackup/"
         exit 1

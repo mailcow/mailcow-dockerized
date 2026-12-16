@@ -7,7 +7,7 @@ cors("set_headers");
 header('Content-Type: application/json');
 error_reporting(0);
 
-function api_log($_data) {
+function api_log($_data, $names_only = false) {
   global $redis;
   $data_var = array();
   foreach ($_data as $data => &$value) {
@@ -18,6 +18,7 @@ function api_log($_data) {
     $value = json_decode($value, true);
     if ($value) {
       if (is_array($value)) unset($value["csrf_token"]);
+      if ($names_only && $data == 'attr' && is_array($value)) $value = array_keys($value);
       foreach ($value as $key => &$val) {
         if(preg_match("/pass|secret|oauth_extra_params/i", $key)) {
           $val = '*';
@@ -97,7 +98,7 @@ if (isset($_GET['query'])) {
       // placeholder for search, as the request body is already decoded and available in $requestDecoded
     }
   }
-  api_log($_POST);
+  api_log($_POST, $category == 'service_settings');
 
 
   $request_incomplete = json_encode(array(
@@ -643,7 +644,7 @@ if (isset($_GET['query'])) {
           case "rl-domain":
             switch ($object) {
               case "all":
-                $domains = array_merge(mailbox('get', 'domains'), mailbox('get', 'alias_domains'));
+                $domains = array_merge(mailbox('get', 'domains') ?: array(), mailbox('get', 'alias_domains'));
                 if (!empty($domains)) {
                   foreach ($domains as $domain) {
                     if ($details = ratelimit('get', 'domain', $domain)) {
@@ -1112,6 +1113,9 @@ if (isset($_GET['query'])) {
           case "imapsync_settings":
             process_get_return(\Mailcow\Imapsync\ImapsyncModule::fromGlobals()->api->getSettings());
           break;
+          case "service_settings":
+            process_get_return(\Mailcow\ServiceSettings\ServiceSettingsModule::fromGlobals()->api->get($object));
+          break;
           case "syncjob_source":
             switch ($object) {
               case "all":
@@ -1394,7 +1398,7 @@ if (isset($_GET['query'])) {
             switch ($object) {
               case "all":
                 if (empty($extra)) {
-                  $domains = array_merge(mailbox('get', 'domains'), mailbox('get', 'alias_domains'));
+                  $domains = array_merge(mailbox('get', 'domains') ?: array(), mailbox('get', 'alias_domains'));
                 }
                 else {
                   $domains = explode(',', $extra);
@@ -1550,7 +1554,6 @@ if (isset($_GET['query'])) {
                       "ipv4" => $ipv4,
                       "ipv6" => $ipv6
                     );
-                    curl_close($curl);
                     echo json_encode($ips);
                   }
                 break;
@@ -1801,6 +1804,9 @@ if (isset($_GET['query'])) {
         case "syncjob_source":
           process_delete_return(\Mailcow\Imapsync\ImapsyncModule::fromGlobals()->api->deleteSources($items));
         break;
+        case "service_settings":
+          process_delete_return(\Mailcow\ServiceSettings\ServiceSettingsModule::fromGlobals()->api->reset($object, $items));
+        break;
         case "filter":
           process_delete_return(mailbox('delete', 'filter', array('id' => $items)));
         break;
@@ -2045,6 +2051,12 @@ if (isset($_GET['query'])) {
         break;
         case "imapsync_settings":
           process_edit_return(\Mailcow\Imapsync\ImapsyncModule::fromGlobals()->api->editSettings($attr));
+        break;
+        case "service_settings":
+          process_edit_return(\Mailcow\ServiceSettings\ServiceSettingsModule::fromGlobals()->api->edit($object, $attr));
+        break;
+        case "service_job":
+          process_edit_return(\Mailcow\ServiceSettings\ServiceSettingsModule::fromGlobals()->api->run($object));
         break;
         case "syncjob_source":
           switch ($object) {

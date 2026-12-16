@@ -457,6 +457,41 @@ function user_login($user, $pass, $extra = null, &$denied = false){
 
   return false;
 }
+function fido2_login_allowed($user, $role) {
+  global $pdo;
+
+  if ($role == 'admin' || $role == 'domainadmin') {
+    $stmt = $pdo->prepare("SELECT `attributes` FROM `admin`
+        WHERE `superadmin` = :superadmin
+        AND `active` = '1'
+        AND `username` = :user");
+    $stmt->execute(array(':superadmin' => ($role == 'admin') ? '1' : '0', ':user' => $user));
+  }
+  elseif ($role == 'user') {
+    $stmt = $pdo->prepare("SELECT `mailbox`.`attributes` FROM `mailbox`
+        INNER JOIN `domain` ON `mailbox`.`domain` = `domain`.`domain`
+        WHERE `kind` NOT REGEXP 'location|thing|group'
+        AND `mailbox`.`active` = '1'
+        AND `domain`.`active` = '1'
+        AND `username` = :user");
+    $stmt->execute(array(':user' => $user));
+  }
+  else {
+    return false;
+  }
+  $row = $stmt->fetch(PDO::FETCH_ASSOC);
+  if (empty($row)) {
+    return false;
+  }
+  $attributes = json_decode($row['attributes'] ?? '', true) ?? array();
+  if ($role == 'user' && ($attributes['shared'] ?? '0') == '1') {
+    return false;
+  }
+  if (intval($attributes['force_pw_update'] ?? 0) == 1) {
+    $_SESSION['pending_pw_update'] = true;
+  }
+  return true;
+}
 function apppass_login($user, $pass, $extra = null, &$denied = false){
   global $pdo;
 
@@ -566,7 +601,6 @@ function keycloak_mbox_login_rest($user, $pass, $extra = null){
   }
   $users = json_decode(curl_exec($curl), true);
   $code = curl_getinfo($curl, CURLINFO_HTTP_CODE);
-  curl_close($curl);
   // the password is checked below, a failed request is never a wrong password
   if ($code != 200) {
     throw new \Mailcow\Auth\IdpUnavailable('Keycloak returned HTTP ' . $code);

@@ -996,7 +996,6 @@
     "tfa": {
         "waiting_usb_register": "<i>USB cihazı bekleniyor...</i><br><br>Lütfen şifrenizi yukarıya girin ve USB cihazınızdaki düğmeye dokunarak kaydınızı onaylayın.",
         "scan_qr_code": "Lütfen aşağıdaki kodu kimlik doğrulama uygulamanızla tarayın veya kodu manuel olarak girin.",
-        "u2f_deprecated": "Anahtarınız, kullanımdan kaldırılmış U2F yöntemi kullanılarak kaydedilmiş gibi görünüyor. İki Faktörlü Kimlik Doğrulamayı sizin için devre dışı bırakacağız ve Anahtarınızı sileceğiz.",
         "none": "Devre dışı bırak",
         "authenticators": "Kimlik doğrulayıcılar",
         "api_register": "%s, Yubico Bulut API'sini kullanır. Lütfen anahtarınız için <a href=\\\"https://upgrade.yubico.com/getapikey/\\\" target=\\\"_blank\\\">buradan bir API anahtarı edinin. </a>",
@@ -1014,7 +1013,6 @@
         "set_tfa": "Çift faktörlü yöntem metodu",
         "tfa_token_invalid": "Çift faktörlü doğrulama geçersiz",
         "totp": "Zamana dayalı OTP (Google Authenticator, Authy, vb.)",
-        "u2f_deprecated_important": "Lütfen Anahtarınızı yeni WebAuthn yöntemiyle yönetici panelinde kaydedin.",
         "webauthn": "WebAuthn kimlik doğrulaması",
         "waiting_usb_auth": "<i>USB cihazı bekleniyor...</i><br><br>Lütfen şimdi USB cihazınızdaki düğmeye dokunun.",
         "yubi_otp": "Yubico OTP kimlik doğrulaması",

@@ -326,6 +326,11 @@ hr {
   background-color: var(--sc-brown);
   border-color: var(--sc-brown);
 }
+.btn-check:checked + .btn-outline-primary, .btn-outline-primary.active {
+  color: #fff;
+  background-color: var(--sc-brown);
+  border-color: var(--sc-brown);
+}
 /* active toggle, e.g. tagging options */
 .btn-dark, .btn-dark:hover, .btn-dark:focus, .btn-dark:active {
   color: #fff;

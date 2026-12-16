@@ -1,0 +1,6 @@
+{
+  "name": "Let's Encrypt",
+  "directory": "https://acme-v02.api.letsencrypt.org/directory",
+  "eab": "none",
+  "website": "https://letsencrypt.org"
+}

@@ -1255,9 +1255,7 @@
         "init_webauthn": "Inicializando, espere...",
         "reload_retry": "- (recargue el navegador si el error persiste)",
         "start_webauthn_validation": "Iniciar validación",
-        "tfa_token_invalid": "Token de 2FA no válido",
-        "u2f_deprecated": "Parece que su llave se registró con el método obsoleto U2F. Desactivaremos la autenticación de dos factores y eliminaremos su llave.",
-        "u2f_deprecated_important": "Registre su llave en el panel de administración con el nuevo método WebAuthn."
+        "tfa_token_invalid": "Token de 2FA no válido"
     },
     "syncjobs": {
         "sync_jobs": "Trabajos de sincronización",

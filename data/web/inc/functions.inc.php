@@ -371,12 +371,10 @@ function last_login($action, $username, $sasl_limit_days = 7, $ui_offset = 1) {
                         'log' => array(__FUNCTION__, $_action, $_data_log),
                         'msg' => array('redis_error', $e)
                       );
-                      curl_close($curl);
                       return false;
                     }
                 }
               }
-              curl_close($curl);
             }
           }
         }
@@ -776,10 +774,16 @@ function generate_tlsa_digest($hostname, $port, $starttls = null) {
     }
     $banner = fread($stream, 512 );
     if (preg_match("/^220/i", $banner)) { // SMTP
-      fwrite($stream,"HELO tlsa.generator.local\r\n");
-      fread($stream, 512);
+      $read_smtp_reply = function($reply) use ($stream) {
+        while (!preg_match('/^\d{3}( .*)?\r?\n/m', $reply) && ($line = fgets($stream, 512)) !== false) {
+          $reply .= $line;
+        }
+      };
+      $read_smtp_reply($banner);
+      fwrite($stream,"EHLO tlsa.generator.local\r\n");
+      $read_smtp_reply('');
       fwrite($stream,"STARTTLS\r\n");
-      fread($stream, 512);
+      $read_smtp_reply('');
     }
     elseif (preg_match("/imap.+starttls/i", $banner)) { // IMAP
       fwrite($stream,"A1 STARTTLS\r\n");
@@ -997,7 +1001,7 @@ function update_sogo_static_view($mailbox = null) {
   // generate random password for sogo to deny direct login
   $random_password = base64_encode(openssl_random_pseudo_bytes(24));
   $random_salt = base64_encode(openssl_random_pseudo_bytes(16));
-  $random_hash = '{SSHA256}' . base64_encode(hash('sha256', base64_decode($password) . $salt, true) . $salt);
+  $random_hash = '{SSHA256}' . base64_encode(hash('sha256', base64_decode($random_password) . $random_salt, true) . $random_salt);
 
   $subquery = "GROUP BY mailbox.username";
   if ($mailbox_exists) {
@@ -1018,7 +1022,7 @@ function update_sogo_static_view($mailbox = null) {
         mailbox.multiple_bookings
       FROM
         mailbox
-        LEFT OUTER JOIN grouped_mail_aliases ga ON ga.username REGEXP CONCAT('(^|,)', mailbox.username, '($|,)')
+        LEFT OUTER JOIN grouped_mail_aliases ga ON FIND_IN_SET(mailbox.username, ga.username)
         LEFT OUTER JOIN grouped_domain_alias_address gda ON gda.username = mailbox.username
         LEFT OUTER JOIN grouped_sender_acl_external external_acl ON external_acl.username = mailbox.username
       WHERE
@@ -1646,6 +1650,9 @@ function fido2($_data) {
         );
         return false;
       }
+      if (!empty($role) && !fido2_login_allowed($process_fido2['username'], $role)) {
+        $role = "";
+      }
       if (empty($role)) {
         session_unset();
         session_destroy();
@@ -1806,21 +1813,6 @@ function get_tfa($username = null, $id = null) {
             }
             return $data;
           break;
-          // u2f - deprecated, should be removed
-          case "u2f":
-            $data['name'] = "u2f";
-            $data['pretty'] = "Fido U2F";
-            $stmt = $pdo->prepare("SELECT `id`, `key_id` FROM `tfa` WHERE `authmech` = 'u2f' AND `username` = :username AND `id` = :id");
-            $stmt->execute(array(
-              ':username' => $username,
-              ':id' => $id
-            ));
-            $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
-            while($row = array_shift($rows)) {
-              $data['additional'][] = $row;
-            }
-            return $data;
-          break;
           case "hotp":
             $data['name'] = "hotp";
             $data['pretty'] = "HMAC-based OTP";
@@ -1905,205 +1897,191 @@ function verify_tfa_login($username, $_data) {
 function verify_tfa_token($username, $_data) {
   global $pdo;
   global $yubi;
-  global $u2f;
   global $tfa;
   global $WebAuthn;
 
-  if ($_data['tfa_method'] != 'u2f'){
+  switch ($_data["tfa_method"]) {
+      case "yubi_otp":
+          if (!ctype_alnum($_data['token']) || strlen($_data['token']) != 44) {
+              $_SESSION['return'][] =  array(
+                  'type' => 'danger',
+                  'log' => array(__FUNCTION__, $username, '*'),
+                  'msg' => array('yotp_verification_failed', 'token length error')
+              );
+              return false;
+          }
+          $yubico_modhex_id = substr($_data['token'], 0, 12);
+          $stmt = $pdo->prepare("SELECT `id`, `secret` FROM `tfa`
+              WHERE `username` = :username
+              AND `authmech` = 'yubi_otp'
+              AND `active` = '1'
+              AND `secret` LIKE :modhex");
+          $stmt->execute(array(':username' => $username, ':modhex' => '%' . $yubico_modhex_id));
+          $row = $stmt->fetch(PDO::FETCH_ASSOC);
+          $yubico_auth = explode(':', $row['secret']);
+          $yubi = new Auth_Yubico($yubico_auth[0], $yubico_auth[1]);
+          $yauth = $yubi->verify($_data['token']);
+          if (PEAR::isError($yauth)) {
+              $_SESSION['return'][] =  array(
+                  'type' => 'danger',
+                  'log' => array(__FUNCTION__, $username, '*'),
+                  'msg' => array('yotp_verification_failed', $yauth->getMessage())
+              );
+              return false;
+          }
+          else {
+              $_SESSION['tfa_id'] = $row['id'];
+              $_SESSION['return'][] =  array(
+                  'type' => 'success',
+                  'log' => array(__FUNCTION__, $username, '*'),
+                  'msg' => 'verified_yotp_login'
+              );
+              return true;
+          }
+          $_SESSION['return'][] =  array(
+              'type' => 'danger',
+              'log' => array(__FUNCTION__, $username, '*'),
+              'msg' => array('yotp_verification_failed', 'unknown')
+          );
+          return false;
+      break;
+      case "hotp":
+          return false;
+      break;
+      case "totp":
+        try {
+          $stmt = $pdo->prepare("SELECT `id`, `secret` FROM `tfa`
+              WHERE `username` = :username
+              AND `authmech` = 'totp'
+              AND `id` = :id
+              AND `active`='1'");
+          $stmt->execute(array(':username' => $username, ':id' => $_data['id']));
+          $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
+          foreach ($rows as $row) {
+            if ($tfa->verifyCode($row['secret'], $_data['token']) === true) {
+              $_SESSION['tfa_id'] = $row['id'];
+              $_SESSION['return'][] =  array(
+                  'type' => 'success',
+                  'log' => array(__FUNCTION__, $username, '*'),
+                  'msg' => 'verified_totp_login'
+              );
+              return true;
+            }
+          }
+          $_SESSION['return'][] =  array(
+              'type' => 'danger',
+              'log' => array(__FUNCTION__, $username, '*'),
+              'msg' => 'totp_verification_failed'
+          );
+          return false;
+        }
+        catch (PDOException $e) {
+          $_SESSION['return'][] =  array(
+              'type' => 'danger',
+              'log' => array(__FUNCTION__, $username, '*'),
+              'msg' => array('mysql_error', $e)
+          );
+          return false;
+        }
+      break;
+      case "webauthn":
+          $tokenData = json_decode($_data['token']);
+          $clientDataJSON = base64_decode($tokenData->clientDataJSON);
+          $authenticatorData = base64_decode($tokenData->authenticatorData);
+          $signature = base64_decode($tokenData->signature);
+          $id = base64_decode($tokenData->id);
+          $challenge = $_SESSION['challenge'];
 
-    switch ($_data["tfa_method"]) {
-        case "yubi_otp":
-            if (!ctype_alnum($_data['token']) || strlen($_data['token']) != 44) {
-                $_SESSION['return'][] =  array(
-                    'type' => 'danger',
-                    'log' => array(__FUNCTION__, $username, '*'),
-                    'msg' => array('yotp_verification_failed', 'token length error')
-                );
-                return false;
-            }
-            $yubico_modhex_id = substr($_data['token'], 0, 12);
-            $stmt = $pdo->prepare("SELECT `id`, `secret` FROM `tfa`
-                WHERE `username` = :username
-                AND `authmech` = 'yubi_otp'
-                AND `active` = '1'
-                AND `secret` LIKE :modhex");
-            $stmt->execute(array(':username' => $username, ':modhex' => '%' . $yubico_modhex_id));
-            $row = $stmt->fetch(PDO::FETCH_ASSOC);
-            $yubico_auth = explode(':', $row['secret']);
-            $yubi = new Auth_Yubico($yubico_auth[0], $yubico_auth[1]);
-            $yauth = $yubi->verify($_data['token']);
-            if (PEAR::isError($yauth)) {
-                $_SESSION['return'][] =  array(
-                    'type' => 'danger',
-                    'log' => array(__FUNCTION__, $username, '*'),
-                    'msg' => array('yotp_verification_failed', $yauth->getMessage())
-                );
-                return false;
-            }
-            else {
-                $_SESSION['tfa_id'] = $row['id'];
-                $_SESSION['return'][] =  array(
-                    'type' => 'success',
-                    'log' => array(__FUNCTION__, $username, '*'),
-                    'msg' => 'verified_yotp_login'
-                );
-                return true;
-            }
+          $stmt = $pdo->prepare("SELECT `id`, `key_id`, `keyHandle`, `username`, `publicKey` FROM `tfa` WHERE `id` = :id AND `active`='1'");
+          $stmt->execute(array(':id' => $_data['id']));
+          $process_webauthn = $stmt->fetch(PDO::FETCH_ASSOC);
+
+          if (empty($process_webauthn)){
             $_SESSION['return'][] =  array(
                 'type' => 'danger',
                 'log' => array(__FUNCTION__, $username, '*'),
-                'msg' => array('yotp_verification_failed', 'unknown')
+                'msg' => array('webauthn_authenticator_failed')
             );
             return false;
-        break;
-        case "hotp":
+          }
+
+          if (empty($process_webauthn['publicKey']) || $process_webauthn['publicKey'] === false) {
+              $_SESSION['return'][] =  array(
+                  'type' => 'danger',
+                  'log' => array(__FUNCTION__, $username, '*'),
+                  'msg' => array('webauthn_publickey_failed')
+              );
+              return false;
+          }
+
+          if ($process_webauthn['username'] != $_SESSION['pending_mailcow_cc_username']){
+            $_SESSION['return'][] =  array(
+                'type' => 'danger',
+                'log' => array(__FUNCTION__, $username, '*'),
+                'msg' => array('webauthn_username_failed')
+            );
             return false;
-        break;
-        case "totp":
+          }
+
           try {
-            $stmt = $pdo->prepare("SELECT `id`, `secret` FROM `tfa`
-                WHERE `username` = :username
-                AND `authmech` = 'totp'
-                AND `id` = :id
-                AND `active`='1'");
-            $stmt->execute(array(':username' => $username, ':id' => $_data['id']));
-            $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
-            foreach ($rows as $row) {
-              if ($tfa->verifyCode($row['secret'], $_data['token']) === true) {
-                $_SESSION['tfa_id'] = $row['id'];
-                $_SESSION['return'][] =  array(
-                    'type' => 'success',
-                    'log' => array(__FUNCTION__, $username, '*'),
-                    'msg' => 'verified_totp_login'
-                );
-                return true;
-              }
-            }
-            $_SESSION['return'][] =  array(
-                'type' => 'danger',
-                'log' => array(__FUNCTION__, $username, '*'),
-                'msg' => 'totp_verification_failed'
-            );
-            return false;
+              $WebAuthn->processGet($clientDataJSON, $authenticatorData, $signature, $process_webauthn['publicKey'], $challenge, null, $GLOBALS['WEBAUTHN_UV_FLAG_LOGIN'], $GLOBALS['WEBAUTHN_USER_PRESENT_FLAG']);
           }
-          catch (PDOException $e) {
-            $_SESSION['return'][] =  array(
-                'type' => 'danger',
-                'log' => array(__FUNCTION__, $username, '*'),
-                'msg' => array('mysql_error', $e)
-            );
-            return false;
-          }
-        break;
-        case "webauthn":
-            $tokenData = json_decode($_data['token']);
-            $clientDataJSON = base64_decode($tokenData->clientDataJSON);
-            $authenticatorData = base64_decode($tokenData->authenticatorData);
-            $signature = base64_decode($tokenData->signature);
-            $id = base64_decode($tokenData->id);
-            $challenge = $_SESSION['challenge'];
-
-            $stmt = $pdo->prepare("SELECT `id`, `key_id`, `keyHandle`, `username`, `publicKey` FROM `tfa` WHERE `id` = :id AND `active`='1'");
-            $stmt->execute(array(':id' => $_data['id']));
-            $process_webauthn = $stmt->fetch(PDO::FETCH_ASSOC);
-
-            if (empty($process_webauthn)){
+          catch (Throwable $ex) {
               $_SESSION['return'][] =  array(
                   'type' => 'danger',
                   'log' => array(__FUNCTION__, $username, '*'),
-                  'msg' => array('webauthn_authenticator_failed')
+                  'msg' => array('webauthn_verification_failed', $ex->getMessage())
               );
               return false;
-            }
+          }
 
-            if (empty($process_webauthn['publicKey']) || $process_webauthn['publicKey'] === false) {
-                $_SESSION['return'][] =  array(
-                    'type' => 'danger',
-                    'log' => array(__FUNCTION__, $username, '*'),
-                    'msg' => array('webauthn_publickey_failed')
-                );
-                return false;
-            }
-
-            if ($process_webauthn['username'] != $_SESSION['pending_mailcow_cc_username']){
-              $_SESSION['return'][] =  array(
-                  'type' => 'danger',
-                  'log' => array(__FUNCTION__, $username, '*'),
-                  'msg' => array('webauthn_username_failed')
-              );
-              return false;
-            }
-
-            try {
-                $WebAuthn->processGet($clientDataJSON, $authenticatorData, $signature, $process_webauthn['publicKey'], $challenge, null, $GLOBALS['WEBAUTHN_UV_FLAG_LOGIN'], $GLOBALS['WEBAUTHN_USER_PRESENT_FLAG']);
-            }
-            catch (Throwable $ex) {
-                $_SESSION['return'][] =  array(
-                    'type' => 'danger',
-                    'log' => array(__FUNCTION__, $username, '*'),
-                    'msg' => array('webauthn_verification_failed', $ex->getMessage())
-                );
-                return false;
-            }
-
-            $stmt = $pdo->prepare("SELECT `superadmin` FROM `admin` WHERE `username` = :username");
+          $stmt = $pdo->prepare("SELECT `superadmin` FROM `admin` WHERE `username` = :username");
+          $stmt->execute(array(':username' => $process_webauthn['username']));
+          $obj_props = $stmt->fetch(PDO::FETCH_ASSOC);
+          if ($obj_props['superadmin'] === 1) {
+            $_SESSION["mailcow_cc_role"] = "admin";
+          }
+          elseif ($obj_props['superadmin'] === 0) {
+            $_SESSION["mailcow_cc_role"] = "domainadmin";
+          }
+          else {
+            $stmt = $pdo->prepare("SELECT `username` FROM `mailbox` WHERE `username` = :username");
             $stmt->execute(array(':username' => $process_webauthn['username']));
-            $obj_props = $stmt->fetch(PDO::FETCH_ASSOC);
-            if ($obj_props['superadmin'] === 1) {
-              $_SESSION["mailcow_cc_role"] = "admin";
+            $row = $stmt->fetch(PDO::FETCH_ASSOC);
+            if (!empty($row['username'])) {
+              $_SESSION["mailcow_cc_role"] = "user";
+            } else {
+              $_SESSION['return'][] =  array(
+                'type' => 'danger',
+                'log' => array(__FUNCTION__, $username, '*'),
+                'msg' => array('webauthn_role_failed')
+              );
+              return false;
             }
-            elseif ($obj_props['superadmin'] === 0) {
-              $_SESSION["mailcow_cc_role"] = "domainadmin";
-            }
-            else {
-              $stmt = $pdo->prepare("SELECT `username` FROM `mailbox` WHERE `username` = :username");
-              $stmt->execute(array(':username' => $process_webauthn['username']));
-              $row = $stmt->fetch(PDO::FETCH_ASSOC);
-              if (!empty($row['username'])) {
-                $_SESSION["mailcow_cc_role"] = "user";
-              } else {
-                $_SESSION['return'][] =  array(
-                  'type' => 'danger',
-                  'log' => array(__FUNCTION__, $username, '*'),
-                  'msg' => array('webauthn_role_failed')
-                );
-                return false;
-              }
-            }
+          }
 
-            $_SESSION["mailcow_cc_username"] = $process_webauthn['username'];
-            $_SESSION['tfa_id'] = $process_webauthn['id'];
-            $_SESSION['authReq'] = null;
-            unset($_SESSION["challenge"]);
-            $_SESSION['return'][] =  array(
-                'type' => 'success',
-                'log' => array("webauthn_login"),
-                'msg' => array('logged_in_as', $process_webauthn['username'])
-            );
-            return true;
-        break;
-        default:
-            $_SESSION['return'][] =  array(
-            'type' => 'danger',
-            'log' => array(__FUNCTION__, $username, '*'),
-            'msg' => 'unknown_tfa_method'
-            );
-            return false;
-        break;
-    }
-
-    return false;
-  } else {
-    // delete old keys that used u2f
-    $stmt = $pdo->prepare("SELECT * FROM `tfa` WHERE `authmech` = 'u2f' AND `username` = :username");
-    $stmt->execute(array(':username' => $username));
-    $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
-    if (count($rows) == 0) return false;
-
-    $stmt = $pdo->prepare("DELETE FROM `tfa` WHERE `authmech` = 'u2f' AND `username` = :username");
-    $stmt->execute(array(':username' => $username));
-    return true;
+          $_SESSION["mailcow_cc_username"] = $process_webauthn['username'];
+          $_SESSION['tfa_id'] = $process_webauthn['id'];
+          $_SESSION['authReq'] = null;
+          unset($_SESSION["challenge"]);
+          $_SESSION['return'][] =  array(
+              'type' => 'success',
+              'log' => array("webauthn_login"),
+              'msg' => array('logged_in_as', $process_webauthn['username'])
+          );
+          return true;
+      break;
+      default:
+          $_SESSION['return'][] =  array(
+          'type' => 'danger',
+          'log' => array(__FUNCTION__, $username, '*'),
+          'msg' => 'unknown_tfa_method'
+          );
+          return false;
+      break;
   }
+
+  return false;
 }
 function license($action, $data = null) {
   global $pdo;
@@ -2128,7 +2106,6 @@ function license($action, $data = null) {
       curl_setopt($curl, CURLOPT_CONNECTTIMEOUT, 10);
       curl_setopt($curl, CURLOPT_POSTFIELDS, $post);
       $response = curl_exec($curl);
-      curl_close($curl);
       $json_return = json_decode($response, true);
       if ($response && $json_return) {
         if ($json_return['response'] === "ok") {
@@ -2691,7 +2668,7 @@ function identity_provider($_action = null, $_data = null, $_extra = null) {
           $code = curl_getinfo($curl, CURLINFO_HTTP_CODE);
           curl_close ($curl);
 
-          if ($code != 200) {
+          if ($code < 200 || $code >= 300) {
             return false;
           }
         break;
@@ -2849,8 +2826,14 @@ function identity_provider($_action = null, $_data = null, $_extra = null) {
         return false;
       }
 
+      $token_options = ['code' => $_GET['code']];
+      if (!empty($_SESSION['oauth2_redirect_uri'])) {
+        $token_options['redirect_uri'] = $_SESSION['oauth2_redirect_uri'];
+      }
+      unset($_SESSION['oauth2_redirect_uri']);
+
       try {
-        $token = $iam_provider->getAccessToken('authorization_code', ['code' => $_GET['code']]);
+        $token = $iam_provider->getAccessToken('authorization_code', $token_options);
         $plain_token = $token->getToken();
         $plain_refreshtoken = $token->getRefreshToken();
         $info = $iam_provider->getResourceOwner($token)->toArray();
@@ -3113,6 +3096,7 @@ function identity_provider($_action = null, $_data = null, $_extra = null) {
       }
       $authUrl = $iam_provider->getAuthorizationUrl($options);
       $_SESSION['oauth2state'] = $iam_provider->getState();
+      $_SESSION['oauth2_redirect_uri'] = $options['redirect_uri'] ?? null;
       return $authUrl;
     break;
     case "get-keycloak-admin-token":
@@ -3849,10 +3833,8 @@ function get_logs($application, $lines = false) {
     $history = curl_exec($curl);
     if (!curl_errno($curl)) {
       $data_array = json_decode($history, true);
-      curl_close($curl);
       return $data_array['rows'];
     }
-    curl_close($curl);
     return false;
   }
   if ($application == "rspamd-stats") {
@@ -3863,10 +3845,8 @@ function get_logs($application, $lines = false) {
     $stats = curl_exec($curl);
     if (!curl_errno($curl)) {
       $data_array = json_decode($stats, true);
-      curl_close($curl);
       return $data_array;
     }
-    curl_close($curl);
     return false;
   }
   return false;
@@ -3875,7 +3855,6 @@ function getGUID() {
   if (function_exists('com_create_guid')) {
     return com_create_guid();
   }
-  mt_srand((double)microtime()*10000);//optional for php 4.2.0 and up.
   $charid = strtoupper(md5(uniqid(rand(), true)));
   $hyphen = chr(45);// "-"
   return substr($charid, 0, 8).$hyphen
