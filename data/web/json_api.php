@@ -644,7 +644,7 @@ if (isset($_GET['query'])) {
           case "rl-domain":
             switch ($object) {
               case "all":
-                $domains = array_merge(mailbox('get', 'domains'), mailbox('get', 'alias_domains'));
+                $domains = array_merge(mailbox('get', 'domains') ?: array(), mailbox('get', 'alias_domains'));
                 if (!empty($domains)) {
                   foreach ($domains as $domain) {
                     if ($details = ratelimit('get', 'domain', $domain)) {
@@ -1398,7 +1398,7 @@ if (isset($_GET['query'])) {
             switch ($object) {
               case "all":
                 if (empty($extra)) {
-                  $domains = array_merge(mailbox('get', 'domains'), mailbox('get', 'alias_domains'));
+                  $domains = array_merge(mailbox('get', 'domains') ?: array(), mailbox('get', 'alias_domains'));
                 }
                 else {
                   $domains = explode(',', $extra);
