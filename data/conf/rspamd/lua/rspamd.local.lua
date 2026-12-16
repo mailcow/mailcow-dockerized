@@ -992,7 +992,14 @@ rspamd_config:register_symbol({
                 end
               end
             end
+            local ratelimit_cache = {}
+            for _,key in ipairs({'ratelimit_prefixes', 'ratelimit_bucket_touched'}) do
+              ratelimit_cache[key] = task:cache_get(key)
+            end
             task:set_message(out_parts)
+            for key,value in pairs(ratelimit_cache) do
+              task:cache_set(key, value)
+            end
           else
             rspamd_logger.infox(rspamd_config, "domain wide footer request for user %s returned invalid or empty data (\"%s\")", uname, data)
           end
