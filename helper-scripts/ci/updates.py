@@ -398,9 +398,11 @@ def clean_state(data, now):
         and (v.get("version") is None or images.VERSION_RE.fullmatch(str(v.get("version"))) is not None),
         "probe_errors": lambda v: isinstance(v.get("time"), int) and v["time"] <= now
         and isinstance(v.get("published"), str),
-        "dropped": lambda v: isinstance(v.get("until"), int) and v["until"] <= now + DAY
-        and isinstance(v.get("tag"), str) and images.TAG_RE.fullmatch(v["tag"]) is not None,
+        "dropped": lambda v: bool(v) and all(
+            isinstance(tag, str) and images.TAG_RE.fullmatch(tag) and isinstance(until, int) and until <= now + DAY
+            for tag, until in v.items()),
         "left": lambda v: type(v.get("pull")) is int and v["pull"] > 0
+        and isinstance(v.get("repo"), str) and publish.REPO_REF_RE.fullmatch(v["repo"])
         and all(isinstance(v.get(key), str) and images.TAG_RE.fullmatch(v[key]) for key in ("from", "to")),
     }
     for kind, check in checks.items():
@@ -611,7 +613,8 @@ def plan_items(files, data, state, src, digest_of=images.registry_digest, warn=p
     carried lists pairs of image references and who has them: staging and the updates the label staging left to the
     next release. An update they carry comes with the next release, unless it fixes CRITICAL findings: the same or a
     later patch version, and for a fresh build of the same version a newer tag.
-    A fresh build only counts while the compose file still uses the published image the bot tested.
+    A fresh build only counts while the compose file still uses the published image the bot tested. One that fixes
+    CRITICAL findings takes the place of a patch version that is left to staging or held after a failed CI build.
     """
     reserved = reserved or {}
     compose = files[images.COMPOSE]
@@ -619,53 +622,57 @@ def plan_items(files, data, state, src, digest_of=images.registry_digest, warn=p
     current = dict(files)
     items, held, skipped = [], [], []
 
-    def hold(name):
-        entry = state["dropped"][name]
-        held.append({"image": f"{images.REGISTRY}/{name}", "tag": entry["tag"], "until": entry["until"]})
+    def hold(name, tag):
+        held.append({"image": f"{images.REGISTRY}/{name}", "tag": tag, "until": state["dropped"][name][tag]})
 
     for name in sorted(tags):
         image = f"{images.REGISTRY}/{name}"
-        update, better = None, None
+        options = []
         if name in PINS:
             try:
                 update = PINS[name](files, src)
             except (Error, images.Error) as e:
                 warn(f"{name}: {e}")
+                update = None
+            if update:
+                options.append({"version": update["version"], "reasons": [update["reason"]], "fixed": {},
+                                "new_version": True, "files": update["files"]})
         info = data["images"].get(name)
-        if not update and info and info["tag"] == tags[name]:
-            better = rebuild(name, info, state)
-        if update:
-            version, reasons, fixed = update["version"], [update["reason"]], {}
-        elif better:
-            version, reasons, fixed = better["version"], [], better["fixed"]
+        better = rebuild(name, info, state) if info and info["tag"] == tags[name] else None
+        if better and (not options or "CRITICAL" in better["fixed"].values()):
+            reasons = []
             if better["new_version"]:
-                reasons.append(f"{LABELS.get(name, name)} {version} in a fresh build")
-            if fixed:
-                reasons.append(f"fixes {count_text(fixed)}")
-        else:
-            if name in state["dropped"]:
-                hold(name)
-            continue
-        if "CRITICAL" not in fixed.values():
-            if update or better["new_version"]:
-                staged = staged_tag(carried, image, lambda tag: carries(images.tag_version(tag), version))
-            else:
-                staged = staged_tag(carried, image, lambda tag: images.newer_tag(tag, tags[name]))
-            if staged:
-                skipped.append({"image": image, "why": "; ".join(reasons), "carried": staged})
+                reasons.append(f"{LABELS.get(name, name)} {better['version']} in a fresh build")
+            if better["fixed"]:
+                reasons.append(f"fixes {count_text(better['fixed'])}")
+            options.append({"version": better["version"], "reasons": reasons, "fixed": better["fixed"],
+                            "new_version": better["new_version"], "files": {}})
+        if not options:
+            for tag in sorted(state["dropped"].get(name, {})):
+                hold(name, tag)
+        for option in options:
+            version = option["version"]
+            if "CRITICAL" not in option["fixed"].values():
+                if option["new_version"]:
+                    staged = staged_tag(carried, image, lambda tag: carries(images.tag_version(tag), version))
+                else:
+                    staged = staged_tag(carried, image, lambda tag: images.newer_tag(tag, tags[name]))
+                if staged:
+                    skipped.append({"image": image, "why": "; ".join(option["reasons"]), "carried": staged})
+                    continue
+            try:
+                tag = free_tag(name, tags[name], version, digest_of, reserved.get(name, ()))
+            except (Error, images.Error, OSError, ValueError) as e:
+                warn(f"{name}: {e}")
                 continue
-        try:
-            tag = free_tag(name, tags[name], version, digest_of, reserved.get(name, ()))
-        except (Error, images.Error, OSError, ValueError) as e:
-            warn(f"{name}: {e}")
-            continue
-        if (state["dropped"].get(name) or {}).get("tag") == tag:
-            hold(name)
-            continue
-        if update:
-            current.update(update["files"])
-        current[images.COMPOSE] = images.set_tag(current[images.COMPOSE], name, tag)
-        items.append({"image": image, "old": tags[name], "new": tag, "reasons": reasons, "fixed": fixed})
+            if tag in state["dropped"].get(name, {}):
+                hold(name, tag)
+                continue
+            current.update(option["files"])
+            current[images.COMPOSE] = images.set_tag(current[images.COMPOSE], name, tag)
+            items.append({"image": image, "old": tags[name], "new": tag, "reasons": option["reasons"],
+                          "fixed": option["fixed"]})
+            break
     for repo, update in sorted(other_updates(compose, src).items()):
         staged = staged_tag(carried, repo, lambda tag: other_carries(tag, update["new"]))
         if staged:
@@ -818,8 +825,8 @@ def left_refs(gh, state, master_refs):
     They stay left while master uses the tag it had then and their pull request stays closed with the label.
     """
     kept, left = {}, {}
-    for repo, entry in sorted(state["left"].items()):
-        number = entry["pull"]
+    for key, entry in sorted(state["left"].items()):
+        number, repo = entry["pull"], entry["repo"]
         if master_refs.get(repo) == entry["from"] and number not in kept:
             status, pull, _ = gh.request("GET", f"/pulls/{number}")
             kept[number] = status == 200 and isinstance(pull, dict) and pull.get("state") == "closed" \
@@ -827,7 +834,7 @@ def left_refs(gh, state, master_refs):
         if master_refs.get(repo) == entry["from"] and kept[number]:
             left.setdefault(number, {})[repo] = entry["to"]
         else:
-            del state["left"][repo]
+            del state["left"][key]
     return left
 
 
@@ -878,7 +885,7 @@ def failed_images(gh, head, branch):
 
 
 def drop_failed(gh, pull, state, now):
-    """Leaves images out for a day whose CI build failed. Their next test build reads the version again.
+    """Leaves tags whose CI build failed out for a day, the next test build of their image reads the version again.
 
     Returns the images left out and whether the CI failed without naming an image (stack test, unit tests).
     """
@@ -890,10 +897,11 @@ def drop_failed(gh, pull, state, now):
     dropped = []
     for name in sorted(names):
         tag = tags.get(name)
-        if not tag or (state["dropped"].get(name) or {}).get("tag") == tag:
+        if not tag or tag in state["dropped"].get(name, {}):
             continue
-        state["dropped"][name] = {"tag": tag, "until": now + DAY}
-        state["probes"].pop(name, None)
+        state["dropped"].setdefault(name, {})[tag] = now + DAY
+        if name in state["probes"]:
+            state["probes"][name]["time"] = 0
         dropped.append(name)
     return dropped, False
 
@@ -929,7 +937,7 @@ def leave_plan(data, state, gh, pull):
     number = pull["number"]
     for repo, change in changed_images(gh, pull).items():
         if change["from"] and change["to"]:
-            state["left"][repo] = dict(change, pull=number)
+            state["left"][f"{number} {repo}"] = dict(change, pull=number, repo=repo)
     comment = ("Closed with the label `staging`, these updates go through `staging` by hand. The bot leaves their "
                "versions out for master until master uses other tags of these images, usually after the next "
                "release. Remove the label `staging` here to get them back.")
@@ -961,8 +969,10 @@ def collect(root, data, probes, gh, now, digest_of=images.registry_digest, warn=
             state["probe_errors"].pop(name, None)
         else:
             state["probe_errors"][name] = {"time": now, "published": info["digest"]}
-    for name in [name for name, entry in state["dropped"].items() if entry["until"] <= now]:
-        del state["dropped"][name]
+    for name, entry in list(state["dropped"].items()):
+        state["dropped"][name] = {tag: until for tag, until in entry.items() if until > now}
+        if not state["dropped"][name]:
+            del state["dropped"][name]
 
     pull = current_pull(gh)
     reason = frozen(gh, pull) if pull else None
@@ -996,7 +1006,8 @@ def collect(root, data, probes, gh, now, digest_of=images.registry_digest, warn=
         branch = branch_state(gh, data["master"])
         wanted = {path: blob_sha(text) for path, text in changed.items()}
         plan["branch_head"] = branch["head"] if branch else None
-        if not branch or not branch["based"] or branch["files"] != wanted:
+        if not branch or not branch["based"] or branch["files"] != wanted \
+                or (not pull and not bot_commit(gh, BRANCH, branch["head"])):
             plan.update(action="write", reason=f"{BRANCH} gets {len(items)} updates", message=commit_message(items),
                         files=[{"path": path, "mode": file_mode(root, path), "content": text}
                                for path, text in sorted(changed.items())])

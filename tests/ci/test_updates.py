@@ -360,10 +360,12 @@ class StateTest(unittest.TestCase):
             "probes": {"acme": probe_entry(), "nginx": probe_entry(bases={"alpine:3.24": "latest"}),
                        "unbound": probe_entry(version="1.26.2; x"), "sogo": probe_entry(time="1")},
             "probe_errors": {"acme": {"time": 1, "published": D1}, "nginx": {"time": None, "published": D1}},
-            "dropped": {"acme": {"until": 1, "tag": "2.00"}, "nginx": {"until": 1, "tag": "1.30.8-1\nx"}},
-            "left": {"acme": {"from": "1.99", "to": "2.00", "pull": 7}, "nginx": {"from": "1.30.7-1", "to": "x y",
-                                                                                  "pull": 7},
-                     "redis": {"from": "7.4.12", "to": "7.4.13", "pull": True}, "sogo": {"from": "1", "to": "2"}},
+            "dropped": {"acme": {"2.00": 1}, "nginx": {"1.30.8-1\nx": 1}, "unbound": {}},
+            "left": {"acme": {"from": "1.99", "to": "2.00", "pull": 7, "repo": "ghcr.io/mailcow/acme"},
+                     "nginx": {"from": "1.30.7-1", "to": "x y", "pull": 7, "repo": "ghcr.io/mailcow/nginx"},
+                     "redis": {"from": "7.4.12", "to": "7.4.13", "pull": True, "repo": "redis"},
+                     "sogo": {"from": "1", "to": "2", "pull": 7}, "unbound": {"from": "1", "to": "2", "pull": 7,
+                                                                             "repo": "Unbound x"}},
         }
         state = updates.clean_state(json.loads(json.dumps(data)), NOW)
         self.assertEqual(state["lookups"], {"hub library/nginx 1.30.": ["1.30.8-alpine"]})
@@ -383,8 +385,7 @@ class StateTest(unittest.TestCase):
         data = {"version": updates.STATE_VERSION,
                 "probes": {"acme": probe_entry(time=NOW), "nginx": probe_entry(time=NOW + 1)},
                 "probe_errors": {"acme": {"time": NOW, "published": D1}, "nginx": {"time": NOW + 1, "published": D1}},
-                "dropped": {"acme": {"until": NOW + updates.DAY, "tag": "2.00"},
-                            "nginx": {"until": NOW + updates.DAY + 1, "tag": "1.30.8-1"}}}
+                "dropped": {"acme": {"2.00": NOW + updates.DAY}, "nginx": {"1.30.8-1": NOW + updates.DAY + 1}}}
         state = updates.clean_state(data, NOW)
         for kind in ("probes", "probe_errors", "dropped"):
             self.assertEqual(list(state[kind]), ["acme"], kind)
@@ -506,14 +507,14 @@ class PlanTest(unittest.TestCase):
 
     def test_dropped_image_is_held_back_with_its_tag(self):
         self.state["lookups"]["hub library/nginx 1.30."] = ["1.30.8-alpine"]
-        self.state["dropped"]["nginx"] = {"tag": "1.30.8-1", "until": NOW + HOUR}
+        self.state["dropped"]["nginx"] = {"1.30.8-1": NOW + HOUR}
         held = [{"image": "ghcr.io/mailcow/nginx", "tag": "1.30.8-1", "until": NOW + HOUR}]
         self.assertEqual(self.plan(), ([], {}, held, []))
         self.state["lookups"]["hub library/nginx 1.30."] = ["1.30.9-alpine"]
         self.assertEqual(self.plan()[0][0]["new"], "1.30.9-1")
 
     def test_dropped_image_without_a_new_test_build_is_held_back(self):
-        self.state["dropped"]["acme"] = {"tag": "2.00", "until": NOW + HOUR}
+        self.state["dropped"]["acme"] = {"2.00": NOW + HOUR}
         held = [{"image": "ghcr.io/mailcow/acme", "tag": "2.00", "until": NOW + HOUR}]
         self.assertEqual(self.plan(), ([], {}, held, []))
 
@@ -580,6 +581,30 @@ class PlanTest(unittest.TestCase):
         items, _, _, skipped = self.plan(reserved={"acme": {"2.00"}, "unbound": {"1.26.3-1"}},
                                          carried=self.staged(("unbound:1.26.2-1", "unbound:1.26.3-1")))
         self.assertEqual(([i["new"] for i in items], skipped), (["2.01", "1.26.3-2"], []))
+
+    def test_critical_fresh_build_takes_the_place_of_a_patch_version_that_is_left_out(self):
+        self.state["lookups"]["hub library/nginx 1.30."] = ["1.30.8-alpine"]
+        self.data["images"]["nginx"] = {"tag": "1.30.7-1", "digest": D1, "bases": {}}
+        self.state["scans"]["nginx"] = scan_entry({"CVE-1 a": "HIGH"})
+        self.state["probes"]["nginx"] = probe_entry(version="1.30.7", published_fixable=["CVE-1 a"])
+        carried = self.staged(("nginx:1.30.7-1", "nginx:1.30.8-1"))
+        left = {"image": "ghcr.io/mailcow/nginx", "why": "nginx 1.30.8", "carried": "staging has 1.30.8-1"}
+        self.assertEqual(self.plan(carried=carried), ([], {}, [], [left]))
+        self.state["scans"]["nginx"] = scan_entry({"CVE-1 a": "CRITICAL"})
+        items, changed, held, skipped = self.plan(carried=carried)
+        self.assertEqual([(i["old"], i["new"], i["reasons"]) for i in items],
+                         [("1.30.7-1", "1.30.7-2", ["fixes 1 critical"])])
+        self.assertEqual((sorted(changed), held, skipped), (["docker-compose.yml"], [], [left]))
+        self.state["dropped"]["nginx"] = {"1.30.8-1": NOW + HOUR}
+        items, changed, held, skipped = self.plan()
+        self.assertEqual([i["new"] for i in items], ["1.30.7-2"])
+        held_back = [{"image": "ghcr.io/mailcow/nginx", "tag": "1.30.8-1", "until": NOW + HOUR}]
+        self.assertEqual((held, skipped), (held_back, []))
+        self.state["dropped"]["nginx"]["1.30.7-2"] = NOW + 2 * HOUR
+        held_back.append({"image": "ghcr.io/mailcow/nginx", "tag": "1.30.7-2", "until": NOW + 2 * HOUR})
+        self.assertEqual(self.plan(), ([], {}, held_back, []))
+        self.state["dropped"].clear()
+        self.assertEqual([(i["new"], i["reasons"]) for i in self.plan()[0]], [("1.30.8-1", ["nginx 1.30.8"])])
 
     def test_fresh_builds_only_for_the_tested_tag(self):
         self.data["images"]["acme"] = {"tag": "1.99", "digest": D1, "bases": {}}
@@ -947,8 +972,8 @@ class CollectTest(unittest.TestCase):
                     content(COMPOSE.replace("nginx:1.30.7-1", "nginx:1.30.8-1")))
         self.state["probes"]["nginx"] = probe_entry()
         plan = self.collect()
-        self.assertEqual(self.state["dropped"], {"nginx": {"tag": "1.30.8-1", "until": NOW + updates.DAY}})
-        self.assertNotIn("nginx", self.state["probes"])
+        self.assertEqual(self.state["dropped"], {"nginx": {"1.30.8-1": NOW + updates.DAY}})
+        self.assertEqual(self.state["probes"]["nginx"]["time"], 0)
         self.assertEqual(plan["action"], "close")
         self.assertIn("left out until", plan["comment"])
         self.assertEqual(self.warnings, ["nginx is left out for a day, its CI build failed"])
@@ -963,9 +988,26 @@ class CollectTest(unittest.TestCase):
         self.state["scans"]["acme"] = scan_entry({"CVE-1 a": "HIGH"})
         self.state["probes"]["acme"] = probe_entry(published_fixable=["CVE-1 a"])
         plan = self.collect()
-        self.assertEqual(self.state["dropped"], {"acme": {"tag": "2.00", "until": NOW + updates.DAY}})
+        self.assertEqual(self.state["dropped"], {"acme": {"2.00": NOW + updates.DAY}})
         self.assertEqual(plan["action"], "close")
         self.assertIn("left out until", plan["comment"])
+
+    def test_critical_fresh_build_follows_a_failed_patch_version_and_both_wait_a_day(self):
+        self.gh.add("GET", "/pulls", [bot_pull()])
+        self.failed_ci("build nginx arm64")
+        self.gh.add("GET", f"/contents/docker-compose.yml?ref={HEAD}",
+                    content(COMPOSE.replace("nginx:1.30.7-1", "nginx:1.30.8-1")))
+        self.data["images"]["nginx"] = {"tag": "1.30.7-1", "digest": D1, "bases": {}}
+        self.state["scans"]["nginx"] = scan_entry({"CVE-1 a": "CRITICAL"})
+        self.state["probes"]["nginx"] = probe_entry(version="1.30.7", published_fixable=["CVE-1 a"])
+        plan = self.collect()
+        self.assertEqual([(i["new"], i["reasons"]) for i in plan["items"]], [("1.30.7-2", ["fixes 1 critical"])])
+        self.gh.add("GET", f"/contents/docker-compose.yml?ref={HEAD}",
+                    content(COMPOSE.replace("nginx:1.30.7-1", "nginx:1.30.7-2")))
+        plan = self.collect()
+        self.assertEqual(self.state["dropped"], {"nginx": {"1.30.8-1": NOW + updates.DAY,
+                                                           "1.30.7-2": NOW + updates.DAY}})
+        self.assertEqual((plan["action"], plan["items"]), ("close", []))
 
     def test_other_ci_failures_are_shown_in_the_pull_request(self):
         self.failed_ci("stack")
@@ -978,7 +1020,7 @@ class CollectTest(unittest.TestCase):
         self.assertEqual(self.warnings, ["the last CI run of #7 failed outside the image builds"])
 
     def test_dropped_images_come_back_after_a_day(self):
-        self.state["dropped"]["nginx"] = {"tag": "1.30.8-1", "until": NOW}
+        self.state["dropped"]["nginx"] = {"1.30.8-1": NOW}
         self.assertEqual(self.collect()["action"], "write")
         self.assertEqual(self.state["dropped"], {})
 
@@ -998,6 +1040,15 @@ class CollectTest(unittest.TestCase):
         self.staging.write("docker-compose.yml", COMPOSE.replace("nginx:1.30.7-1", "nginx:1.30.7-2"))
         self.gh.add("GET", "/pulls", [])
         self.assertEqual(self.collect()["items"][0]["new"], "1.30.8-1")
+
+    def test_branch_pushed_by_hand_is_written_again_once_its_pull_request_is_closed(self):
+        written = self.collect()["files"]
+        self.branch(written)
+        pushed(self.gh, login="lynn")
+        plan = self.collect()
+        self.assertEqual((plan["action"], plan["branch_head"]), ("write", HEAD))
+        pushed(self.gh)
+        self.assertEqual(self.collect()["action"], "open")
 
     def test_branch_with_another_history_is_written_again(self):
         written = self.collect()["files"]
@@ -1025,8 +1076,9 @@ class CollectTest(unittest.TestCase):
         self.assertEqual(plan["reason"], "#7 has the label staging, it gets closed")
         self.assertIn("these updates go through `staging` by hand", plan["comment"])
         self.assertEqual(self.state["left"], {
-            "ghcr.io/mailcow/nginx": {"from": "1.30.7-1", "to": "1.30.8-1", "pull": 7},
-            "mariadb": {"from": "10.11.20", "to": "10.11.21", "pull": 7}})
+            "7 ghcr.io/mailcow/nginx": {"from": "1.30.7-1", "to": "1.30.8-1", "pull": 7,
+                                        "repo": "ghcr.io/mailcow/nginx"},
+            "7 mariadb": {"from": "10.11.20", "to": "10.11.21", "pull": 7, "repo": "mariadb"}})
         self.assertEqual({c[1] for c in self.gh.calls},
                          {"/pulls", "/activity", f"/commits/{HEAD}", "/contents/docker-compose.yml"})
 
@@ -1053,22 +1105,36 @@ class CollectTest(unittest.TestCase):
 
     def test_left_versions_count_while_master_keeps_its_tag_and_the_pull_request_its_label(self):
         master = publish.compose_refs(COMPOSE)
-        self.state["left"] = {"mariadb": {"from": "10.11.20", "to": "10.11.21", "pull": 7},
-                              "redis": {"from": "7.4.11-alpine", "to": "7.4.12-alpine", "pull": 7},
-                              "ghcr.io/mailcow/acme": {"from": "1.99", "to": "2.00", "pull": 8}}
+        acme = {"from": "1.99", "to": "2.00", "pull": 8, "repo": "ghcr.io/mailcow/acme"}
+        self.state["left"] = {"7 mariadb": {"from": "10.11.20", "to": "10.11.21", "pull": 7, "repo": "mariadb"},
+                              "7 redis": {"from": "7.4.11-alpine", "to": "7.4.12-alpine", "pull": 7, "repo": "redis"},
+                              "8 ghcr.io/mailcow/acme": dict(acme)}
         self.closed_pull()
         self.closed_pull(8)
         gh = self.gh.github()
         self.assertEqual(updates.left_refs(gh, self.state, master),
                          {7: {"mariadb": "10.11.21"}, 8: {"ghcr.io/mailcow/acme": "2.00"}})
-        self.assertNotIn("redis", self.state["left"])
+        self.assertNotIn("7 redis", self.state["left"])
         for answer in ({"merged": True}, {"labels": ("hold",)}, {"status": 404}):
-            self.state["left"]["ghcr.io/mailcow/acme"] = {"from": "1.99", "to": "2.00", "pull": 8}
+            self.state["left"]["8 ghcr.io/mailcow/acme"] = dict(acme)
             self.closed_pull(8, **answer)
             self.assertEqual(updates.left_refs(gh, self.state, master), {7: {"mariadb": "10.11.21"}}, answer)
-            self.assertNotIn("ghcr.io/mailcow/acme", self.state["left"])
+            self.assertNotIn("8 ghcr.io/mailcow/acme", self.state["left"])
         self.gh.add("GET", "/pulls/7", dict(bot_pull(labels=["staging"]), state="open"))
         self.assertEqual((updates.left_refs(gh, self.state, master), self.state["left"]), ({}, {}))
+
+    def test_a_later_pull_request_with_the_label_keeps_the_versions_of_an_earlier_one(self):
+        nginx = "ghcr.io/mailcow/nginx"
+        self.state["left"] = {f"5 {nginx}": {"from": "1.30.7-1", "to": "1.30.8-1", "pull": 5, "repo": nginx}}
+        self.label_staging(("nginx:1.30.7-1", "nginx:1.30.7-2"))
+        self.assertEqual(self.collect()["action"], "close")
+        self.assertEqual(sorted(self.state["left"]), [f"5 {nginx}", f"7 {nginx}"])
+        self.gh.add("GET", "/pulls", [])
+        self.closed_pull(5)
+        self.closed_pull(7)
+        plan = self.collect()
+        self.assertEqual([i["image"] for i in plan["items"]], ["mariadb"])
+        self.assertIn(f"- {nginx}: nginx 1.30.8, #5 with the label staging had 1.30.8-1\n", plan["body"])
 
     def test_label_staging_needs_a_single_commit_of_the_bot(self):
         self.label_staging()

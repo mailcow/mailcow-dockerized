@@ -47,7 +47,8 @@ Updates that `staging` carries already are left to the next release, the pull re
   (`nginx:1.30.9-1` covers nginx 1.30.9, a different minor version such as `1.31.0-1` does not)
 - a fresh build of the same version: `staging` has a newer tag of the image, it builds the image anyway
 
-Updates that fix CRITICAL findings always go to `master`.
+Updates that fix CRITICAL findings always go to `master`. When a patch version is left to `staging` or held after a
+failed CI build, a fresh build of the current version that fixes CRITICAL findings comes instead.
 
 The bot leaves the pull request alone while
 
@@ -62,12 +63,13 @@ The GitHub App of the bot only acts while `master` is still the commit the run s
 a pull request only over the commit it pushed itself and the run saw. A pull request that GitHub opens over another
 commit is closed again at once.
 
-When the CI of an image fails (job `build <image> <arch>` or `image <image>`), the bot leaves the image out
-for a day and builds it fresh again. Other failures (unit tests, stack test) need a person, the pull request
+When the CI of an image fails (job `build <image> <arch>` or `image <image>`), the bot leaves this tag out for
+a day and builds the image fresh again. Other failures (unit tests, stack test) need a person, the pull request
 says so: re-run the failed jobs, or set `hold` and push a fix.
 
-The bot keeps the answers of its sources and the results of scans and fresh builds in the Actions cache.
-Without the cache it starts from scratch, that only costs time.
+The bot keeps the answers of its sources, the results of scans and fresh builds and the versions left out with the
+label `staging` in the Actions cache. Without the cache it starts from scratch: that costs time, and the updates of
+a pull request closed with the label `staging` come back in a new one (set the label again).
 
 ### Updates through staging (label `staging`)
 
