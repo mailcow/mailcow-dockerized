@@ -38,7 +38,7 @@ A big thank you to everyone supporting us on GitHub Sponsors—your contribution
 
 Please see [the official documentation](https://docs.mailcow.email/) for installation and support instructions. 🐄
 
-🐛 **If you found a critical security issue, please mail us to [info at servercow.de](mailto:info@servercow.de).**
+🐛 **If you found a security issue, please [report it privately on GitHub](https://github.com/mailcow/mailcow-dockerized/security/advisories/new), see [SECURITY.md](SECURITY.md).**
 
 ## Cowmunity
 
