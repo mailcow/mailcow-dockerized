@@ -1,0 +1,52 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Mailcow\Mcp\Service;
+
+use Mailcow\Core\AccessDenied;
+use Mailcow\Core\Context;
+use Mailcow\Core\UserError;
+use Mailcow\Mcp\Model\McpClient;
+use Mailcow\Mcp\Repository\McpClientRepository;
+
+/**
+ * Administration of the registered MCP clients: list them, delete them (ends all their sessions).
+ * Admins only; a read-only API key may list, but not delete.
+ */
+class McpClientService
+{
+    public function __construct(private McpClientRepository $repo, private Context $context)
+    {
+    }
+
+    /** @return McpClient[] all clients; [] for other callers */
+    public function all(): array
+    {
+        return $this->context->hasAdminRights() ? $this->repo->all() : [];
+    }
+
+    public function get(string $clientId): ?McpClient
+    {
+        return $this->context->hasAdminRights() ? $this->repo->find($clientId) : null;
+    }
+
+    /** @throws AccessDenied unless an admin (login or read-write API key) */
+    public function requireAdmin(): void
+    {
+        $this->context->requireAdmin();
+    }
+
+    /**
+     * Deletes a client with its tokens and returns it.
+     *
+     * @throws UserError access_denied, mcp_client_unknown
+     */
+    public function delete(string $clientId): McpClient
+    {
+        $this->requireAdmin();
+        $client = $this->repo->find($clientId) ?? throw new UserError('mcp_client_unknown', [$clientId]);
+        $this->repo->delete($clientId);
+        return $client;
+    }
+}

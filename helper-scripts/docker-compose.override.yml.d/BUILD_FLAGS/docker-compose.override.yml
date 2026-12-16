@@ -36,3 +36,6 @@ services:
 
   olefy-mailcow:
     build: ./data/Dockerfiles/olefy
+
+  mcp-mailcow:
+    build: ./data/Dockerfiles/mcp

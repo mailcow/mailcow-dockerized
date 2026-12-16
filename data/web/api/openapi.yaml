@@ -1824,6 +1824,86 @@ components:
         - domain_desc
         - alias_external_goto
         - mailbox_groups
+    McpClient:
+      type: object
+      description: OAuth2 client of the MCP server, registered via /oauth/register
+      properties:
+        client_id:
+          type: string
+          example: mcp-3f1c9a7be2d04c5a8e61b0d2
+        client_name:
+          type: string
+          example: Claude
+        redirect_uris:
+          type: array
+          items:
+            type: string
+          example:
+            - https://claude.ai/api/mcp/auth_callback
+        client_uri:
+          type: [string, "null"]
+        token_endpoint_auth_method:
+          type: string
+          enum: [none, client_secret_basic, client_secret_post]
+        active_users:
+          type: integer
+          description: Mailboxes with a valid refresh token of this client
+        created:
+          type: string
+          example: "2026-12-14 10:20:00"
+    McpAgent:
+      type: object
+      description: MCP client connected to the mailbox of the caller
+      properties:
+        client_id:
+          type: string
+        client_name:
+          type: string
+          example: Claude
+        client_uri:
+          type: [string, "null"]
+        redirect_hosts:
+          type: array
+          items:
+            type: string
+          example:
+            - claude.ai
+        connected:
+          type: [string, "null"]
+          description: First permit on the consent page
+        last_used:
+          type: [string, "null"]
+          description: Last tool call
+    McpAuditEntry:
+      type: object
+      properties:
+        id:
+          type: integer
+        created:
+          type: string
+          example: "2026-12-14 10:21:03"
+        username:
+          type: string
+          example: john.doe@example.org
+        client_id:
+          type: [string, "null"]
+        client_name:
+          type: string
+          example: Claude
+        event:
+          type: string
+          enum: [connect, disconnect, tool_call]
+        tool:
+          type: [string, "null"]
+          example: search_emails
+        summary:
+          type: string
+          example: "folder INBOX; criteria: from, since; 12 matches"
+        status:
+          type: string
+          enum: [success, error, denied]
+        remote_ip:
+          type: [string, "null"]
     ApiKey:
       type: object
       description: An API key
@@ -5520,6 +5600,68 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
+  /api/v1/delete/mcp-agent:
+    post:
+      summary: Disconnect AI agents from the own mailbox
+      description: >-
+        Revokes the tokens the mailbox of the logged-in mailbox user holds for
+        the given MCP clients; the agents lose access at once. Logged in the
+        MCP audit log.
+
+
+        Messages: `mcp_agent_disconnected`; error `mcp_client_unknown`.
+      operationId: deleteMcpAgent
+      tags:
+        - MCP
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: array
+              description: Client IDs
+              items:
+                type: string
+            example:
+              - mcp-3f1c9a7be2d04c5a8e61b0d2
+      responses:
+        "200":
+          $ref: "#/components/responses/WriteResult"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+  /api/v1/delete/mcp-client:
+    post:
+      summary: Delete MCP clients
+      description: >-
+        Deletes MCP clients with all their codes and tokens; every session of
+        the clients ends. A client can register again, but every mailbox user
+        has to permit it again.
+
+
+        Messages: `mcp_client_removed`; error `mcp_client_unknown`.
+      operationId: deleteMcpClient
+      tags:
+        - MCP
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: array
+              description: Client IDs
+              items:
+                type: string
+            example:
+              - mcp-3f1c9a7be2d04c5a8e61b0d2
+      responses:
+        "200":
+          $ref: "#/components/responses/WriteResult"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
   /api/v1/delete/app-passwd:
     post:
       tags:
@@ -7953,6 +8095,122 @@ paths:
                   active: 1
                   created: "2026-11-02 09:12:44"
                   modified: "2026-11-05 16:40:02"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+  /api/v1/get/mcp-agent/all:
+    get:
+      summary: Get the AI agents connected to the own mailbox
+      description: >-
+        MCP clients (AI agents) that hold a valid token for the mailbox of the
+        logged-in mailbox user, with the time of the first permit and of the
+        last tool call. Other roles get `{}`.
+      operationId: getMcpAgents
+      tags:
+        - MCP
+      responses:
+        "200":
+          description: The connected agents, `{}` if there are none
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/McpAgent"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+  /api/v1/get/mcp-audit/all:
+    get:
+      summary: Get the MCP audit log
+      description: >-
+        The newest 1000 entries of the MCP audit log: connects, disconnects and
+        tool calls of AI agents. Mailbox users get the entries of their own
+        mailbox, admins those of all mailboxes. Message contents are never
+        logged.
+      operationId: getMcpAuditLog
+      tags:
+        - MCP
+      responses:
+        "200":
+          description: Audit entries, newest first
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/McpAuditEntry"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+  /api/v1/get/mcp-audit/{mailbox}:
+    get:
+      summary: Get the MCP audit log of a mailbox
+      description: >-
+        The newest 1000 entries of the MCP audit log of one mailbox. Admins
+        only; a mailbox user gets the own entries for the own address, `{}`
+        otherwise.
+      operationId: getMcpAuditLogOfMailbox
+      tags:
+        - MCP
+      parameters:
+        - name: mailbox
+          in: path
+          required: true
+          description: Mailbox address
+          schema:
+            type: string
+          example: john.doe@example.org
+      responses:
+        "200":
+          description: Audit entries, newest first
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/McpAuditEntry"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+  /api/v1/get/mcp-client/all:
+    get:
+      summary: Get the MCP clients
+      description: >-
+        All OAuth2 clients registered for the MCP server (dynamic client
+        registration at `/oauth/register`), with the number of mailboxes that
+        hold a valid refresh token. Admins only, `{}` for others.
+      operationId: getMcpClients
+      tags:
+        - MCP
+      responses:
+        "200":
+          description: The MCP clients
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/McpClient"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+  /api/v1/get/mcp-client/{client_id}:
+    get:
+      summary: Get an MCP client
+      operationId: getMcpClient
+      tags:
+        - MCP
+      parameters:
+        - name: client_id
+          in: path
+          required: true
+          description: Client ID
+          schema:
+            type: string
+          example: mcp-3f1c9a7be2d04c5a8e61b0d2
+      responses:
+        "200":
+          description: The client, `{}` if unknown or no admin
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/McpClient"
         "401":
           $ref: "#/components/responses/Unauthorized"
   /api/v1/get/app-passwd/all/{mailbox}:
@@ -14447,6 +14705,8 @@ tags:
     description: Clients that use mailcow as OAuth2 server
   - name: API Keys
     description: API keys; service keys from mailcow.conf are read-only
+  - name: MCP
+    description: MCP server (AI agents) - registered clients, connected agents and the audit log
   - name: Groups
     description: Mailbox groups (distribution lists, send-as rights, templates)
   - name: Routing

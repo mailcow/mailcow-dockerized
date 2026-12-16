@@ -1,0 +1,5 @@
+# mcp-mailcow runtime dependencies (pinned, update together with a test run)
+mcp==2.3.0
+PyMySQL==1.2.4
+httpx==0.29.0
+uvicorn==0.57.0

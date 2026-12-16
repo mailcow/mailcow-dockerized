@@ -5,11 +5,34 @@
   <div class="card-header">{{ lang.oauth2.authorize_app }}</div>
   <div class="card-body">
     {% if mailcow_cc_role == 'user' %}
+    {% if mcp_client %}
+    <p>{{ lang.oauth2.mcp_ask_permission|format(mcp_client.redirect_hosts|join(', ')|e, mcp_client.name|e)|raw }}</p>
+    <p class="text-warning">{{ lang.oauth2.mcp_name_hint }}</p>
+    {% if mcp_client.name_non_ascii %}
+    <p class="text-danger">{{ lang.oauth2.mcp_name_non_ascii }}</p>
+    {% endif %}
+    <dl class="dl-horizontal">
+      <dt>{{ lang.oauth2.mcp_mailbox }}</dt>
+      <dd>{{ lang.oauth2.mcp_mailbox_desc }}</dd>
+      <dt>{{ lang.oauth2.mcp_redirect }}</dt>
+      <dd>{% for host in mcp_client.redirect_hosts %}<code>{{ host }}</code>{% if not loop.last %}, {% endif %}{% endfor %}</dd>
+    </dl>
+    <p class="text-muted">{{ lang.oauth2.mcp_hint }}</p>
+    {% else %}
     <p>{{ lang.oauth2.scope_ask_permission }}:</p>
     <dl class="dl-horizontal">
       <dt>{{ lang.oauth2.profile }}</dt>
       <dd>{{ lang.oauth2.profile_desc }}</dd>
     </dl>
+    {% endif %}
+    {% if consent_denied %}
+    <div class="alert alert-warning" role="alert">{{ lang.oauth2[consent_denied] }}</div>
+    <div class="row">
+      <div class="col-sm-10 text-center">
+        <a href="#" class="btn btn-secondary" onclick="window.history.back()" role="button">{{ lang.oauth2.deny }}</a>
+      </div>
+    </div>
+    {% else %}
     <form class="form-horizontal" autocapitalize="none" autocorrect="off" role="form" method="post">
       <div class="row">
         <div class="col-sm-10 text-center">
@@ -19,6 +42,7 @@
         </div>
       </div>
     </form>
+    {% endif %}
     {% else %}
     <p>{{ lang.oauth2.access_denied }}</p>
     {% endif %}

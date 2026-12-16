@@ -81,3 +81,8 @@ create_cold_standby.sh
 data/conf/postfix/postfix-tlspol
 tests/php/vendor/
 tests/php/.phpunit.cache/
+
+# Python bytecode (mcp-mailcow and its tests)
+__pycache__/
+*.pyc
+.pytest_cache/

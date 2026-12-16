@@ -499,7 +499,16 @@
         "syncjob_max_parallel": "Max. parallel sync processes",
         "syncjob_max_parallel_info": "How many sync jobs may run at the same time (1-32).",
         "syncjob_max_kb_per_second": "Bandwidth limit per process (KB/s)",
-        "syncjob_max_kb_per_second_info": "0 = unlimited. Caps every sync process in KB/s; a per-job limit (bytes/s) is capped by this. Total ≈ this × max parallel."
+        "syncjob_max_kb_per_second_info": "0 = unlimited. Caps every sync process in KB/s; a per-job limit (bytes/s) is capped by this. Total ≈ this × max parallel.",
+        "mcp_active_users": "Connected users",
+        "mcp_client_name": "Agent",
+        "mcp_client_type": "Client type",
+        "mcp_clients": "MCP clients (AI agents)",
+        "mcp_clients_info": "AI agents register themselves at the MCP server <code>%s</code> (dynamic client registration) and only get access after a mailbox user permits it on the consent page. Clients that no user connected within an hour are removed automatically, and one address may register only a few clients at a time. Removing a client ends the access of all its users immediately.",
+        "mcp_confidential_client": "Confidential (with secret)",
+        "mcp_created": "Registered",
+        "mcp_public_client": "Public (PKCE)",
+        "mcp_redirect_hosts": "Returns to"
     },
     "danger": {
         "access_denied": "Access denied or invalid form data",
@@ -691,7 +700,8 @@
         "imapsync_custom_param_value": "Invalid value for imapsync option %s (missing value, value on a flag or disallowed value)",
         "imapsync_job_running": "Sync job %s is currently running and cannot be scheduled next",
         "imapsync_user1_invalid": "Invalid remote username",
-        "imapsync_max_kb_per_second_invalid": "Bandwidth limit must be between 0 and 10485760 KB/s"
+        "imapsync_max_kb_per_second_invalid": "Bandwidth limit must be between 0 and 10485760 KB/s",
+        "mcp_client_unknown": "MCP client %s does not exist"
     },
     "datatables": {
         "collapse_all": "Collapse All",
@@ -1213,7 +1223,16 @@
         "permit": "Authorize application",
         "profile": "Profile",
         "profile_desc": "View personal information: username, full name, created, modified, active",
-        "scope_ask_permission": "An application asked for the following permissions"
+        "scope_ask_permission": "An application asked for the following permissions",
+        "mcp_ask_permission": "An AI agent at <b>%s</b> asks for access to your mailbox through the MCP server of this mailcow. It calls itself <b>%s</b>.",
+        "mcp_impersonated_denied": "You are logged in to this mailbox from an administrator account. Only the mailbox owner can connect AI agents, with their own login.",
+        "mcp_name_non_ascii": "The name contains characters outside the basic Latin alphabet. Such characters can imitate a known name (e.g. a Cyrillic С in Claude).",
+        "mcp_redirect_not_allowed": "The administrator does not allow AI agents that return to this address.",
+        "mcp_name_hint": "The agent chose its name itself, only the address it returns to is checked. Only permit access if you started the connection and know that address.",
+        "mcp_hint": "Every action of the agent is recorded in your audit log. You can disconnect the agent at any time in your settings under \"AI agents\".",
+        "mcp_mailbox": "Mailbox",
+        "mcp_mailbox_desc": "Read and search your email, send email in your name, move, flag and delete messages, read your account details.",
+        "mcp_redirect": "Returns to"
     },
     "quarantine": {
         "action": "Action",
@@ -1398,7 +1417,9 @@
         "imapsync_source_deleted": "Sync source %s has been deleted",
         "imapsync_source_token_refreshed": "OAuth token for %s has been refreshed",
         "max_parallel_saved": "Sync job settings saved",
-        "imapsync_run_next_done": "%s sync job(s) moved to the front of the queue"
+        "imapsync_run_next_done": "%s sync job(s) moved to the front of the queue",
+        "mcp_agent_disconnected": "Agent %s has been disconnected from your mailbox",
+        "mcp_client_removed": "MCP client %s has been removed, all its sessions ended"
     },
     "tfa": {
         "authenticators": "Authenticators",
@@ -1723,7 +1744,26 @@
         "weeks": "weeks",
         "with_app_password": "with app password",
         "year": "year",
-        "years": "years"
+        "years": "years",
+        "mcp_agent": "Agent",
+        "mcp_agent_returns_to": "Returns to",
+        "mcp_agents": "AI agents",
+        "mcp_agents_connected": "Connected agents",
+        "mcp_agents_hint": "AI agents such as Claude connect to your mailbox through the MCP server <code>%s</code>. Add this URL as a custom connector in the agent and log in with your mailbox. Disconnecting ends the access of the agent immediately.",
+        "mcp_audit_hint": "Everything the agents did with your mailbox, newest first. Message contents are never recorded.",
+        "mcp_audit_log": "Audit log",
+        "mcp_connected": "Connected",
+        "mcp_details": "Details",
+        "mcp_disconnect": "Disconnect",
+        "mcp_event": "Event",
+        "mcp_event_connect": "Connected",
+        "mcp_event_disconnect": "Disconnected",
+        "mcp_event_tool_call": "Action",
+        "mcp_ip": "IP",
+        "mcp_last_used": "Last used",
+        "mcp_status": "Result",
+        "mcp_time": "Time",
+        "mcp_tool": "Action"
     },
     "warning": {
         "cannot_delete_self": "Cannot delete logged in user",
