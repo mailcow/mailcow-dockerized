@@ -150,8 +150,19 @@ rm -rf /var/vmail/mailcow.local/*
 # Cleanup PIDs
 [[ -f /tmp/quarantine_notify.pid ]] && rm /tmp/quarantine_notify.pid
 
+# The server certificate is a copy from a certificate folder of the ACME client. With an own certificate of the admin
+# the folders are left out (SNI), the ACME client does not renew them anymore.
+acme_cert_dir(){
+  local dir
+  for dir in /etc/ssl/mail/*/; do
+    [[ -f ${dir}domains ]] && cmp -s "${dir}cert.pem" /etc/ssl/mail/cert.pem && { echo "${dir}"; return 0; }
+  done
+  return 1
+}
+
 # create sni configuration
 echo "" > /etc/dovecot/sni.conf
+if acme_cert_dir > /dev/null; then
 for cert_dir in /etc/ssl/mail/*/ ; do
   if [[ ! -f ${cert_dir}domains ]] || [[ ! -f ${cert_dir}cert.pem ]] || [[ ! -f ${cert_dir}key.pem ]]; then
     continue
@@ -164,6 +175,7 @@ for cert_dir in /etc/ssl/mail/*/ ; do
     echo '}' >> /etc/dovecot/sni.conf;
   done
 done
+fi
 
 # Create random master for SOGo sieve features
 RAND_USER=$(cat /dev/urandom | tr -dc 'a-z0-9' | fold -w 16 | head -n 1)

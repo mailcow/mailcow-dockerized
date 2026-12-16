@@ -1,0 +1,199 @@
+<div class="tab-pane fade" id="tab-services-acme" role="tabpanel" aria-labelledby="tab-services-acme">
+  <div class="card mb-4">
+    <div class="card-header d-flex fs-5">
+      <button class="btn d-md-none flex-grow-1 text-start" data-bs-target="#collapse-tab-services-acme" data-bs-toggle="collapse" aria-controls="collapse-tab-services-acme">
+        {{ lang.acme.title }}
+      </button>
+      <span class="d-none d-md-block">{{ lang.acme.title }}</span>
+    </div>
+    <div id="collapse-tab-services-acme" class="card-body collapse" data-bs-parent="#admin-content">
+      <p class="text-muted">{{ lang.acme.info }}</p>
+      <div id="acme_unreachable" class="alert alert-warning d-none">{{ lang.acme.unreachable }}</div>
+      <div id="acme_settings_error" class="alert alert-danger d-none"></div>
+      <div id="acme_skip" class="alert alert-info d-none">{{ lang.acme.skip_info|raw }}</div>
+
+      <legend class="fs-5 mt-2"><i class="bi bi-shield-lock"></i> {{ lang.acme.certificates }}</legend><hr>
+      <table id="acme_certificates" class="table table-striped dt-responsive w-100"></table>
+      <div class="mass-actions-admin">
+        <div class="btn-group">
+          <button type="button" class="btn btn-sm btn-xs-half d-block d-sm-inline btn-secondary" id="acme_refresh"><i class="bi bi-arrow-clockwise"></i> {{ lang.admin.refresh }}</button>
+          <button type="button" class="btn btn-sm btn-xs-half d-block d-sm-inline btn-primary" id="acme_run"><i class="bi bi-arrow-repeat"></i> {{ lang.acme.run_now }}</button>
+        </div>
+      </div>
+      <p class="small text-muted mt-2 mb-0"><span id="acme_job"></span><a href="/admin/dashboard#tab-acme-logs" class="ms-2 text-nowrap" id="acme_logs"><i class="bi bi-journal-text"></i> {{ lang.debug.logs }}</a></p>
+
+      <form id="acme_form" autocomplete="off" novalidate>
+        <legend class="fs-5 mt-4"><i class="bi bi-patch-check"></i> {{ lang.acme.ca }}</legend><hr>
+        <div class="row mb-2">
+          <div class="col-md-3 d-flex align-items-start justify-content-md-end pt-md-2">
+            <label class="control-label" for="acme_provider">{{ lang.acme.ca_choice }}:</label>
+          </div>
+          <div class="col-12 col-md-9 col-lg-4">
+            <div class="d-flex align-items-center gap-2">
+              <select id="acme_provider" class="full-width-select form-control" data-style="btn btn-secondary">
+                {% for id, provider in acme_providers %}
+                <option value="{{ id }}" data-directory="{{ provider.directory }}" data-eab="{{ provider.eab }}" data-test="{{ provider.test ? 'y' : 'n' }}" data-website="{{ provider.website }}"{% if loop.first %} data-default="y"{% endif %}>{{ provider.name }}</option>
+                {% endfor %}
+                <option value="custom" data-eab="optional" data-test="n">{{ lang.acme.ca_custom }}</option>
+              </select>
+              <a href="#" id="acme_provider_website" class="d-none" target="_blank" rel="noopener" title="{{ lang.acme.provider_website }}"><i class="bi bi-box-arrow-up-right"></i></a>
+            </div>
+            <div class="form-text text-warning" data-show="test=y"><i class="bi bi-exclamation-triangle"></i> {{ lang.acme.ca_test_info }}</div>
+          </div>
+        </div>
+        <div class="row mb-2" data-show="ca=custom">
+          <div class="col-md-3 d-flex align-items-start justify-content-md-end pt-md-2">
+            <i style="font-size: 16px; cursor: pointer;" class="bi bi-patch-question-fill mx-2 ms-0" data-bs-toggle="tooltip" data-bs-html="true" data-bs-placement="bottom" title="{{ lang.acme.directory_url_info }}"></i>
+            <label class="control-label" for="acme_DIRECTORY_URL">{{ lang.acme.directory_url }}<span class="acme-required-mark d-none">*</span>:</label>
+          </div>
+          <div class="col-12 col-md-9 col-lg-6">
+            <input type="url" class="form-control" id="acme_DIRECTORY_URL" data-setting="DIRECTORY_URL" placeholder="https://acme.example.org/directory">
+          </div>
+        </div>
+        <div class="row mb-2" data-show="eab=y">
+          <div class="col-md-3 d-flex align-items-start justify-content-md-end pt-md-2">
+            <i style="font-size: 16px; cursor: pointer;" class="bi bi-patch-question-fill mx-2 ms-0" data-bs-toggle="tooltip" data-bs-html="true" data-bs-placement="bottom" title="{{ lang.acme.eab_info }}"></i>
+            <label class="control-label" for="acme_ACME_EAB_KID">{{ lang.acme.eab_kid }}<span class="acme-required-mark d-none">*</span>:</label>
+          </div>
+          <div class="col-12 col-md-9 col-lg-4">
+            <input type="text" class="form-control" id="acme_ACME_EAB_KID" data-setting="ACME_EAB_KID" autocomplete="off" spellcheck="false">
+          </div>
+        </div>
+        <div class="row mb-2" data-show="eab=y">
+          <div class="col-md-3 d-flex align-items-start justify-content-md-end pt-md-2">
+            <label class="control-label" for="acme_ACME_EAB_HMAC_KEY">{{ lang.acme.eab_hmac_key }}<span class="acme-required-mark d-none">*</span>:</label>
+          </div>
+          <div class="col-12 col-md-9 col-lg-4">
+            <input type="password" class="form-control" id="acme_ACME_EAB_HMAC_KEY" data-setting="ACME_EAB_HMAC_KEY" data-secret autocomplete="new-password">
+            <div class="form-text text-warning" data-show="eabrequired=y"><i class="bi bi-exclamation-triangle"></i> {{ lang.acme.eab_required }}</div>
+          </div>
+        </div>
+        <div class="row mb-2" data-show="ca=custom">
+          <div class="col-md-3 d-flex align-items-start justify-content-md-end pt-md-2">
+            <i style="font-size: 16px; cursor: pointer;" class="bi bi-patch-question-fill mx-2 ms-0" data-bs-toggle="tooltip" data-bs-html="true" data-bs-placement="bottom" title="{{ lang.acme.ca_cert_info }}"></i>
+            <label class="control-label" for="acme_ACME_CA_CERT">{{ lang.acme.ca_cert }}:</label>
+          </div>
+          <div class="col-12 col-md-9 col-lg-6">
+            <textarea class="form-control font-monospace" rows="3" id="acme_ACME_CA_CERT" data-setting="ACME_CA_CERT" spellcheck="false" placeholder="-----BEGIN CERTIFICATE-----"></textarea>
+            <div class="form-text" id="acme_ca_in_use"></div>
+          </div>
+        </div>
+        <div class="row mb-2">
+          <div class="col-md-3 d-flex align-items-start justify-content-md-end pt-md-2">
+            <i style="font-size: 16px; cursor: pointer;" class="bi bi-patch-question-fill mx-2 ms-0" data-bs-toggle="tooltip" data-bs-html="true" data-bs-placement="bottom" title="{{ lang.acme.account_email_info }}"></i>
+            <label class="control-label" for="acme_ACME_ACCOUNT_EMAIL">{{ lang.acme.account_email }}:</label>
+          </div>
+          <div class="col-12 col-md-9 col-lg-4">
+            <input type="email" class="form-control" id="acme_ACME_ACCOUNT_EMAIL" data-setting="ACME_ACCOUNT_EMAIL">
+          </div>
+        </div>
+
+        <legend class="fs-5 mt-4"><i class="bi bi-check2-circle"></i> {{ lang.acme.challenge }}</legend><hr>
+        <div class="row mb-2">
+          <div class="col-md-3 d-flex align-items-center justify-content-md-end">
+            <i style="font-size: 16px; cursor: pointer;" class="bi bi-patch-question-fill mx-2 ms-0" data-bs-toggle="tooltip" data-bs-html="true" data-bs-placement="bottom" title="<b>{{ lang.acme.challenge_http }}</b>: {{ lang.acme.challenge_http_info }}<br><b>{{ lang.acme.challenge_dns }}</b>: {{ lang.acme.challenge_dns_info }}"></i>
+            <label class="control-label">{{ lang.acme.challenge_choice }}:</label>
+          </div>
+          <div class="col-12 col-md-9 d-flex flex-wrap align-items-center">
+            <div class="btn-group" role="group">
+              <input type="radio" class="btn-check" name="acme_challenge" id="acme_challenge_http" value="http">
+              <label class="btn btn-sm btn-outline-primary" for="acme_challenge_http">{{ lang.acme.challenge_http }}</label>
+              <input type="radio" class="btn-check" name="acme_challenge" id="acme_challenge_dns" value="dns">
+              <label class="btn btn-sm btn-outline-primary" for="acme_challenge_dns">{{ lang.acme.challenge_dns }}</label>
+            </div>
+          </div>
+        </div>
+        {% for name in ['SKIP_IP_CHECK', 'SKIP_HTTP_VERIFICATION'] %}
+        <div class="row mb-2" data-show="challenge=http">
+          <div class="col-md-3 d-flex align-items-center justify-content-md-end">
+            <i style="font-size: 16px; cursor: pointer;" class="bi bi-patch-question-fill mx-2 ms-0" data-bs-toggle="tooltip" data-bs-html="true" data-bs-placement="bottom" title="{{ attribute(lang.acme, name|lower ~ '_info') }}"></i>
+            <label class="control-label" for="acme_{{ name }}">{{ attribute(lang.acme, name|lower) }}:</label>
+          </div>
+          <div class="col-12 col-md-9 d-flex align-items-center">
+            <div class="form-check form-switch mb-0">
+              <input class="form-check-input" type="checkbox" role="switch" id="acme_{{ name }}" data-setting="{{ name }}">
+            </div>
+          </div>
+        </div>
+        {% endfor %}
+        <div data-show="challenge=dns">
+          <div class="row mb-2">
+            <div class="col-md-3 d-flex align-items-start justify-content-md-end pt-md-2">
+              <i style="font-size: 16px; cursor: pointer;" class="bi bi-patch-question-fill mx-2 ms-0" data-bs-toggle="tooltip" data-bs-html="true" data-bs-placement="bottom" title="{{ lang.acme.dns_provider_info }}"></i>
+              <label class="control-label" for="acme_dns_provider">{{ lang.acme.dns_provider }}<span class="acme-required-mark d-none">*</span>:</label>
+            </div>
+            <div class="col-12 col-md-9 col-lg-4">
+              <div class="d-flex align-items-center gap-2">
+                <select id="acme_dns_provider" class="full-width-select form-control" data-style="btn btn-secondary" data-live-search="true" data-size="10" title="{{ lang.acme.dns_provider_choose }}">
+                  {% for id, provider in dns_providers %}
+                  <option value="{{ id }}" data-tokens="{{ id }}" data-fields="{{ provider.fields|json_encode }}">{{ provider.name }}</option>
+                  {% endfor %}
+                </select>
+                <a href="https://github.com/acmesh-official/acme.sh/wiki/dnsapi" id="acme_dns_docs" target="_blank" rel="noopener" title="{{ lang.acme.dns_docs }}"><i class="bi bi-box-arrow-up-right"></i></a>
+              </div>
+            </div>
+          </div>
+          <div id="acme_dns_fields"></div>
+          <div class="row mb-2">
+            <div class="col-12 col-md-9 col-lg-6 offset-md-3">
+              <div class="form-text mt-0" id="acme_dns_credentials_state"></div>
+            </div>
+          </div>
+        </div>
+
+        <legend class="fs-5 mt-4"><i class="bi bi-tags"></i> {{ lang.acme.names }}</legend><hr>
+        <div class="row mb-2">
+          <div class="col-md-3 d-flex align-items-center justify-content-md-end">
+            <label class="control-label">{{ lang.acme.hostname }}:</label>
+          </div>
+          <div class="col-12 col-md-9 d-flex align-items-center">
+            <code id="acme_hostname"></code>
+          </div>
+        </div>
+        {% for name in ['ONLY_MAILCOW_HOSTNAME', 'AUTODISCOVER_SAN', 'ADDITIONAL_SAN', 'ENABLE_SSL_SNI'] %}
+        <div class="row mb-2">
+          <div class="col-md-3 d-flex {{ name == 'ADDITIONAL_SAN' ? 'align-items-start pt-md-2' : 'align-items-center' }} justify-content-md-end">
+            <i style="font-size: 16px; cursor: pointer;" class="bi bi-patch-question-fill mx-2 ms-0" data-bs-toggle="tooltip" data-bs-html="true" data-bs-placement="bottom" title="{{ attribute(lang.acme, name|lower ~ '_info') }}"></i>
+            <label class="control-label" for="acme_{{ name }}">{{ attribute(lang.acme, name|lower) }}:</label>
+          </div>
+          {% if name == 'ADDITIONAL_SAN' %}
+          <div class="col-12 col-md-9 col-lg-6">
+            <input type="text" class="form-control" id="acme_ADDITIONAL_SAN" data-setting="ADDITIONAL_SAN" placeholder="smtp.example.org, imap.*">
+          </div>
+          {% else %}
+          <div class="col-12 col-md-9 d-flex align-items-center">
+            <div class="form-check form-switch mb-0">
+              <input class="form-check-input" type="checkbox" role="switch" id="acme_{{ name }}" data-setting="{{ name }}">
+            </div>
+          </div>
+          {% endif %}
+        </div>
+        {% endfor %}
+
+        <legend class="fs-5 mt-4"><i class="bi bi-key"></i> {{ lang.acme.key }}</legend><hr>
+        <div class="row mb-2">
+          <div class="col-md-3 d-flex align-items-center justify-content-md-end">
+            <i style="font-size: 16px; cursor: pointer;" class="bi bi-patch-question-fill mx-2 ms-0" data-bs-toggle="tooltip" data-bs-html="true" data-bs-placement="bottom" title="{{ lang.acme.key_type_info }}"></i>
+            <label class="control-label">{{ lang.acme.key_type }}:</label>
+          </div>
+          <div class="col-12 col-md-9 d-flex flex-wrap align-items-center gap-2">
+            <div class="btn-group" role="group">
+              <input type="radio" class="btn-check" name="acme_key_type" id="acme_key_type_ecdsa" value="ecdsa">
+              <label class="btn btn-sm btn-outline-primary" for="acme_key_type_ecdsa">ECDSA</label>
+              <input type="radio" class="btn-check" name="acme_key_type" id="acme_key_type_rsa" value="rsa">
+              <label class="btn btn-sm btn-outline-primary" for="acme_key_type_rsa">RSA</label>
+            </div>
+            <span class="form-text text-warning mt-0 d-none" id="acme_key_type_tlsa"><i class="bi bi-exclamation-triangle"></i> <span></span></span>
+          </div>
+        </div>
+
+        <hr class="mt-4">
+        <div class="d-flex flex-wrap align-items-center gap-2">
+          <span class="small text-muted" id="acme_changes"></span>
+          <button type="button" class="btn btn-sm btn-outline-secondary ms-auto" id="acme_revert" disabled>{{ lang.acme.discard }}</button>
+          <button type="submit" class="btn btn-sm btn-success" id="acme_save" disabled><i class="bi bi-check-lg"></i> {{ lang.acme.save }}</button>
+        </div>
+      </form>
+    </div>
+  </div>
+</div>

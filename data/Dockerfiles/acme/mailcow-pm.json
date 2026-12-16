@@ -1,0 +1,32 @@
+{
+  "service": "acme",
+  "settings": {
+    "ADDITIONAL_SAN": "hosts",
+    "AUTODISCOVER_SAN": "bool",
+    "ONLY_MAILCOW_HOSTNAME": "bool",
+    "ENABLE_SSL_SNI": "bool",
+    "ACME_KEY_TYPE": {"type": "choice", "values": ["ecdsa", "rsa"]},
+    "SKIP_IP_CHECK": "bool",
+    "SKIP_HTTP_VERIFICATION": "bool",
+    "LE_STAGING": "bool",
+    "DIRECTORY_URL": "url",
+    "ACME_DNS_CHALLENGE": "bool",
+    "ACME_DNS_PROVIDER": {"type": "choice", "values_from": "dns_apis"},
+    "ACME_ACCOUNT_EMAIL": "email",
+    "ACME_EAB_KID": "text",
+    "ACME_EAB_HMAC_KEY": "secret",
+    "ACME_CA_CERT": "pem",
+    "ACME_DNS_CREDENTIALS": {"type": "credentials", "names_from": "dns_apis", "selected_by": "ACME_DNS_PROVIDER"}
+  },
+  "jobs": [
+    {
+      "name": "acme",
+      "command": ["/srv/acme.sh"],
+      "next_run": {"0": 86400, "2": 60, "3": 3600, "4": null},
+      "next_run_default": 1800,
+      "next_run_file": "/tmp/acme-next-run"
+    }
+  ],
+  "status_command": ["/srv/acme-status.py"],
+  "describe_command": ["/bin/cat", "/etc/acme/dns-apis.json"]
+}

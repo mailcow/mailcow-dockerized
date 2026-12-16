@@ -23,7 +23,10 @@ services:
     build: ./data/Dockerfiles/postfix
 
   acme-mailcow:
-    build: ./data/Dockerfiles/acme
+    build:
+      context: ./data/Dockerfiles/acme
+      additional_contexts:
+        pm: ./data/Dockerfiles/pm
 
   netfilter-mailcow:
     build: ./data/Dockerfiles/netfilter

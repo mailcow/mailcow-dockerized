@@ -122,6 +122,9 @@ $template_data = [
   'iam_settings' => $iam_settings,
   'mbox_templates' => $mbox_templates,
   'lang_admin' => json_encode($lang['admin']),
+  'lang_acme' => json_encode($lang['acme']),
+  'acme_providers' => (new \Mailcow\ServiceSettings\AcmeProviders())->all(),
+  'dns_providers' => (new \Mailcow\ServiceSettings\DnsProviders())->all(\Mailcow\ServiceSettings\ServiceSettingsModule::fromGlobals()->settings->info('acme')),
   'lang_datatables' => json_encode($lang['datatables'])
 ];
 
