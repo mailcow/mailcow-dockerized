@@ -79,8 +79,13 @@ def ci_run(id=102, created="2026-12-14T11:00:00Z", conclusion="success", sha=HEA
 def ci_jobs(digest=LIST, attempt=1, images="success", stack="success"):
     return {"jobs": [{"name": "plan", "conclusion": "success", "run_attempt": 1},
                      {"name": "build nginx amd64", "conclusion": "success", "run_attempt": 1},
-                     {"name": "images", "conclusion": images, "run_attempt": attempt},
+                     {"name": "images", "conclusion": images, "run_attempt": attempt,
+                      "completed_at": "2026-12-14T11:20:05Z"},
                      {"name": f"stack {digest}", "conclusion": stack, "run_attempt": 2}]}
+
+
+def artifacts(created="2026-12-14T11:20:01Z", *others):
+    return {"total_count": 1 + len(others), "artifacts": [{"name": "images", "created_at": created}, *others]}
 
 
 def add_ci_trees(gh, commit, trees=None):
@@ -122,6 +127,8 @@ class CheckTest(unittest.TestCase):
         ]})
         self.gh.add("GET", "/actions/runs/102/jobs", ci_jobs())
         self.gh.add("GET", "/actions/runs/202/jobs", ci_jobs())
+        self.gh.add("GET", "/actions/runs/102/artifacts", artifacts())
+        self.gh.add("GET", "/actions/runs/202/artifacts", artifacts())
         self.gh.add("GET", "/pulls/12/reviews", [review("lynn", "APPROVED")])
         for login, role in (("lynn", "admin"), ("niklas", "maintain"), ("helper", "write")):
             self.gh.add("GET", f"/collaborators/{login}/permission", {"role_name": role})
@@ -145,6 +152,8 @@ class CheckTest(unittest.TestCase):
                          {"event": ["push"], "branch": ["maint/nginx"], "head_sha": [HEAD]})
         get_jobs = [c for c in self.gh.calls if c[1] == "/actions/runs/102/jobs"][0]
         self.assertEqual(urllib.parse.parse_qs(get_jobs[2]), {"filter": ["latest"], "per_page": ["100"]})
+        get_artifacts = [c for c in self.gh.calls if c[1] == "/actions/runs/102/artifacts"][0]
+        self.assertEqual(urllib.parse.parse_qs(get_artifacts[2]), {"name": ["images"], "per_page": ["100"]})
 
     def test_every_open_maintenance_pull_request_counts(self):
         older = pull(number=9, sha=OLD, ref="maint/updates")
@@ -302,6 +311,24 @@ class CheckTest(unittest.TestCase):
             outputs, reason = self.run_check()
             self.assertEqual(outputs, {"ready": "false"}, jobs)
             self.assertIn(text, reason)
+
+    def test_image_list_has_to_come_from_the_job_images(self):
+        self.gh.add("GET", "/actions/runs/102/artifacts", artifacts("2026-12-14T11:20:05Z"))
+        self.assertEqual(self.run_check()[0]["ready"], "true")
+        later = {"name": "images", "created_at": "2026-12-14T11:20:01Z"}
+        for found in (artifacts("2026-12-14T11:20:06Z"), artifacts("2026-12-14T11:20:01Z", later),
+                      {"artifacts": []}, {"artifacts": [{"name": "images"}]},
+                      {"artifacts": [{"name": "images", "created_at": "tomorrow"}]},
+                      {"artifacts": [{"name": "image", "created_at": "2026-12-14T11:20:01Z"}]}):
+            self.gh.add("GET", "/actions/runs/102/artifacts", found)
+            outputs, reason = self.run_check()
+            self.assertEqual((outputs, reason), ({"ready": "false"},
+                                                 "#12: the image list was not uploaded by the job images"), found)
+        self.gh.add("GET", "/actions/runs/102/artifacts", artifacts())
+        jobs = ci_jobs()
+        del jobs["jobs"][2]["completed_at"]
+        self.gh.add("GET", "/actions/runs/102/jobs", jobs)
+        self.assertEqual(self.run_check()[0]["ready"], "false")
 
     def test_conflicts_stop_before_anything_is_copied(self):
         self.gh.add("GET", "/pulls/12", dict(pull(), mergeable=False))

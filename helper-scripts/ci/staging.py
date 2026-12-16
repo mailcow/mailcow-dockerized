@@ -6,14 +6,15 @@ until a release: it has to be newer than the tag of master, and staging builds i
 
 check    tag rules for the images a pull request against staging changes, and the images to test build
 plan     open tags of staging that need a build: missing in ghcr.io, built from other sources, or all (--refresh)
-publish  copies the images a run of staging_images.yml on a commit of staging built to their tags, after checking
-         each one against the current staging and master
+publish  copies the images a run of staging_images.yml on the head of staging built and tested to their tags,
+         after checking each one against the current staging and master
 
 A tag that exists but was not built by staging (no source annotation) is never touched, the image needs another tag.
 Git refs have to be full names or commits, see images.REF_RE.
 
 External programs get argument lists, never a shell. Values from outside are checked against strict patterns.
-Registry credentials come from REGISTRY_USER and REGISTRY_PASSWORD, the owner from GITHUB_REPOSITORY.
+Registry credentials come from REGISTRY_USER and REGISTRY_PASSWORD, the owner from GITHUB_REPOSITORY, the token for
+the GitHub API from GH_TOKEN.
 """
 
 import argparse
@@ -121,22 +122,28 @@ def plan(repo, master, head, owner, refresh=False, user=None, password=None, loo
 
 
 def check_run(repo, staging, sha, path):
-    """The run has to come from staging_images.yml on a commit of staging, not from a file of the same name elsewhere."""
+    """The run has to come from staging_images.yml on the head of staging. Older commits of staging may carry another
+    workflow, e.g. one of a merged pull request. Returns why a run of an older commit publishes nothing, None for the head.
+    """
     images.valid(SHA_RE, sha, "commit of the run")
     images.valid(images.REF_RE, staging, "staging ref")
     if str(path).split("@")[0] != WORKFLOW:
         raise Error(f"the run comes from {path!r}, not from {WORKFLOW}")
+    head = images.git(repo, "rev-parse", "--verify", f"{staging}^{{commit}}").strip()
+    if sha == head:
+        return None
     code, out = images.run(["git", "-C", repo, "merge-base", "--is-ancestor", sha, staging])
+    if code == 0:
+        return f"staging moved on to {head[:12]}, the run of that commit publishes"
     if code == 1:
         raise Error(f"{sha} is no commit of staging")
-    if code != 0:
-        raise Error(f"git merge-base failed: {out.strip()[-300:]}")
+    raise Error(f"git merge-base failed: {out.strip()[-300:]}")
 
 
-def read_items(path):
-    """images.json of a run of staging_images.yml: [{"name", "tag", "digest", "source"}]."""
-    with open(path, encoding="utf-8") as f:
-        items = build.image_list(json.load(f), path)
+def read_items(path, digest):
+    """images.json of a run of staging_images.yml with the sha256 its job stack carries:
+    [{"name", "tag", "digest", "source"}]."""
+    items = build.image_list(images.read_sealed(path, digest), path)
     for item in items:
         images.valid(images.SOURCE_RE, item.get("source"), f"source of {item['name']}")
     if len({item["name"] for item in items}) != len(items):
@@ -208,6 +215,7 @@ def main(argv=None):
     p = sub.add_parser("publish")
     p.add_argument("--master", required=True)
     p.add_argument("--staging", required=True)
+    p.add_argument("--run-id", required=True, help="id of the run of staging_images.yml")
     p.add_argument("--run-sha", required=True, help="head_sha of the run of staging_images.yml")
     p.add_argument("--run-path", required=True, help="path of its workflow")
     p.add_argument("--images", required=True, help="images.json of the run of staging_images.yml")
@@ -222,10 +230,18 @@ def main(argv=None):
                           "Test build")
         if args.command == "plan":
             return report(*plan(root, args.master, args.head, owner, args.refresh, user, password), "Open tag")
-        check_run(root, args.staging, args.run_sha, args.run_path)
-        copied = publish_items(root, args.master, args.staging, read_items(args.images), owner, user, password)
+        moved = check_run(root, args.staging, args.run_sha, args.run_path)
+        if moved:
+            publish.summary(f"Nothing published: {moved}")
+            return 0
+        gh = publish.GitHub(os.environ.get("GITHUB_REPOSITORY", ""), os.environ.get("GH_TOKEN"))
+        digest, problem = publish.sealed_list(gh, images.valid(publish.NUMBER_RE, args.run_id, "run id"))
+        if problem:
+            raise Error(problem)
+        copied = publish_items(root, args.master, args.staging, read_items(args.images, digest), owner, user, password)
         publish.summary("Published: " + (", ".join(copied) or "nothing"))
-    except (Error, build.Error, images.Error, OSError, ValueError, subprocess.TimeoutExpired) as e:
+    except (Error, build.Error, images.Error, publish.Error, OSError, ValueError, KeyError, TypeError,
+            subprocess.TimeoutExpired) as e:
         print(f"error: {e}", file=sys.stderr)
         return 1
     return 0

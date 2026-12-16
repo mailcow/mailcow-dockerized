@@ -119,7 +119,8 @@ the helpers of the pushed commit:
 6. Stack test: a complete mailcow with the new images, checks web, API, mail flow, rspamd, IMAP, POP3, ManageSieve and SOGo.
 
 The job of the stack test is called `stack <digest>`, the digest is the sha256 of the list. Publish copies only a
-list with this digest, so later uploads to the run change nothing. Code of the branch reaches the runner only from
+list with this digest, uploaded before the job `images` ended, so later uploads to the run change nothing. Code of
+the branch reaches the runner only from
 step 5 on (the PHP tests can write to the checkout), up to step 4 it runs in builds and in containers without the
 checkout. So publish only takes a list from the first attempt of a run: re-running the unit or stack tests is fine,
 after re-running all jobs or a build push a new commit.
@@ -140,11 +141,13 @@ and of the shared build contexts the Dockerfile uses (`pm`). Their fingerprint i
    request changes. A tag that exists in ghcr.io but was not built by `staging` is reported here already.
 2. `staging_images.yml`, after every push to `staging`: builds the open tags that are missing in ghcr.io or carry
    other sources, for amd64 and arm64 into `ghcr.io/<owner>/ci`, checks the versions (ClamAV test scan for clamd),
-   tests the complete stack and lists the images in the artifact `images`. Rule errors stop the run.
+   tests the complete stack and lists the images in the artifact `images`. As in the CI of the maintenance
+   branches the job `stack <digest>` seals the list, also an empty one. Rule errors stop the run.
    Started by hand with `refresh` it builds every open tag again, for example to pick up fresh packages.
 3. `staging_publish.yml` runs from `master` afterwards (environment `release`) and copies these images by digest
-   to `ghcr.io/mailcow/<image>:<tag>`, only from a run of `staging_images.yml` on a commit of `staging`. It leaves
-   out an image when `staging` moved on (other tag, other sources) or `master` uses the tag.
+   to `ghcr.io/mailcow/<image>:<tag>`, only from a run of `staging_images.yml` on the head of `staging` and only
+   the sealed list of its first attempt. A run of an older commit publishes nothing, the run of the head does.
+   It leaves out an image when `staging` moved on (other tag, other sources) or `master` uses the tag.
 
 A tag that exists but was not built by `staging` (no annotation `org.mailcow.source`, e.g. from a maintenance update
 or an old build by hand) stays untouched, `staging` needs another tag for it.

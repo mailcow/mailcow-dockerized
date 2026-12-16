@@ -2,8 +2,9 @@ name: Staging images
 
 # After every push to staging: builds the open tags of staging (tags master does not use) that are missing in
 # ghcr.io/<owner> or were built from other sources, for amd64 and arm64 into ghcr.io/<owner>/ci, checks them, tests
-# the complete stack and lists them in the artifact "images". staging_publish.yml copies them from master to their
-# tags. Started by hand with "refresh" it builds every open tag again, for example before a release.
+# the complete stack and lists them in the artifact "images". The job stack carries the digest of the list in its
+# name, staging_publish.yml copies exactly these digests from master to their tags. Started by hand with "refresh" it
+# builds every open tag again, for example before a release.
 # See .github/MAINTENANCE.md. Values reach scripts only through env, never through ${{ }} in run.
 
 on:
@@ -182,7 +183,9 @@ jobs:
 
   stack:
     needs: [ plan, images ]
-    if: ${{ !cancelled() && needs.images.result == 'success' && needs.plan.outputs.count != '0' }}
+    if: ${{ !cancelled() && needs.images.result == 'success' }}
+    # staging_publish.yml reads the digest of the tested image list from this name, also of an empty list
+    name: stack ${{ needs.images.outputs.digest }}
     runs-on: ubuntu-latest
     timeout-minutes: 60
     permissions:
@@ -190,12 +193,15 @@ jobs:
       packages: read
     steps:
       - uses: actions/checkout@v7
+        if: needs.plan.outputs.count != '0'
         with:
           persist-credentials: false
       - uses: actions/download-artifact@v8
+        if: needs.plan.outputs.count != '0'
         with:
           name: images
       - name: Tested images
+        if: needs.plan.outputs.count != '0'
         env:
           TOKEN: ${{ github.token }}
           DIGEST: ${{ needs.images.outputs.digest }}
@@ -204,9 +210,11 @@ jobs:
           python3 helper-scripts/ci/build.py pull --images images.json --digest "${DIGEST}"
           docker logout ghcr.io
       - name: Start mailcow
+        if: needs.plan.outputs.count != '0'
         run: helper-scripts/ci/stack_test.sh start
       - name: Check mailcow
+        if: needs.plan.outputs.count != '0'
         run: helper-scripts/ci/stack_test.sh check
       - name: Logs
-        if: failure()
+        if: failure() && needs.plan.outputs.count != '0'
         run: helper-scripts/ci/stack_test.sh logs

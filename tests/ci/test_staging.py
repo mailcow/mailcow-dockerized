@@ -1,4 +1,5 @@
 import contextlib
+import hashlib
 import io
 import json
 import os
@@ -282,13 +283,17 @@ class PublishTest(PlanTest):
         self.assertIn("olefy:1.16 left out: the tag exists and was not built by staging", out)
         self.assertIn("nginx:1.30.8-1 left out: the tag exists and was not built by staging", out)
 
-    def test_run_has_to_come_from_staging(self):
-        on_staging = self.git("rev-parse", "HEAD").strip()
-        staging.check_run(self.repo, STAGING, on_staging, staging.WORKFLOW)
-        staging.check_run(self.repo, STAGING, on_staging, staging.WORKFLOW + "@refs/heads/staging")
+    def test_run_has_to_come_from_the_head_of_staging(self):
+        older = self.git("rev-parse", "HEAD").strip()
+        on_staging = self.commit()
+        self.assertIsNone(staging.check_run(self.repo, STAGING, on_staging, staging.WORKFLOW))
+        self.assertIsNone(staging.check_run(self.repo, STAGING, on_staging, staging.WORKFLOW + "@refs/heads/staging"))
+        self.assertEqual(staging.check_run(self.repo, STAGING, older, staging.WORKFLOW),
+                         f"staging moved on to {on_staging[:12]}, the run of that commit publishes")
         self.git("checkout", "-q", "-b", "other")
         elsewhere = self.commit(("nginx:1.30.8-1", "nginx:1.30.8-2"))
         for sha, path, text in ((elsewhere, staging.WORKFLOW, "is no commit of staging"),
+                                (older, ".github/workflows/other.yml", "not from"),
                                 (on_staging, ".github/workflows/other.yml", "not from"),
                                 (on_staging, ".github/workflows/staging_images.yml.yml", "not from"),
                                 (on_staging, None, "not from"),
@@ -314,16 +319,59 @@ class PublishTest(PlanTest):
             path = os.path.join(tmp, "images.json")
             for data, ok in (([good], True), ([dict(good, source=None)], False), ([dict(good, source="A" * 64)], False),
                              ([good, good], False), ([dict(good, digest="sha256:x")], False), ({}, False)):
-                with open(path, "w") as f:
-                    json.dump(data, f)
+                digest = write_list(path, data)
                 if ok:
-                    self.assertEqual(staging.read_items(path), data)
+                    self.assertEqual(staging.read_items(path, digest), data)
+                    with self.assertRaisesRegex(images.Error, "is not the file with"):
+                        staging.read_items(path, D1)
                 else:
                     with self.assertRaises((staging.Error, images.Error, staging.build.Error)):
-                        staging.read_items(path)
+                        staging.read_items(path, digest)
+
+
+def write_list(path, data):
+    text = json.dumps(data).encode()
+    with open(path, "wb") as f:
+        f.write(text)
+    return "sha256:" + hashlib.sha256(text).hexdigest()
 
 
 class MainTest(Repo):
+    def test_publish_takes_the_sealed_list_of_the_head(self):
+        older = self.git("rev-parse", "HEAD").strip()
+        head = self.commit()
+        item = {"name": "nginx", "tag": "1.30.8-1", "digest": D1, "amd64": D1, "source": "a" * 64}
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "images.json")
+            digest = write_list(path, [item])
+            env = {"GITHUB_REPOSITORY": "mailcow/mailcow-dockerized", "GH_TOKEN": "token"}
+
+            def publish(sha, run_id="77", seal=(digest, None)):
+                argv = ["publish", "--master", MASTER, "--staging", STAGING, "--run-id", run_id, "--run-sha", sha,
+                        "--run-path", staging.WORKFLOW, "--images", path]
+                with mock.patch.dict(os.environ, env), mock.patch("os.getcwd", return_value=self.repo), \
+                        mock.patch.object(staging.publish, "sealed_list", return_value=seal) as sealed, \
+                        mock.patch.object(staging, "publish_items", return_value=["ghcr.io/mailcow/nginx:1.30.8-1"]) \
+                        as copy, contextlib.redirect_stdout(io.StringIO()) as out, \
+                        contextlib.redirect_stderr(io.StringIO()) as err:
+                    code = staging.main(argv)
+                return code, sealed, copy, out.getvalue() + err.getvalue()
+
+            code, sealed, copy, out = publish(head)
+            self.assertEqual(code, 0, out)
+            self.assertEqual(sealed.call_args.args[1], "77")
+            self.assertEqual(copy.call_args.args[3], [item])
+            self.assertIn("Published: ghcr.io/mailcow/nginx:1.30.8-1", out)
+            code, sealed, copy, out = publish(older)
+            self.assertEqual((code, sealed.called, copy.called), (0, False, False))
+            self.assertIn(f"Nothing published: staging moved on to {head[:12]}", out)
+            for args, text in (((head, "77", (None, "the run has no tested image list")), "no tested image list"),
+                               ((head, "77", (D2, None)), "is not the file with"),
+                               ((head, "7 7"), "invalid run id")):
+                code, sealed, copy, out = publish(*args)
+                self.assertEqual((code, copy.called), (1, False), out)
+                self.assertIn(text, out)
+
     def test_check_writes_the_matrix_and_fails_on_errors(self):
         base = self.git("rev-parse", "HEAD").strip()
         self.write("data/Dockerfiles/nginx/Dockerfile", "FROM nginx:1.30.8-alpine\n")

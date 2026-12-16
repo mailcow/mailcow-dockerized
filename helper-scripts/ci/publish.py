@@ -39,8 +39,10 @@ ALLOWED_ROLES = {"admin", "maintain"}
 # The update bot moves a pull request with this label to staging, it is never published.
 STAGING_LABEL = "staging"
 CI_WORKFLOW = "maintenance_ci.yml"
-# The job stack of maintenance_ci.yml carries the digest of the image list it tested in its name.
+# The job stack of maintenance_ci.yml and staging_images.yml carries the digest of the image list it tested in its
+# name, the job images uploads the list as this artifact.
 STACK_JOB_RE = re.compile(r"stack (?P<digest>sha256:[0-9a-f]{64})")
+IMAGES_ARTIFACT = "images"
 MERGE_METHOD = "squash"
 HANDOVER_MARK = "<!-- maintenance publish: images of {sha} published -->"
 
@@ -64,6 +66,14 @@ def valid(pattern, value, what):
 
 def timestamp(value):
     return datetime.datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+
+
+def not_after(first, second):
+    """Whether the GitHub time first is not later than second, False if one is missing."""
+    try:
+        return timestamp(first) <= timestamp(second)
+    except (TypeError, ValueError):
+        return False
 
 
 class GitHub:
@@ -133,6 +143,30 @@ def ci_run(gh, head_sha, branch):
             and (run.get("head_repository") or {}).get("full_name") == gh.repo
             and str(run.get("path")).split("@")[0] == f".github/workflows/{CI_WORKFLOW}"]
     return max(runs, key=lambda r: (timestamp(r["created_at"]), r["id"])) if runs else None
+
+
+def sealed_list(gh, run_id):
+    """(digest, None) of the image list a run of maintenance_ci.yml or staging_images.yml tested, or (None, reason).
+
+    The job stack carries the digest in its name, later uploads cannot change it. Only a list of the first
+    attempt counts: code of the run reaches the runner only after the job images, a re-run comes after it.
+    The artifact has to be the one the job images uploaded.
+    """
+    run_id = int(run_id)
+    jobs = gh.paginate(f"/actions/runs/{run_id}/jobs?filter=latest", key="jobs")
+    lists = [job for job in jobs if job.get("name") == "images"]
+    seals = [STACK_JOB_RE.fullmatch(str(job.get("name"))) for job in jobs if job.get("conclusion") == "success"]
+    seals = [match.group("digest") for match in seals if match]
+    if len(lists) != 1 or lists[0].get("conclusion") != "success" or len(seals) != 1:
+        return None, "the run has no tested image list"
+    if lists[0].get("run_attempt") != 1:
+        return None, "the image list comes from a re-run, only the first attempt of a run counts"
+    query = urllib.parse.urlencode({"name": IMAGES_ARTIFACT})
+    uploads = [item for item in gh.paginate(f"/actions/runs/{run_id}/artifacts?{query}", key="artifacts")
+               if item.get("name") == IMAGES_ARTIFACT]
+    if len(uploads) != 1 or not not_after(uploads[0].get("created_at"), lists[0].get("completed_at")):
+        return None, "the image list was not uploaded by the job images"
+    return seals[0], None
 
 
 class Check:
@@ -214,7 +248,7 @@ class Check:
             return self.stop("CI is still running")
         if latest.get("conclusion") != "success":
             return self.stop(f"the last CI run ended with {latest.get('conclusion')}")
-        digest, problem = self.sealed_list(latest)
+        digest, problem = sealed_list(self.gh, latest["id"])
         if problem:
             return self.stop(problem)
 
@@ -257,22 +291,6 @@ class Check:
             ref = self.gh.get(f"/git/ref/heads/{BASE_BRANCH}")
             self.master = self.ci_trees(valid(SHA_RE, (ref.get("object") or {}).get("sha"), f"head of {BASE_BRANCH}"))
         return self.master
-
-    def sealed_list(self, run):
-        """(digest, None) of the image list the CI run tested or (None, reason), see maintenance_ci.yml.
-
-        The job stack carries the digest in its name, later uploads cannot change it. Only a list of the first
-        attempt counts: code of the branch reaches the runner only after the job images, a re-run comes after it.
-        """
-        jobs = self.gh.paginate(f"/actions/runs/{int(run['id'])}/jobs?filter=latest", key="jobs")
-        lists = [job for job in jobs if job.get("name") == "images"]
-        seals = [STACK_JOB_RE.fullmatch(str(job.get("name"))) for job in jobs if job.get("conclusion") == "success"]
-        seals = [match.group("digest") for match in seals if match]
-        if len(lists) != 1 or lists[0].get("conclusion") != "success" or len(seals) != 1:
-            return None, "the CI run has no tested image list"
-        if lists[0].get("run_attempt") != 1:
-            return None, "the image list comes from a re-run of the CI, only a new commit counts"
-        return seals[0], None
 
     def handed_over(self, number, head_sha):
         mark = HANDOVER_MARK.format(sha=head_sha)
