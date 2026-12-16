@@ -924,7 +924,9 @@ def branch_state(gh, base, branch=BRANCH):
     if status != 200:
         raise Error(f"GitHub answered {status} for {branch}")
     head = valid(publish.SHA_RE, data["object"]["sha"], f"head of {branch}")
-    compare = gh.get(f"/compare/{base}...{head}")
+    status, compare, _ = gh.request("GET", f"/compare/{base}...{head}")
+    if status != 200 or not isinstance(compare, dict):
+        return {"head": head, "based": False, "files": {}}
     based = (compare.get("merge_base_commit") or {}).get("sha") == base and compare.get("behind_by") == 0
     files = {item.get("filename"): item.get("sha") for item in compare.get("files") or []}
     return {"head": head, "based": based, "files": files}
@@ -975,8 +977,9 @@ def move_plan(staging_root, data, state, gh, pull, digest_of, warn):
                 target=target["number"] if target else None, items=items, body=staging_body(items), files=[])
     branch = branch_state(gh, sha, STAGING_BRANCH) if changed else None
     wanted = {path: blob_sha(text) for path, text in changed.items()}
+    plan["branch_head"] = branch["head"] if branch else None
     if changed and (not branch or not branch["based"] or branch["files"] != wanted):
-        plan.update(branch_head=branch["head"] if branch else None, message=commit_message(items, STAGING_TITLE),
+        plan.update(message=commit_message(items, STAGING_TITLE),
                     files=[{"path": path, "mode": file_mode(staging_root, path), "content": text}
                            for path, text in sorted(changed.items())])
     if changed:
@@ -1025,11 +1028,16 @@ def collect(root, data, probes, gh, now, digest_of=images.registry_digest, warn=
             warn(f"the last CI run of #{pull['number']} failed outside the image builds")
     with open(os.path.join(staging_root, images.COMPOSE), encoding="utf-8") as f:
         carried = [(publish.compose_refs(f.read()), "staging has")]
+    used = [refs_at(gh, NIGHTLY, warn)]
     target = current_pull(gh, STAGING_BRANCH, STAGING)
     if target:
-        carried.append((refs_at(gh, valid(publish.SHA_RE, target["head"]["sha"], "head commit"), warn),
-                        f"#{int(target['number'])} has"))
-    reserved = mailcow_tags(*(refs for refs, _ in carried), refs_at(gh, NIGHTLY, warn))
+        target_head = valid(publish.SHA_RE, target["head"]["sha"], "head commit")
+        refs = refs_at(gh, target_head, warn)
+        if bot_commit(gh, STAGING_BRANCH, target_head):
+            carried.append((refs, f"#{int(target['number'])} has"))
+        else:
+            used.append(refs)
+    reserved = mailcow_tags(*(refs for refs, _ in carried), *used)
     for number, refs in sorted(left_refs(gh, state, publish.compose_refs(files[images.COMPOSE])).items()):
         carried.append((refs, f"#{number} with the label staging had"))
     items, changed, held, skipped = plan_items(files, data, state, Sources(state, offline=True), digest_of, warn,
@@ -1042,13 +1050,13 @@ def collect(root, data, probes, gh, now, digest_of=images.registry_digest, warn=
         plan["reason"] = "nothing to update"
         if pull:
             plan.update(action="close", reason=f"nothing left to update, #{pull['number']} gets closed",
-                        comment=close_comment(held, skipped))
+                        comment=close_comment(held, skipped), pull=pull["number"], pull_head=pull["head"]["sha"])
     else:
         branch = branch_state(gh, data["master"])
         wanted = {path: blob_sha(text) for path, text in changed.items()}
+        plan["branch_head"] = branch["head"] if branch else None
         if not branch or not branch["based"] or branch["files"] != wanted:
-            plan.update(action="write", reason=f"{BRANCH} gets {len(items)} updates",
-                        branch_head=branch["head"] if branch else None, message=commit_message(items),
+            plan.update(action="write", reason=f"{BRANCH} gets {len(items)} updates", message=commit_message(items),
                         files=[{"path": path, "mode": file_mode(root, path), "content": text}
                                for path, text in sorted(changed.items())])
         elif not pull:
@@ -1086,12 +1094,16 @@ def write_commit(gh, parent, files, message):
     return valid(publish.SHA_RE, data.get("sha"), "commit")
 
 
-def write_branch(gh, branch, parent, plan):
-    """Writes the files of the plan as one commit on parent into branch. Returns why not, None after writing."""
+def branch_head(gh, branch):
     status, data, _ = gh.request("GET", f"/git/ref/heads/{branch}")
-    head = data["object"]["sha"] if status == 200 else None
+    return data["object"]["sha"] if status == 200 else None
+
+
+def write_branch(gh, branch, parent, plan):
+    """Writes the files of the plan as one commit on parent into branch. Returns (commit, None) or (None, why not)."""
+    head = branch_head(gh, branch)
     if head != plan.get("branch_head"):
-        return f"{branch} changed after the check, the next run takes care of it"
+        return None, f"{branch} changed after the check, the next run takes care of it"
     if not isinstance(plan.get("files"), list) or not plan["files"] or not isinstance(plan.get("message"), str):
         raise Error("the plan has no files")
     commit = write_commit(gh, parent, plan["files"], plan["message"])
@@ -1103,14 +1115,30 @@ def write_branch(gh, branch, parent, plan):
         expected = 201
     if status != expected:
         raise Error(f"moving {branch} failed: {message_of(data)}")
-    return None
+    return commit, None
 
 
-def open_pull(gh, title, branch, base, body, reviewers):
+def pushed_head(gh, branch, plan):
+    """The head of branch the plan saw, as long as the bot made the last push to it.
+
+    Returns (head, None) or (None, why not).
+    """
+    head = plan.get("branch_head")
+    if head is None or branch_head(gh, branch) != head or not bot_commit(gh, branch, head):
+        return None, f"{branch} changed after the check, the next run takes care of it"
+    return head, None
+
+
+def open_pull(gh, title, branch, base, body, reviewers, head):
+    """Opens the pull request and closes it again unless GitHub took head as its head commit."""
     status, data, _ = gh.request("POST", "/pulls", {"title": title, "head": branch, "base": base, "body": body})
     if status != 201:
         raise Error(f"opening the pull request failed: {message_of(data)}")
     number = int(data["number"])
+    if (data.get("head") or {}).get("sha") != head:
+        close_pull(gh, number, f"{branch} changed while the bot opened this pull request, it is closed.",
+                   delete_branch=False)
+        raise Error(f"#{number} got another head than {head[:12]}, it is closed")
     if reviewers:
         status, _, _ = gh.request("POST", f"/pulls/{number}/requested_reviewers", {"reviewers": list(reviewers)})
         if status != 201:
@@ -1124,7 +1152,7 @@ def update_pull(gh, number, title, body):
         raise Error(f"updating #{number} failed: {message_of(data)}")
 
 
-def close_pull(gh, number, comment):
+def close_pull(gh, number, comment, delete_branch=True):
     if not isinstance(comment, str) or not comment or len(comment) > 1000:
         raise Error("unexpected comment")
     status, data, _ = gh.request("PATCH", f"/pulls/{number}", {"state": "closed"})
@@ -1133,7 +1161,8 @@ def close_pull(gh, number, comment):
     status, _, _ = gh.request("POST", f"/issues/{number}/comments", {"body": comment})
     if status != 201:
         print(f"warning: the comment on #{number} failed", file=sys.stderr)
-    gh.request("DELETE", f"/git/refs/heads/{BRANCH}")
+    if delete_branch:
+        gh.request("DELETE", f"/git/refs/heads/{BRANCH}")
 
 
 def move(gh, plan, pull, reviewers=()):
@@ -1156,14 +1185,17 @@ def move(gh, plan, pull, reviewers=()):
         if reason:
             return f"#{target['number']} is left alone: {reason}"
         if plan["files"]:
-            why = write_branch(gh, STAGING_BRANCH, valid(publish.SHA_RE, plan.get("staging"), "staging commit"), plan)
-            if why:
-                return why
+            head, why = write_branch(gh, STAGING_BRANCH, valid(publish.SHA_RE, plan.get("staging"), "staging commit"),
+                                     plan)
+        else:
+            head, why = pushed_head(gh, STAGING_BRANCH, plan)
+        if why:
+            return why
         if target:
             moved_to = target["number"]
             update_pull(gh, moved_to, title, body)
         else:
-            moved_to = open_pull(gh, title, STAGING_BRANCH, STAGING, body, reviewers)
+            moved_to = open_pull(gh, title, STAGING_BRANCH, STAGING, body, reviewers, head)
     if moved_to:
         comment = f"Moved to staging: #{moved_to}, the updates come with the next release."
     else:
@@ -1181,6 +1213,8 @@ def apply(gh, plan, reviewers=()):
     if action not in ("write", "open", "body", "close", "move"):
         return "nothing to do"
     master = valid(publish.SHA_RE, plan.get("master"), "master commit")
+    if branch_head(gh, publish.BASE_BRANCH) != master:
+        return f"{publish.BASE_BRANCH} moved after the check, the next run takes care of it"
     pull = current_pull(gh)
     reason = frozen(gh, pull) if pull else None
     if reason:
@@ -1192,19 +1226,25 @@ def apply(gh, plan, reviewers=()):
     if action == "close":
         if not pull:
             return "no pull request to close"
+        if plan.get("pull") != pull["number"] or plan.get("pull_head") != pull["head"]["sha"]:
+            return f"#{pull['number']} changed after the check, the next run takes care of it"
         close_pull(gh, pull["number"], plan.get("comment"))
         return f"closed #{pull['number']}"
     title, body = plan.get("title"), plan.get("body")
     if title != TITLE or not isinstance(body, str) or len(body) > MAX_BODY:
         raise Error("unexpected title or description")
     if action == "write":
-        why = write_branch(gh, BRANCH, master, plan)
-        if why:
-            return why
+        head, why = write_branch(gh, BRANCH, master, plan)
+    else:
+        head, why = pushed_head(gh, BRANCH, plan)
+    if why:
+        return why
     if pull:
+        if action != "write" and pull["head"]["sha"] != head:
+            return f"#{pull['number']} changed after the check, the next run takes care of it"
         update_pull(gh, pull["number"], title, body)
         return f"updated #{pull['number']}"
-    return f"opened #{open_pull(gh, title, BRANCH, publish.BASE_BRANCH, body, reviewers)}"
+    return f"opened #{open_pull(gh, title, BRANCH, publish.BASE_BRANCH, body, reviewers, head)}"
 
 
 def reviewers_from(text):

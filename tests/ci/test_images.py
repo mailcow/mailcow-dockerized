@@ -149,6 +149,14 @@ class TagTest(unittest.TestCase):
         self.assertEqual(images.version_key("1.26.10"), (1, 26, 10))
         self.assertIsNone(images.version_key(None))
 
+    def test_versions_have_bounded_numbers(self):
+        self.assertEqual(images.version_key("2.3.21.1"), (2, 3, 21, 1))
+        self.assertEqual(images.version_key("999999999.1.2.3.4.5"), (999999999, 1, 2, 3, 4, 5))
+        for version in ("1" * 5000 + ".1", "1234567890.1", "1.2.3.4.5.6.7", "1", "\u0661.\u0662", "1.2\n"):
+            self.assertIsNone(images.version_key(version), version)
+            with self.assertRaises(images.Error):
+                images.next_tag("nginx", "1.30.7-1", version)
+
     def test_next_release(self):
         self.assertEqual(images.next_release("2026-11b"), "2026-11c")
         self.assertEqual(images.next_release("2026-12"), "2026-12a")

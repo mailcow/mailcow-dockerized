@@ -30,7 +30,7 @@ MAX_MANIFEST = 1024 * 1024
 
 NAME_RE = re.compile(r"[a-z0-9][a-z0-9._-]*")
 TAG_RE = re.compile(r"[A-Za-z0-9_][A-Za-z0-9._-]{0,127}")
-VERSION_RE = re.compile(r"\d+(?:\.\d+)+")
+VERSION_RE = re.compile(r"[0-9]{1,9}(?:\.[0-9]{1,9}){1,5}")
 # HEAD, a commit or a full ref name: git takes a tag origin/master before the remote branch of that name.
 REF_RE = re.compile(r"HEAD|[0-9a-f]{40}|refs/(?:heads|remotes)/(?!.*\.\.)[A-Za-z0-9_][A-Za-z0-9._/-]*")
 DIGEST_RE = re.compile(r"sha256:[0-9a-f]{64}")

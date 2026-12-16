@@ -42,8 +42,8 @@ every image with its old and new tag and the reason, and the fixed findings. The
 New tags skip tags that exist in ghcr.io or are used in `docker-compose.yml` of `staging`, `nightly` or the open
 pull request `maint/updates-staging`.
 
-Updates that `staging` (or the open pull request `maint/updates-staging`) carries already are left to the next
-release, the pull request lists them under "Left to staging":
+Updates that `staging` (or the open pull request `maint/updates-staging`, while the bot made its last push) carries
+already are left to the next release, the pull request lists them under "Left to staging":
 
 - a new version: `staging` has the same version or a later patch of the same minor version
   (`nginx:1.30.9-1` covers nginx 1.30.9, a different minor version such as `1.31.0-1` does not)
@@ -59,6 +59,10 @@ The bot leaves the pull request alone while
 
 Set `hold` before pushing a fix by hand. After a fix by hand the bot only takes over again when the pull request
 is closed, it then writes the branch anew within the hour.
+
+The GitHub App of the bot only acts while `master` is still the commit the run started from, and opens or describes
+a pull request only over the commit it pushed itself and the run saw. A pull request that GitHub opens over another
+commit is closed again at once.
 
 When the CI of an image fails (job `build <image> <arch>` or `image <image>`), the bot leaves the image out
 for a day and builds it fresh again. Other failures (unit tests, stack test) need a person, the pull request
