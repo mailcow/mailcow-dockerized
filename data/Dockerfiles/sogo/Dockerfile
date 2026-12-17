@@ -16,8 +16,6 @@ ARG SOGO_VERSION=SOGo-5.12.14
 ARG SOPE_VERSION=SOPE-5.12.14
 # Security patches to apply (space-separated commit hashes)
 ARG SOGO_SECURITY_PATCHES=""
-# renovate: datasource=github-releases depName=tianon/gosu versioning=semver-coerced extractVersion=^(?<version>.*)$
-ARG GOSU_VERSION=1.20
 ENV LC_ALL=C
 
 # Install dependencies, build SOPE and SOGo, then clean up (all in one layer to minimize image size)
@@ -48,6 +46,7 @@ RUN apt-get update && apt-get upgrade -y && apt-get install -y --no-install-reco
     apt-transport-https \
     gettext \
     gnupg \
+    gosu \
     mariadb-client \
     rsync \
     supervisor \
@@ -71,11 +70,9 @@ RUN apt-get update && apt-get upgrade -y && apt-get install -y --no-install-reco
     libzip5 \
     libytnef0 \
     libwbxml2-1 \
-  # Download gosu
-  && dpkgArch="$(dpkg --print-architecture | awk -F- '{ print $NF }')" \
-  && wget -O /usr/local/bin/gosu "https://github.com/tianon/gosu/releases/download/$GOSU_VERSION/gosu-$dpkgArch" \
-  && chmod +x /usr/local/bin/gosu \
-  && gosu nobody true \
+  # The jobs in docker-compose.yml call /usr/local/bin/gosu
+  && ln -s /usr/sbin/gosu /usr/local/bin/gosu \
+  && /usr/local/bin/gosu nobody true \
   # Build SOPE
   && git clone --depth 1 --branch ${SOPE_VERSION} https://github.com/Alinto/sope.git /tmp/sope \
   && cd /tmp/sope \

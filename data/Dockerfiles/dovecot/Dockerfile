@@ -34,9 +34,6 @@ FROM alpine:3.24
 
 LABEL maintainer="The Infrastructure Company GmbH <info@servercow.de>"
 
-# renovate: datasource=github-releases depName=tianon/gosu versioning=semver-coerced extractVersion=^(?<version>.*)$
-ARG GOSU_VERSION=1.20
-
 ENV LANG=C.UTF-8
 ENV LC_ALL=C.UTF-8
 # MariaDB Connector/C >= 3.4 refuses DB servers without TLS, this covers Perl DBI, client.cnf covers Dovecot
@@ -64,6 +61,7 @@ RUN addgroup -g 5000 vmail \
   ca-certificates \
   curl \
   coreutils \
+  gosu \
   jq \
   lua \
   lua-cjson \
@@ -138,10 +136,8 @@ RUN addgroup -g 5000 vmail \
   wget \
   /tmp/packages/*.apk \
   && rm -rf /tmp/packages \
-  && arch=$(arch | sed s/aarch64/arm64/ | sed s/x86_64/amd64/) \
-  && wget -O /usr/local/bin/gosu "https://github.com/tianon/gosu/releases/download/$GOSU_VERSION/gosu-$arch" \
-  && chmod +x /usr/local/bin/gosu \
-  && gosu nobody true
+  && ln -s /usr/bin/gosu /usr/local/bin/gosu \
+  && /usr/local/bin/gosu nobody true
 
 # Dovecot's MySQL driver reads [client] from /etc/my.cnf, Connector/C ignores the !includedir there
 COPY client.cnf /etc/my.cnf

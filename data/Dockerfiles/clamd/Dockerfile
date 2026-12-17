@@ -8,6 +8,7 @@ RUN apk upgrade --no-cache \
     g++ \
     gcc \
     gdb \
+    gnupg \
     make \
     cmake \
     py3-pytest \
@@ -27,7 +28,13 @@ RUN apk upgrade --no-cache \
     cargo \
     rust
 
+COPY clamav-signing-key.asc /src/clamav-signing-key.asc
+
 RUN wget -P /src https://www.clamav.net/downloads/production/clamav-${CLAMD_VERSION}.tar.gz \
+    https://www.clamav.net/downloads/production/clamav-${CLAMD_VERSION}.tar.gz.sig \
+  && export GNUPGHOME="$(mktemp -d)" \
+  && gpg --batch --import /src/clamav-signing-key.asc \
+  && gpg --batch --verify /src/clamav-${CLAMD_VERSION}.tar.gz.sig /src/clamav-${CLAMD_VERSION}.tar.gz \
   && tar xzfv /src/clamav-${CLAMD_VERSION}.tar.gz \
   && cd /src/clamav-${CLAMD_VERSION} \
   && cmake . \
