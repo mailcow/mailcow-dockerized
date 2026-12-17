@@ -2011,28 +2011,38 @@ function mailbox($_action, $_type, $_data = null, $_extra = null) {
               );
               continue;
             }
-            if (empty($_data['validity']) && empty($_data['permanent'])) {
+            if (!isset($_data['description']) && empty($_data['validity']) && empty($_data['permanent'])) {
               continue;
             }
-            if (isset($_data['permanent']) && filter_var($_data['permanent'], FILTER_VALIDATE_BOOL)) {
-              $permanent = 1;
-              $validity = 0;
+            if (isset($_data['description'])) {
+              $stmt = $pdo->prepare("UPDATE `spamalias` SET `description` = :description WHERE
+                `address` = :address");
+              $stmt->execute(array(
+                ':address' => $address,
+                ':description' => $_data['description']
+              ));
             }
-            else if (isset($_data['validity'])) {
-              $permanent = 0;
-              $validity = round((int)time() + ($_data['validity'] * 3600));
+            if (!empty($_data['validity']) || !empty($_data['permanent'])) {
+              if (isset($_data['permanent']) && filter_var($_data['permanent'], FILTER_VALIDATE_BOOL)) {
+                $permanent = 1;
+                $validity = 0;
+              }
+              else if (isset($_data['validity'])) {
+                $permanent = 0;
+                $validity = round((int)time() + ($_data['validity'] * 3600));
+              }
+              $stmt = $pdo->prepare("UPDATE `spamalias` SET `validity` = :validity, `permanent` = :permanent WHERE
+                `address` = :address");
+              $stmt->execute(array(
+                ':address' => $address,
+                ':validity' => $validity,
+                ':permanent' => $permanent
+              ));
             }
-            $stmt = $pdo->prepare("UPDATE `spamalias` SET `validity` = :validity, `permanent` = :permanent WHERE
-              `address` = :address");
-            $stmt->execute(array(
-              ':address' => $address,
-              ':validity' => $validity,
-              ':permanent' => $permanent
-            ));
             $_SESSION['return'][] = array(
               'type' => 'success',
               'log' => array(__FUNCTION__, $_action, $_type, $_data_log, $_attr),
-              'msg' => array('mailbox_modified', htmlspecialchars(implode(', ', (array)$usernames)))
+              'msg' => array('alias_modified', htmlspecialchars($address))
             );
           }
         break;
