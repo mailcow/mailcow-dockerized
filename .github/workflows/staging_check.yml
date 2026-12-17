@@ -1,0 +1,74 @@
+name: Staging check
+
+# Pull requests against staging, also from forks: tag rules against master for the images the pull request changes,
+# and a test build of each of these images for amd64 and arm64 with the version check. Nothing is pushed, no secrets.
+# See .github/MAINTENANCE.md, the images of staging are built by staging_images.yml after the merge.
+
+on:
+  pull_request:
+    branches: [ "staging" ]
+
+permissions: {}
+
+concurrency:
+  group: staging-check-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  rules:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    outputs:
+      images: ${{ steps.rules.outputs.images }}
+      count: ${{ steps.rules.outputs.count }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Tag rules
+        id: rules
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          python3 helper-scripts/ci/staging.py check --master refs/remotes/origin/master --base "${BASE_SHA}" \
+            --head HEAD
+
+  build:
+    needs: rules
+    if: needs.rules.outputs.count != '0'
+    name: build ${{ matrix.image.name }} ${{ matrix.arch }}
+    strategy:
+      fail-fast: false
+      matrix:
+        image: ${{ fromJSON(needs.rules.outputs.images) }}
+        arch: [ amd64, arm64 ]
+    runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-latest' }}
+    timeout-minutes: 180
+    permissions:
+      contents: read
+    env:
+      NAME: ${{ matrix.image.name }}
+      TAG: ${{ matrix.image.tag }}
+      ARCH: ${{ matrix.arch }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Build
+        run: |
+          docker buildx create --name mailcow-ci --driver docker-container > /dev/null
+          python3 helper-scripts/ci/build.py build --name "${NAME}" --arch "${ARCH}" --sha "${GITHUB_SHA}" \
+            --builder mailcow-ci --load --output build.json
+          echo "IMAGE=$(jq -r .image build.json)" >> "${GITHUB_ENV}"
+      - name: Version in the tag
+        run: python3 helper-scripts/ci/images.py check-version --name "${NAME}" --image "${IMAGE}" --tag "${TAG}"
+      - name: ClamAV
+        if: matrix.image.name == 'clamd' && matrix.arch == 'amd64'
+        run: helper-scripts/ci/stack_test.sh clamav "${IMAGE}"

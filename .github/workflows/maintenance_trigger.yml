@@ -1,0 +1,24 @@
+name: Maintenance trigger
+
+# Marks an approval of a maintenance pull request (branch maint/* of this repository) against master. Nothing else
+# happens here: maintenance_publish.yml runs from master afterwards and checks the open maintenance pull requests on
+# its own.
+
+on:
+  pull_request_review:
+    types: [ submitted ]
+
+permissions: {}
+
+jobs:
+  trigger:
+    if: >-
+      github.event.pull_request.base.ref == 'master' &&
+      github.event.review.state == 'approved' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      startsWith(github.event.pull_request.head.ref, 'maint/')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Hand over to Maintenance publish
+        run: echo "Maintenance publish checks this pull request"
