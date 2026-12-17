@@ -1,66 +1,119 @@
-# mailcow: dockerized - 🐮 + 🐋 = 💕
+<p align="center">
+  <img src="data/web/img/cow_mailcow.svg" alt="mailcow" width="120">
+</p>
 
-[![Translation status](https://translate.mailcow.email/widgets/mailcow-dockerized/-/translation/svg-badge.svg)](https://translate.mailcow.email/engage/mailcow-dockerized/)
-[![Twitter URL](https://img.shields.io/twitter/url/https/twitter.com/mailcow_email.svg?style=social&label=Follow%20%40mailcow_email)](https://twitter.com/mailcow_email)
-![Mastodon Follow](https://img.shields.io/mastodon/follow/109388212176073348?domain=https%3A%2F%2Fmailcow.social&label=Follow%20%40doncow%40mailcow.social&link=https%3A%2F%2Fmailcow.social%2F%40doncow)
+<h1 align="center">mailcow: dockerized</h1>
 
+<p align="center"><b>The open-source mail server with the "moo"</b> 🐮 + 🐋 = 💕<br><sub>Open source, GPL-3.0, since 2016</sub></p>
 
-## Want to support mailcow?
+<p align="center">
+  <a href="https://github.com/mailcow/mailcow-dockerized/releases/latest"><img src="https://img.shields.io/github/v/release/mailcow/mailcow-dockerized?label=release" alt="Latest release"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/mailcow/mailcow-dockerized" alt="License"></a>
+  <a href="https://docs.mailcow.email/"><img src="https://img.shields.io/badge/docs-docs.mailcow.email-blue" alt="Documentation"></a>
+  <a href="https://translate.mailcow.email/engage/mailcow-dockerized/"><img src="https://translate.mailcow.email/widgets/mailcow-dockerized/-/translation/svg-badge.svg" alt="Translation status"></a>
+</p>
 
-Please [consider a support contract with Servercow](https://www.servercow.de/mailcow?lang=en#support) to support further development. _We_ support _you_ while _you_ support _us_. :)
+<p align="center">
+  <a href="https://docs.mailcow.email/getstarted/install/"><b>Get started</b></a> |
+  <a href="https://demo.mailcow.email">Live demo</a> |
+  <a href="https://mailcow.email/">Blog</a> |
+  <a href="https://mailcow.email/roadmap/">Roadmap</a> |
+  <a href="https://community.mailcow.email">Community</a>
+</p>
 
-You can also [get a SAL](https://www.servercow.de/mailcow?lang=en#sal) which is a one-time payment with no liabilities or returning fees.
+mailcow: dockerized combines Postfix, Dovecot, Rspamd, SOGo and more into one complete mail server with webmail, calendars, contacts and spam protection. Docker-based, with a modern web interface, on your own server.
 
-Or just spread the word: moo.
+## What's inside
 
-## Many thanks to our GitHub Sponsors ❤️
-A big thank you to everyone supporting us on GitHub Sponsors—your contributions mean the world to us! Special thanks to the following amazing supporters:
+Proven open source components, preconfigured and updated together.
 
-### 100$/Month Sponsors
-  <a href="https://www.colba.net/" target=_blank><img
-    src="https://avatars.githubusercontent.com/u/204464723" height="58"
-  /></a>
-  <a href="https://www.maehdros.com/" target=_blank><img
-    src="https://avatars.githubusercontent.com/u/173894712" height="58"
-  /></a>
-  <a href="https://garske-systems.de/" target=_blank><img
-    src="https://garske-systems.de/img/logo_min.png" height="58"
-  /></a>
+<table>
+  <tr><td><b>Postfix</b><br><sub>Mail transfer agent</sub></td><td><b>Dovecot</b><br><sub>IMAP, POP3 and Sieve</sub></td><td><b>Rspamd</b><br><sub>Spam filter and DKIM</sub></td><td><b>SOGo</b><br><sub>Webmail, calendar and contacts</sub></td></tr>
+  <tr><td><b>ClamAV</b><br><sub>Virus scanner</sub></td><td><b>MariaDB</b><br><sub>Database</sub></td><td><b>Redis</b><br><sub>Cache and settings</sub></td><td><b>Nginx</b><br><sub>Web server</sub></td></tr>
+  <tr><td><b>Unbound</b><br><sub>DNSSEC resolver</sub></td><td><b>ACME</b><br><sub>Let's Encrypt certificates</sub></td><td><b>Netfilter</b><br><sub>Brute-force protection</sub></td><td><b>Olefy</b><br><sub>Office macro scanner</sub></td></tr>
+</table>
 
-### 50$/Month Sponsors
-  <a href="https://github.com/vnukhr" target=_blank><img
-    src="https://avatars.githubusercontent.com/u/7805987?s=52&v=4" height="58"
-  /></a><a href="https://github.com/humiico" target=_blank><img
-    src="https://avatars.githubusercontent.com/u/110134705?s=52&v=4" height="58"
-  /></a>
+### Why so many containers?
 
-## Info, documentation and support
+- **Proven software:** Postfix, Dovecot and Rspamd, hardened over decades, not reimplemented.
+- **Isolated:** if the web interface or virus scanner fails, mail keeps flowing.
+- **Targeted updates:** a fix in one component means one new image.
+- **Familiar:** every component is configured as usual, your know-how applies.
+- **Optional:** turn off ClamAV, SOGo, full-text search or Olefy in `mailcow.conf`.
 
-Please see [the official documentation](https://docs.mailcow.email/) for installation and support instructions. 🐄
+The containers add almost no overhead, most memory goes to ClamAV and full-text search.
 
-🐛 **If you found a critical security issue, please mail us to [info at servercow.de](mailto:info@servercow.de).**
+## Get started
 
-## Cowmunity
+The documentation guides you through the installation:
 
-[mailcow community](https://community.mailcow.email)
+1. [System requirements](https://docs.mailcow.email/getstarted/prerequisite-system/)
+2. [DNS records](https://docs.mailcow.email/getstarted/prerequisite-dns/)
+3. [Installation](https://docs.mailcow.email/getstarted/install/)
 
-[Telegram mailcow channel](https://telegram.me/mailcow)
+Rather have it run for you? The mailcow team runs your mailcow with [managed mailcow](https://cp.servercow.de/product/managed-mailcow) or helps you directly with a [support package](https://servercow.de/en/mailcow/#help).
 
-[Telegram mailcow Off-Topic channel](https://t.me/mailcowOfftopic)
+Need a server? These [VPS providers](https://mailcow.email/vps/) are verified to work well with mailcow.
 
-[Official 𝕏 (Twitter) Account](https://twitter.com/mailcow_email)
+## Updates
 
-[Official Mastodon Account](https://mailcow.social/@doncow)
+mailcow is released monthly (`YYYY-MM`), with revisions for fixes (`YYYY-MMa`, `YYYY-MMb` and so on). Update in your mailcow directory:
 
-Telegram desktop clients are available for [multiple platforms](https://desktop.telegram.org). You can search the groups history for keywords.
+```bash
+./update.sh
+```
 
-## Misc
+All changes are in the [release notes](https://mailcow.email/releases/), options and details in the [update guide](https://docs.mailcow.email/maintenance/update/). New features can be tested in the `nightly` branch or on the [nightly demo](https://nightly-demo.mailcow.email) first; nightly is for testing only.
 
-**Important**: mailcow makes use of various open-source software. Please assure you agree with their license before using mailcow.
-Any part of mailcow itself is released under **GNU General Public License, Version 3**.
+## Help and support
 
-mailcow is a registered word mark of The Infrastructure Company GmbH, Parkstr. 42, 47877 Willich, Germany.
+- [Documentation](https://docs.mailcow.email/)
+- [Community forum](https://community.mailcow.email)
+- Telegram: [mailcow](https://t.me/mailcow) and [mailcow Off-Topic](https://t.me/mailcowOffTopic)
+- Bugs and feature requests: [GitHub issues](https://github.com/mailcow/mailcow-dockerized/issues)
 
-The project is managed and maintained by The Infrastructure Company GmbH.
+Stuck? Our [support packages](https://servercow.de/en/mailcow/#help) help directly from the developers of mailcow, and with [managed mailcow](https://cp.servercow.de/product/managed-mailcow) the mailcow team maintains your server for you.
 
-Originated from @andryyy (André)
+## Security
+
+🐛 **If you found a security issue, please [report it privately on GitHub](https://github.com/mailcow/mailcow-dockerized/security/advisories/new), see [SECURITY.md](SECURITY.md).**
+
+## Contributing
+
+Pull requests are welcome, always against the `staging` branch. Please read [CONTRIBUTING.md](CONTRIBUTING.md) first. Translations are done on [translate.mailcow.email](https://translate.mailcow.email/engage/mailcow-dockerized/).
+
+## Help keep mailcow free
+
+mailcow is completely open source and free to use without restrictions. Your support goes straight into its development.
+
+- **[Stay Awesome License (SAL)](https://cp.servercow.de/product/mailcow-stay-awesome-lizenz-sal):** a voluntary contribution, as often as you like. 100% goes into developing and maintaining mailcow, and the mailcow backend shows your support.
+- **[GitHub Sponsors](https://github.com/sponsors/mailcow):** sponsor mailcow monthly or once, directly on GitHub.
+
+No budget? Spreading the word helps a lot too, and so does helping others in the [community](https://community.mailcow.email). Moo!
+
+### Many thanks to our GitHub Sponsors ❤️
+
+A big thank you to everyone supporting us on GitHub Sponsors, your contributions mean the world to us! Special thanks to the following amazing supporters:
+
+**100$/month**
+
+<a href="https://www.colba.net/"><img src="https://avatars.githubusercontent.com/u/204464723" height="58" alt="Colba.net"></a>
+<a href="https://www.maehdros.com/"><img src="https://avatars.githubusercontent.com/u/173894712" height="58" alt="Maehdros"></a>
+<a href="https://garske-systems.de/"><img src="https://garske-systems.de/img/logo_min.png" height="58" alt="Garske Systems"></a>
+
+**50$/month**
+
+<a href="https://github.com/vnukhr"><img src="https://avatars.githubusercontent.com/u/7805987?s=52&v=4" height="58" alt="vnukhr"></a>
+<a href="https://github.com/humiico"><img src="https://avatars.githubusercontent.com/u/110134705?s=52&v=4" height="58" alt="humiico"></a>
+
+## Follow mailcow
+
+[Blog](https://mailcow.email/) | [𝕏](https://x.com/mailcow_email) | [Mastodon](https://mailcow.social/@doncow) | [Telegram](https://t.me/mailcow)
+
+## License
+
+mailcow itself is released under the [GNU General Public License, Version 3](LICENSE). It makes use of various open-source software with their own licenses; please make sure you agree with them before using mailcow.
+
+mailcow is a registered word mark of The Infrastructure Company GmbH, Parkstr. 42, 47877 Willich, Germany. The project is managed and maintained by The Infrastructure Company GmbH.
+
+Originated from [@andryyy](https://github.com/andryyy) (André).
