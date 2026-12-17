@@ -137,11 +137,14 @@ $oauth2_server = new OAuth2\Server($oauth2_storage, array(
     'access_lifetime'                => $ACCESS_TOKEN_LIFETIME,
 ));
 $oauth2_server->setScopeUtil(new OAuth2\Scope($oauth2_scope_storage));
-$oauth2_server->addGrantType(new OAuth2\GrantType\AuthorizationCode($oauth2_storage));
+$oauth2_server->addGrantType(new \Mailcow\Auth\Controller\PkceAuthorizationCodeGrant($oauth2_storage));
 $oauth2_server->addGrantType(new OAuth2\GrantType\UserCredentials($oauth2_storage));
 $oauth2_server->addGrantType(new OAuth2\GrantType\RefreshToken($oauth2_storage, array(
     'always_issue_new_refresh_token' => true
 )));
+// PKCE (RFC 7636): the default authorize controller drops code_challenge, so codes were not bound to it;
+// PkceAuthorizationCodeGrant (above) refuses a code_verifier for a code without a challenge
+$oauth2_server->setAuthorizeController(\Mailcow\Auth\Controller\PkceAuthorizeController::forServer($oauth2_server, $oauth2_storage));
 
 function exception_handler($e) {
     if ($e instanceof PDOException) {
