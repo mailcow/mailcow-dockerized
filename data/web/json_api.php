@@ -20,7 +20,7 @@ function api_log($_data, $names_only = false) {
       if (is_array($value)) unset($value["csrf_token"]);
       if ($names_only && $data == 'attr' && is_array($value)) $value = array_keys($value);
       foreach ($value as $key => &$val) {
-        if(preg_match("/pass|secret|oauth_extra_params/i", $key)) {
+        if(preg_match("/pass|secret|private_key|oauth_extra_params/i", $key)) {
           $val = '*';
         }
       }
