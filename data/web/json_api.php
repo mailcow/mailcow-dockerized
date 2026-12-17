@@ -63,7 +63,7 @@ if (isset($_GET['query'])) {
   $extra =      (isset($query[3])) ? $query[3] : null;
 
   // accept json in request body
-  if(strpos($_SERVER['HTTP_CONTENT_TYPE'], 'application/json') !== false) {
+  if (preg_match('#^application/json\s*(;|$)#i', $_SERVER['HTTP_CONTENT_TYPE'] ?? '')) {
     $request = file_get_contents('php://input');
     $requestDecoded = json_decode($request, true);
 
