@@ -1,6 +1,6 @@
 FROM php:8.5-fpm-alpine3.24
 
-LABEL maintainer = "The Infrastructure Company GmbH <info@servercow.de>"
+LABEL maintainer="The Infrastructure Company GmbH <info@servercow.de>"
 
 # renovate: datasource=github-tags depName=krakjoe/apcu versioning=semver-coerced extractVersion=^v(?<version>.*)$
 ARG APCU_PECL_VERSION=5.1.28
@@ -15,7 +15,8 @@ ARG REDIS_PECL_VERSION=6.3.0
 # renovate: datasource=github-tags depName=composer/composer versioning=semver-coerced extractVersion=(?<version>.*)$
 ARG COMPOSER_VERSION=2.11.4
 
-RUN apk add -U --no-cache autoconf \
+RUN apk upgrade --no-cache \
+  && apk add -U --no-cache autoconf \
   bash \
   cyrus-sasl-dev \
   freetype \

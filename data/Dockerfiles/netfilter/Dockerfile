@@ -1,15 +1,16 @@
 FROM alpine:3.24
 
-LABEL maintainer = "The Infrastructure Company GmbH <info@servercow.de>"
+LABEL maintainer="The Infrastructure Company GmbH <info@servercow.de>"
 
 WORKDIR /app
 
 ARG PIP_BREAK_SYSTEM_PACKAGES=1
-ENV XTABLES_LIBDIR /usr/lib/xtables
-ENV PYTHON_IPTABLES_XTABLES_VERSION 12
-ENV IPTABLES_LIBDIR /usr/lib
+ENV XTABLES_LIBDIR=/usr/lib/xtables
+ENV PYTHON_IPTABLES_XTABLES_VERSION=12
+ENV IPTABLES_LIBDIR=/usr/lib
 
-RUN apk add --virtual .build-deps \
+RUN apk upgrade --no-cache \
+&& apk add --virtual .build-deps \
   gcc \
   python3-dev \
   libffi-dev \

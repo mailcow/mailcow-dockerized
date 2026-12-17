@@ -7,7 +7,7 @@
 #
 # To add new patches, modify SOGO_SECURITY_PATCHES ARG below with space-separated commit hashes
 
-FROM debian:bookworm
+FROM debian:trixie-slim
 
 LABEL maintainer="The Infrastructure Company GmbH <info@servercow.de>"
 
@@ -16,12 +16,10 @@ ARG SOGO_VERSION=SOGo-5.12.14
 ARG SOPE_VERSION=SOPE-5.12.14
 # Security patches to apply (space-separated commit hashes)
 ARG SOGO_SECURITY_PATCHES=""
-# renovate: datasource=github-releases depName=tianon/gosu versioning=semver-coerced extractVersion=^(?<version>.*)$
-ARG GOSU_VERSION=1.20
 ENV LC_ALL=C
 
 # Install dependencies, build SOPE and SOGo, then clean up (all in one layer to minimize image size)
-RUN apt-get update && apt-get install -y --no-install-recommends \
+RUN apt-get update && apt-get upgrade -y && apt-get install -y --no-install-recommends \
     # Build dependencies
     git \
     build-essential \
@@ -48,6 +46,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     apt-transport-https \
     gettext \
     gnupg \
+    gosu \
     mariadb-client \
     rsync \
     supervisor \
@@ -61,21 +60,19 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     patch \
     libobjc4 \
     libxml2 \
-    libldap-2.5-0 \
-    libssl3 \
+    libldap2 \
+    libssl3t64 \
     zlib1g \
     libmariadb3 \
-    libmemcached11 \
+    libmemcached11t64 \
     libsodium23 \
-    libcurl4 \
-    libzip4 \
+    libcurl4t64 \
+    libzip5 \
     libytnef0 \
     libwbxml2-1 \
-  # Download gosu
-  && dpkgArch="$(dpkg --print-architecture | awk -F- '{ print $NF }')" \
-  && wget -O /usr/local/bin/gosu "https://github.com/tianon/gosu/releases/download/$GOSU_VERSION/gosu-$dpkgArch" \
-  && chmod +x /usr/local/bin/gosu \
-  && gosu nobody true \
+  # The jobs in docker-compose.yml call /usr/local/bin/gosu
+  && ln -s /usr/sbin/gosu /usr/local/bin/gosu \
+  && /usr/local/bin/gosu nobody true \
   # Build SOPE
   && git clone --depth 1 --branch ${SOPE_VERSION} https://github.com/Alinto/sope.git /tmp/sope \
   && cd /tmp/sope \
@@ -129,7 +126,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     libzip-dev \
     libytnef0-dev \
     curl \
-  && apt-get autoremove -y \
+  && apt-get autoremove -y -o APT::AutoRemove::RecommendsImportant=false \
   && apt-get clean \
   && rm -rf /var/lib/apt/lists/* \
   && rm -rf /usr/share/doc/* \
@@ -173,7 +170,6 @@ RUN sed -i 's/^Types: deb$/Types: deb deb-src/' /etc/apt/sources.list.d/debian.s
   && python3 -I /tmp/smime-roots.py certdata.txt /etc/ssl/certs \
   && openssl rehash /etc/ssl/certs \
   && cd / \
-  && apt-get purge -y --auto-remove xz-utils \
   && sed -i 's/^Types: deb deb-src$/Types: deb/' /etc/apt/sources.list.d/debian.sources \
   && apt-get clean \
   && rm -rf /var/lib/apt/lists/* /tmp/ca-certificates /tmp/smime-roots.py

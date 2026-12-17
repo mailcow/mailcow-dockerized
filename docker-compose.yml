@@ -4,7 +4,7 @@ x-db-version: &db_version DB_VERSION=16122026_1435
 services:
 
     unbound-mailcow:
-      image: ghcr.io/mailcow/unbound:1.26.3-1
+      image: ghcr.io/mailcow/unbound:1.26.3-2
       environment:
         - TZ=${TZ}
         - SKIP_UNBOUND_HEALTHCHECK=${SKIP_UNBOUND_HEALTHCHECK:-n}
@@ -68,7 +68,7 @@ services:
             - redis
 
     clamd-mailcow:
-      image: ghcr.io/mailcow/clamd:1.4.7-1
+      image: ghcr.io/mailcow/clamd:1.4.7-2
       restart: always
       depends_on:
         unbound-mailcow:
@@ -87,7 +87,7 @@ services:
             - clamd
 
     rspamd-mailcow:
-      image: ghcr.io/mailcow/rspamd:4.3.2-1
+      image: ghcr.io/mailcow/rspamd:4.3.2-2
       stop_grace_period: 30s
       depends_on:
         - dovecot-mailcow
@@ -120,7 +120,7 @@ services:
             - rspamd
 
     php-fpm-mailcow:
-      image: ghcr.io/mailcow/phpfpm:8.5.13-1
+      image: ghcr.io/mailcow/phpfpm:8.5.13-2
       command: "php-fpm -d date.timezone=${TZ} -d expose_php=0"
       depends_on:
         - redis-mailcow
@@ -207,7 +207,7 @@ services:
             - phpfpm
 
     sogo-mailcow:
-      image: ghcr.io/mailcow/sogo:5.12.14-1
+      image: ghcr.io/mailcow/sogo:5.12.14-2
       environment:
         - *db_version
         - DBNAME=${DBNAME}
@@ -259,7 +259,7 @@ services:
             - sogo
 
     dovecot-mailcow:
-      image: ghcr.io/mailcow/dovecot:2.3.21.1-6
+      image: ghcr.io/mailcow/dovecot:2.3.21.1-7
       depends_on:
         - mysql-mailcow
         - netfilter-mailcow
@@ -348,7 +348,7 @@ services:
             - dovecot
 
     postfix-mailcow:
-      image: ghcr.io/mailcow/postfix:3.10.13-2
+      image: ghcr.io/mailcow/postfix:3.10.13-3
       depends_on:
         mysql-mailcow:
           condition: service_started
@@ -391,7 +391,7 @@ services:
             - postfix
 
     postfix-tlspol-mailcow:
-      image: ghcr.io/mailcow/postfix-tlspol:1.14.5
+      image: ghcr.io/mailcow/postfix-tlspol:1.14.5-1
       depends_on:
         unbound-mailcow:
           condition: service_healthy
@@ -428,7 +428,7 @@ services:
         - php-fpm-mailcow
         - sogo-mailcow
         - rspamd-mailcow
-      image: ghcr.io/mailcow/nginx:1.30.9-1
+      image: ghcr.io/mailcow/nginx:1.30.9-2
       dns:
         - ${IPV4_NETWORK:-172.22.1}.254
       environment:
@@ -475,7 +475,7 @@ services:
           condition: service_started
         unbound-mailcow:
           condition: service_healthy
-      image: ghcr.io/mailcow/acme:2.00
+      image: ghcr.io/mailcow/acme:2.01
       dns:
         - ${IPV4_NETWORK:-172.22.1}.254
       environment:
@@ -519,7 +519,7 @@ services:
             - acme
 
     netfilter-mailcow:
-      image: ghcr.io/mailcow/netfilter:1.67
+      image: ghcr.io/mailcow/netfilter:1.68
       stop_grace_period: 30s
       restart: always
       privileged: true
@@ -539,7 +539,7 @@ services:
         - /lib/modules:/lib/modules:ro
 
     watchdog-mailcow:
-      image: ghcr.io/mailcow/watchdog:2.14
+      image: ghcr.io/mailcow/watchdog:2.15
       dns:
         - ${IPV4_NETWORK:-172.22.1}.254
       tmpfs:
@@ -615,7 +615,7 @@ services:
             - watchdog
 
     dockerapi-mailcow:
-      image: ghcr.io/mailcow/dockerapi:2.17
+      image: ghcr.io/mailcow/dockerapi:2.18
       security_opt:
         - label=disable
       restart: always
@@ -635,7 +635,7 @@ services:
             - dockerapi
 
     olefy-mailcow:
-      image: ghcr.io/mailcow/olefy:1.16
+      image: ghcr.io/mailcow/olefy:1.17
       restart: always
       environment:
         - TZ=${TZ}
