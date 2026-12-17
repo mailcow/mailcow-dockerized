@@ -1022,7 +1022,6 @@
         "deleted_syncjob": "同期ジョブID %s を削除しました",
         "deleted_syncjobs": "同期ジョブを削除しました: %s",
         "dkim_added": "DKIMキー %s を保存しました",
-        "domain_add_dkim_available": "既にDKIMキーが存在していました",
         "dkim_duplicated": "ドメイン %s のDKIMキーを %s にコピーしました",
         "dkim_removed": "DKIMキー %s を削除しました",
         "domain_added": "ドメイン %s を追加しました",
@@ -1303,6 +1302,7 @@
     },
     "warning": {
         "cannot_delete_self": "ログイン中のユーザーは削除できません",
+        "domain_add_dkim_available": "既にDKIMキーが存在していました",
         "domain_added_sogo_failed": "ドメインは追加されましたが、SOGoの再起動に失敗しました。サーバーログを確認してください。",
         "dovecot_restart_failed": "Dovecotの再起動に失敗しました。ログを確認してください。",
         "fuzzy_learn_error": "ファジーハッシュ学習エラー: %s",

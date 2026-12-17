@@ -345,6 +345,7 @@
     },
     "warning": {
         "cannot_delete_self": "Cannot delete logged in user",
+        "domain_add_dkim_available": "Bir DKIM anahtarı zaten mevcuttu",
         "domain_added_sogo_failed": "Alan adı eklendi ancak SOGo yeniden başlatılamadı, lütfen sunucu log kayıtlarını kontrol edin.",
         "dovecot_restart_failed": "Dovecot yeniden başlatılamadı, lütfen log kayıtlarını kontrol edin",
         "fuzzy_learn_error": "Fuzzy hash hatayı öğrendi: %s",
@@ -911,7 +912,6 @@
         "delete_filters": "Silinen filtreler: %s",
         "deleted_syncjob": "Syncjob kimliği %s silindi.",
         "dkim_added": "DKIM anahtarı %s kaydedildi",
-        "domain_add_dkim_available": "Bir DKIM anahtarı zaten mevcuttu",
         "dkim_duplicated": "%s etki alanı için DKIM anahtarı %s'ye kopyalandı",
         "domain_admin_added": "Alan yöneticisi %s eklendi",
         "domain_modified": "%s etki alanında yapılan değişiklikler kaydedildi",

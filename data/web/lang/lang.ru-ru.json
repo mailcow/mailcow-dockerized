@@ -1109,7 +1109,6 @@
         "dkim_added": "DKIM ключ сохранён",
         "dkim_duplicated": "DKIM ключи для домена %s были скопированы в %s",
         "dkim_removed": "DKIM ключ %s удалён",
-        "domain_add_dkim_available": "DKIM ключ уже существует",
         "domain_added": "Добавлен домен %s",
         "domain_admin_added": "Администратор домена %s добавлен",
         "domain_admin_modified": "Сохранить изменения администратора домена %s",
@@ -1395,6 +1394,7 @@
     },
     "warning": {
         "cannot_delete_self": "Вы не можете удалить сами себя",
+        "domain_add_dkim_available": "DKIM ключ уже существует",
         "domain_added_sogo_failed": "Домен был добавлен, но перезагрузить SOGo не удалось, пожалуйста, проверьте журналы сервера.",
         "dovecot_restart_failed": "Перезагрузка Dovecot не удалась, пожалуйста, проверьте журналы сервера.",
         "fuzzy_learn_error": "Ошибка сохранения нечёткого хэша: %s",

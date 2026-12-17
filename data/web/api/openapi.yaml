@@ -4426,7 +4426,8 @@ paths:
         (`restart_sogo`).
 
 
-        Messages: `domain_added`, `dkim_added`, `rl_saved`; errors
+        Messages: `domain_added`, `dkim_added`, `rl_saved`, warning
+        `domain_add_dkim_available` (an existing DKIM key is used); errors
         `domain_invalid`, `domain_exists`, `maxquota_empty`.
       operationId: addDomain
       tags:
@@ -5611,7 +5612,7 @@ paths:
       description: >-
         Deletes domains without mailboxes or resources, with their aliases,
         alias domains and settings. Domain admins left without a domain are
-        deleted too. The DKIM key is kept.
+        deleted too, and so is the DKIM key (`dkim_removed`).
 
 
         Messages: `domain_removed`; error `domain_not_empty`.
@@ -8867,7 +8868,8 @@ paths:
         invalid name ends the call without an answer.
 
 
-        Messages: `aliasd_added`; errors `alias_domain_invalid`,
+        Messages: `aliasd_added`, warning `domain_add_dkim_available` (an
+        existing DKIM key is used); errors `alias_domain_invalid`,
         `targetd_not_found`, `targetd_relay_domain`.
       operationId: addAliasDomain
       tags:
@@ -8986,7 +8988,8 @@ paths:
         The rate limit is kept.
 
 
-        Messages: `alias_domain_removed`; error `domain_invalid`.
+        Messages: `alias_domain_removed`, `dkim_removed` when the alias domain
+        had a DKIM key; error `domain_invalid`.
       operationId: deleteAliasDomain
       tags:
         - Domains

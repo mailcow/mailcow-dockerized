@@ -1110,7 +1110,6 @@
         "deleted_syncjob": "Sinxronizatsiya vazifasi ID %s oʻchirildi",
         "deleted_syncjobs": "Sinxronizatsiya vazifalari oʻchirildi: %s",
         "dkim_added": "DKIM kaliti %s saqlandi",
-        "domain_add_dkim_available": "DKIM kaliti allaqachon mavjud edi",
         "dkim_duplicated": "%s domeni uchun DKIM kaliti %s ga nusxalandi",
         "dkim_removed": "DKIM kaliti %s olib tashlandi",
         "domain_added": "Domen %s qoʻshildi",
@@ -1403,6 +1402,7 @@
     },
     "warning": {
         "cannot_delete_self": "Tizimga kirgan foydalanuvchini oʻchirib boʻlmaydi",
+        "domain_add_dkim_available": "DKIM kaliti allaqachon mavjud edi",
         "domain_added_sogo_failed": "Domen qoʻshildi, ammo SOGoni qayta ishga tushirib boʻlmadi, iltimos server jurnallaringizni tekshiring.",
         "dovecot_restart_failed": "Dovecot qayta ishga tushirib boʻlmadi, iltimos jurnallarni tekshiring",
         "fuzzy_learn_error": "Fuzzy hash oʻrgatish xatosi: %s",

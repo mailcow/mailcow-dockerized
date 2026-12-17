@@ -1111,7 +1111,6 @@
         "deleted_syncjob": "ID de trabalho de sincronização excluída %s",
         "deleted_syncjobs": "Trabalhos de sincronização excluídos: %s",
         "dkim_added": "A chave DKIM %s foi salva",
-        "domain_add_dkim_available": "Já existia uma chave DKIM",
         "dkim_duplicated": "A chave DKIM para o domínio %s foi copiada para %s",
         "dkim_removed": "A chave DKIM %s foi removida",
         "domain_added": "Domínio adicionado %s",
@@ -1405,6 +1404,7 @@
     },
     "warning": {
         "cannot_delete_self": "Não é possível excluir o usuário conectado",
+        "domain_add_dkim_available": "Já existia uma chave DKIM",
         "domain_added_sogo_failed": "Domínio adicionado, mas falha ao reiniciar o SoGo. Verifique os registros do servidor.",
         "dovecot_restart_failed": "Falha ao reiniciar o Dovecot, verifique os registros",
         "fuzzy_learn_error": "Erro de aprendizado de hash difuso: %s",

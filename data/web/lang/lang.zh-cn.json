@@ -1085,7 +1085,6 @@
         "deleted_syncjob": "已删除同步任务 ID %s",
         "deleted_syncjobs": "已删除同步任务: %s",
         "dkim_added": "已保存 DKIM 密钥 %s",
-        "domain_add_dkim_available": "DKIM 密钥已经存在",
         "dkim_duplicated": "已复制域名 %s 的 DKIM 密钥到 %s",
         "dkim_removed": "已删除 DKIM 密钥 %s",
         "domain_added": "已添加域名 %s",
@@ -1380,6 +1379,7 @@
     },
     "warning": {
         "cannot_delete_self": "不能删除已登录的用户",
+        "domain_add_dkim_available": "DKIM 密钥已经存在",
         "domain_added_sogo_failed": "域名已添加但是重启 Dovecot 失败，请检查相关日志。",
         "dovecot_restart_failed": "Dovecot 重启失败，请检查相关日志",
         "fuzzy_learn_error": "模糊特征学习失败: %s",

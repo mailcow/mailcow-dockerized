@@ -1191,7 +1191,6 @@
         "app_passwd_removed": "Se eliminó la contraseña de aplicación con ID %s",
         "cors_headers_edited": "Se guardó la configuración de CORS",
         "custom_login_modified": "La personalización del inicio de sesión se guardó correctamente",
-        "domain_add_dkim_available": "Ya existía una clave DKIM",
         "dkim_duplicated": "La clave DKIM del dominio %s se copió a %s",
         "domain_footer_modified": "Se guardaron los cambios en el pie de página del dominio %s",
         "dovecot_restart_success": "Dovecot se reinició correctamente",
@@ -1444,6 +1443,7 @@
         "tfa_info": "La autenticación de dos factores ayuda a proteger su cuenta. Si la activa, necesitará contraseñas de aplicación para iniciar sesión en aplicaciones o servicios que no admiten la autenticación de dos factores (p. ej., clientes de correo)."
     },
     "warning": {
+        "domain_add_dkim_available": "Ya existía una clave DKIM",
         "domain_added_sogo_failed": "Se agregó el dominio, pero no se pudo reiniciar SOGo; revise los registros del servidor.",
         "fuzzy_learn_error": "Error aprendiendo hash: %s",
         "ip_invalid": "IP inválida omitida: %s",

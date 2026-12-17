@@ -1118,7 +1118,6 @@
         "f2b_banlist_refreshed": "L'ID de la liste de ban a été actualisé avec succès.",
         "template_added": "Modèles ajoutés %s",
         "template_removed": "Le modèle ayant l'ID %s a été supprimé",
-        "domain_add_dkim_available": "A DKIM key did already exist",
         "ip_check_opt_in_modified": "Le contrôle de l'IP a été enregistré avec succès",
         "password_changed_success": "Le mot de passe a été modifié avec succès",
         "recovery_email_sent": "Email de réinitialisation envoyé à %s",
@@ -1370,6 +1369,7 @@
     },
     "warning": {
         "cannot_delete_self": "Impossible de supprimer l’utilisateur connecté",
+        "domain_add_dkim_available": "A DKIM key did already exist",
         "domain_added_sogo_failed": "Ajout d’un domaine mais échec du redémarrage de Sogo, veuillez vérifier les journaux de votre serveur.",
         "dovecot_restart_failed": "Dovecot n’a pas pu redémarrer, veuillez vérifier les journaux",
         "fuzzy_learn_error": "Erreur d’apprentissage du hachage flou : %s",

@@ -971,7 +971,6 @@
         "deleted_syncjob": "同步任務 ID %s 已刪除",
         "deleted_syncjobs": "同步任務 %s 已刪除",
         "dkim_added": "DKIM 金鑰 %s 已儲存",
-        "domain_add_dkim_available": "DKIM 金鑰已存在",
         "dkim_duplicated": "域名的 DKIM 金鑰 %s 已複製到 %s",
         "dkim_removed": " DKIM 金鑰 %s 已刪除",
         "domain_added": "域名 %s 已新增",
@@ -1250,6 +1249,7 @@
     },
     "warning": {
         "cannot_delete_self": "不能刪除已登入的使用者",
+        "domain_add_dkim_available": "DKIM 金鑰已存在",
         "domain_added_sogo_failed": "域名已新增但是 SOGo 重新啟動失敗，請檢查紀錄檔。",
         "dovecot_restart_failed": "Dovecot 重新啟動失敗，請檢查紀錄檔",
         "fuzzy_learn_error": "模糊雜湊學習失敗: %s",
