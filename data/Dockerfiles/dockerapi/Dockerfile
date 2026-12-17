@@ -5,7 +5,8 @@ LABEL maintainer = "The Infrastructure Company GmbH <info@servercow.de>"
 ARG PIP_BREAK_SYSTEM_PACKAGES=1
 WORKDIR /app
 
-RUN apk add --update --no-cache python3 \
+RUN apk upgrade --no-cache \
+&& apk add --update --no-cache python3 \
   py3-pip \
   openssl \
   tzdata \

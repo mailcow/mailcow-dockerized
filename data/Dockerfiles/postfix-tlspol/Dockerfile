@@ -1,4 +1,4 @@
-FROM golang:1.26-trixie AS builder
+FROM golang:trixie AS builder
 WORKDIR /src
 
 ENV CGO_ENABLED=0 \
@@ -17,7 +17,7 @@ LABEL maintainer="The Infrastructure Company GmbH <info@servercow.de>"
 ARG DEBIAN_FRONTEND=noninteractive
 ENV LC_ALL=C
 
-RUN apt-get update && apt-get install -y --no-install-recommends \
+RUN apt-get update && apt-get upgrade -y && apt-get install -y --no-install-recommends \
 	ca-certificates \
 	dirmngr \
   	dnsutils \

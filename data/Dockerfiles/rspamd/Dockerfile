@@ -6,7 +6,7 @@ ARG RSPAMD_VER=rspamd_4.3.2-1~7198a00
 ARG CODENAME=trixie
 ENV LC_ALL=C
 
-RUN apt-get update && apt-get install -y --no-install-recommends \
+RUN apt-get update && apt-get upgrade -y && apt-get install -y --no-install-recommends \
   tzdata \
   ca-certificates \
   gnupg2 \

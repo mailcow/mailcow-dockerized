@@ -9,7 +9,8 @@ ENV XTABLES_LIBDIR /usr/lib/xtables
 ENV PYTHON_IPTABLES_XTABLES_VERSION 12
 ENV IPTABLES_LIBDIR /usr/lib
 
-RUN apk add --virtual .build-deps \
+RUN apk upgrade --no-cache \
+&& apk add --virtual .build-deps \
   gcc \
   python3-dev \
   libffi-dev \

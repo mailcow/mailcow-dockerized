@@ -15,7 +15,8 @@ ARG REDIS_PECL_VERSION=6.3.0
 # renovate: datasource=github-tags depName=composer/composer versioning=semver-coerced extractVersion=(?<version>.*)$
 ARG COMPOSER_VERSION=2.11.4
 
-RUN apk add -U --no-cache autoconf \
+RUN apk upgrade --no-cache \
+  && apk add -U --no-cache autoconf \
   bash \
   cyrus-sasl-dev \
   freetype \

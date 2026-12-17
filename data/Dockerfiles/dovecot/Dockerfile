@@ -55,6 +55,7 @@ RUN addgroup -g 5000 vmail \
   && adduser -D -G dovecot -u 401 -h /dev/null -s /sbin/nologin dovecot \
   && adduser -D -G dovenull -u 402 -h /dev/null -s /sbin/nologin dovenull \
   && cp /tmp/packages/*.rsa.pub /etc/apk/keys/ \
+  && apk upgrade --no-cache \
   && apk add --no-cache --update \
   bash \
   bind-tools \
