@@ -36,11 +36,10 @@ if (file_exists('thunderbird-plugins/version.csv')) {
 $user_get_alias_details = user_get_alias_details($username);
 $user_get_alias_details['direct_aliases'] = array_filter($user_get_alias_details['direct_aliases']);
 $user_get_alias_details['shared_aliases'] = array_filter($user_get_alias_details['shared_aliases']);
-$user_domains[] = mailbox('get', 'mailbox_details', $username)['domain'];
-$user_alias_domains = $user_get_alias_details['alias_domains'];
-if (!empty($user_alias_domains)) {
-  $user_domains = array_merge($user_domains, $user_alias_domains);
-}
+// Domains the user may create a temporary alias on: opted-in domains
+// (anonym + own), or the original mailcow behavior (own + attached alias
+// domains) when no domain is opted in anywhere (backward compatibility).
+$user_domains = get_temporary_alias_domains($pdo, $redis, $username);
 
 // get number of app passwords
 $number_of_app_passwords = 0;

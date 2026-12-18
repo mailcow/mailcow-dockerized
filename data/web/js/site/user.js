@@ -667,6 +667,21 @@ jQuery(function($){
     });
   }
 
+  // Suggest a random local-part for a new temporary alias; the user can edit it.
+  $(document).on('show.bs.modal', '#tempAliasModal', function() {
+    if (!$('#temp_alias_name').val()) {
+      function randPart(len) {
+        var chars = 'abcdefghijklmnopqrstuvwxyz';
+        var part = '';
+        for (var i = 0; i < len; i++) {
+          part += chars.charAt(Math.floor(Math.random() * chars.length));
+        }
+        return part;
+      }
+      $('#temp_alias_name').val(randPart(Math.floor(Math.random() * 3) + 4) + '.' + randPart(Math.floor(Math.random() * 3) + 4));
+    }
+  });
+
   // Load only if the tab is visible
   onVisible("[id^=tla_table]", () => draw_tla_table());
   onVisible("[id^=bl_policy_mailbox_table]", () => draw_bl_policy_mailbox_table());
