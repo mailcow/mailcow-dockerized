@@ -326,7 +326,7 @@ adapt_new_options() {
             elif [[ "${ACME_DNS_CHALLENGE}" =~ ^([yY][eE][sS]|[yY])+$ ]]; then
               KEY_TYPE=ecdsa
             fi
-            echo '# Key type of the ACME certificates - ecdsa (P-256) or rsa (4096 bit)' >> mailcow.conf
+            echo '# Key type of the ACME certificates - ecdsa (P-384) or rsa (4096 bit)' >> mailcow.conf
             echo '# Both keys are kept, switching requests the certificates for the other key. Some older devices only support RSA.' >> mailcow.conf
             echo '# With DANE, publish the TLSA records of both keys (see the DNS check in the mailcow UI), then switching is safe.' >> mailcow.conf
             echo "ACME_KEY_TYPE=${KEY_TYPE}" >> mailcow.conf

@@ -317,7 +317,7 @@ ACME_ACCOUNT_EMAIL=me@example.com
 # see https://doc.dovecot.org/admin_manual/ssl/sni_support
 ENABLE_SSL_SNI=n
 
-# Key type of the ACME certificates - ecdsa (P-256) or rsa (4096 bit)
+# Key type of the ACME certificates - ecdsa (P-384) or rsa (4096 bit)
 # Both keys are kept, switching requests the certificates for the other key. Some older devices only support RSA.
 # With DANE, publish the TLSA records of both keys (see the DNS check in the mailcow UI), then switching is safe.
 ACME_KEY_TYPE=ecdsa
