@@ -456,8 +456,6 @@ services:
         - RSPAMDHOST=${RSPAMDHOST:-}
         - REDISHOST=${REDISHOST:-}
         - IPV4_NETWORK=${IPV4_NETWORK:-172.22.1}
-        # /mcp goes through the gateway: mcp-mailcow is not on the mailcow network
-        - MCPHOST=mcp-gateway-mailcow
         - NGINX_USE_PROXY_PROTOCOL=${NGINX_USE_PROXY_PROTOCOL:-n}
         - TRUSTED_PROXIES=${TRUSTED_PROXIES:-}
         - NGINX_MAX_BODY_SIZE=${NGINX_MAX_BODY_SIZE:-128m}
@@ -478,6 +476,13 @@ services:
       restart: always
       networks:
         mailcow-network:
+          # Fixed: connections that nginx forwards for mcp-mailcow reach Dovecot and Postfix from this address,
+          # and mailcowauth.php accepts MCP mail logins only from it
+          ipv4_address: ${IPV4_NETWORK:-172.22.1}.247
+          aliases:
+            - nginx
+        # The only way in and out for mcp-mailcow
+        mcp-network:
           aliases:
             - nginx
 
@@ -668,11 +673,12 @@ services:
     mcp-mailcow:
       image: ghcr.io/mailcow/mcp:1.00
       depends_on:
-        - mcp-gateway-mailcow
+        - nginx-mailcow
       restart: always
       # No credentials and no database access: for each tool call mcp-mailcow exchanges the caller's MCP access token
       # at mailcow (internal endpoint) for a short-lived mail login of that mailbox, and logs in to Dovecot and Postfix
-      # as the user with it. It sits on its own internal network and reaches mailcow only through mcp-gateway-mailcow.
+      # as the user with it. It sits on its own internal network with nginx only, which forwards IMAPS and SMTP
+      # port 592 for it (stream block in nginx.conf.j2). Every other mailcow service is out of reach.
       environment:
         - TZ=${TZ}
         - SKIP_MCP=${SKIP_MCP:-y}
@@ -691,40 +697,6 @@ services:
       pids_limit: 128
       networks:
         - mcp-network
-
-    mcp-gateway-mailcow:
-      # mcp-mailcow's only way out of mcp-network: forwards IMAPS (Dovecot), SMTP submission for MCP (Postfix port
-      # 592), the internal endpoint (nginx port 9083) and the mailcow API, and /mcp from nginx to mcp-mailcow.
-      # See data/conf/mcp-gateway/nginx.conf.template
-      image: ghcr.io/mailcow/nginx:1.30.7-2
-      entrypoint: ["/bin/sh", "-c", "envsubst '$$IPV4_NETWORK $$HTTPS_PORT' < /mcp-gateway/nginx.conf.template > /tmp/nginx.conf && exec nginx -e stderr -c /tmp/nginx.conf -g 'daemon off;'"]
-      restart: always
-      environment:
-        - TZ=${TZ}
-        - IPV4_NETWORK=${IPV4_NETWORK:-172.22.1}
-        - HTTPS_PORT=${HTTPS_PORT:-443}
-      volumes:
-        - ./data/conf/mcp-gateway:/mcp-gateway:ro,z
-      user: "101:101"
-      read_only: true
-      tmpfs:
-        - /tmp
-      cap_drop:
-        - ALL
-      security_opt:
-        - no-new-privileges:true
-      sysctls:
-        - net.ipv4.ip_unprivileged_port_start=0
-      mem_limit: 64m
-      pids_limit: 32
-      networks:
-        mailcow-network:
-          # Fixed: mailcowauth.php and the internal endpoint (nginx port 9083) accept MCP mail logins and tokens
-          # only from here
-          ipv4_address: ${IPV4_NETWORK:-172.22.1}.247
-        mcp-network:
-          aliases:
-            - mcp-gateway
 
     ofelia-mailcow:
       image: mcuadros/ofelia:latest
@@ -758,7 +730,7 @@ networks:
       config:
         - subnet: ${IPV4_NETWORK:-172.22.1}.0/24
         - subnet: ${IPV6_NETWORK:-fd4d:6169:6c63:6f77::/64}
-  # mcp-mailcow and mcp-gateway-mailcow only, no route to the outside
+  # mcp-mailcow and nginx-mailcow only, no route to the outside
   mcp-network:
     driver: bridge
     internal: true

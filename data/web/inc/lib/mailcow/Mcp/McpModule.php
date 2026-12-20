@@ -110,13 +110,26 @@ class McpModule
     }
 
     /**
-     * The fixed address of mcp-gateway-mailcow on the mailcow network (docker-compose.yml), mcp-mailcow's only way
-     * out of its own network. Only from this address does mailcowauth.php accept MCP mail logins, and only this
-     * address may call the internal endpoint.
+     * The fixed address of nginx on the mailcow network (docker-compose.yml). mcp-mailcow is not on that network:
+     * nginx forwards its IMAP and SMTP connections, so Dovecot and Postfix see this address. Only from this address
+     * does mailcowauth.php accept MCP mail logins.
      */
     public static function serverAddress(array $env): string
     {
         return ((string)($env['IPV4_NETWORK'] ?? '') ?: '172.22.1') . '.247';
+    }
+
+    /**
+     * Whether the caller of the internal endpoint can be mcp-mailcow: an IPv4 address outside the mailcow network.
+     * mcp-mailcow reaches nginx on a network of its own (mcp-network); containers on the mailcow network are refused.
+     */
+    public static function isInternalCaller(array $env, string $remoteAddr): bool
+    {
+        if (filter_var($remoteAddr, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4) === false) {
+            return false;
+        }
+        $network = ((string)($env['IPV4_NETWORK'] ?? '') ?: '172.22.1') . '.';
+        return !str_starts_with($remoteAddr, $network) && !str_starts_with($remoteAddr, '127.');
     }
 
     /** Whether MCP_DISABLE_API_KEYS (mailcow.conf) allows mailcow API keys at /mcp */

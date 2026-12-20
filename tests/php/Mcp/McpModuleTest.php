@@ -79,6 +79,21 @@ class McpModuleTest extends TestCase
         $this->assertSame('10.9.8.247', McpModule::serverAddress(['IPV4_NETWORK' => '10.9.8']));
     }
 
+    public function testInternalEndpointRefusesTheMailcowNetwork(): void
+    {
+        // mcp-mailcow calls from its own network
+        $this->assertTrue(McpModule::isInternalCaller([], '172.19.0.3'));
+        $this->assertTrue(McpModule::isInternalCaller([], '172.22.10.3'));
+        $this->assertTrue(McpModule::isInternalCaller(['IPV4_NETWORK' => '10.9.8'], '172.22.1.5'));
+        // Containers on the mailcow network, nginx itself and anything that is no IPv4 address are refused
+        $this->assertFalse(McpModule::isInternalCaller([], '172.22.1.5'));
+        $this->assertFalse(McpModule::isInternalCaller([], '172.22.1.247'));
+        $this->assertFalse(McpModule::isInternalCaller(['IPV4_NETWORK' => '10.9.8'], '10.9.8.247'));
+        $this->assertFalse(McpModule::isInternalCaller([], '127.0.0.1'));
+        $this->assertFalse(McpModule::isInternalCaller([], 'fd4d:6169:6c63:6f77::5'));
+        $this->assertFalse(McpModule::isInternalCaller([], ''));
+    }
+
     public function testApiKeyAndRetentionOptions(): void
     {
         $this->assertTrue(McpModule::apiKeysAllowed([]));

@@ -2,8 +2,8 @@
 
 mcp-mailcow has no database access. It checks tokens, exchanges them for mail logins, writes its audit log and
 reads the account details of a mailbox there, always with the token it was called with: mailcow looks everything
-up from that token, so mcp-mailcow cannot act for a mailbox it holds no token for. The endpoint is reached through
-mcp-gateway-mailcow: nginx and PHP only accept calls from the gateway's fixed IPv4 address.
+up from that token, so mcp-mailcow cannot act for a mailbox it holds no token for. The endpoint is reached on
+mcp-network, which mcp-mailcow shares with nginx only: nginx and PHP refuse calls from the mailcow network.
 """
 
 from __future__ import annotations

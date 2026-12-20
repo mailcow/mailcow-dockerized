@@ -68,7 +68,7 @@ require_once 'functions.acl.inc.php';
 
 
 $isSOGoRequest = $post['real_rip'] == getenv('IPV4_NETWORK') . '.248';
-// mcp-mailcow (fixed address) logs in as the mailbox user with a short-lived mail login it got in exchange for the
+// mcp-mailcow (through nginx, fixed address) logs in as the mailbox user with a short-lived mail login it got in exchange for the
 // user's MCP access token (Mailcow\Mcp\Service\TokenService), never with a password or the access token itself
 $isMcpRequest = $post['real_rip'] === \Mailcow\Mcp\McpModule::serverAddress(getenv());
 // real_rip is the address that connected to Dovecot (for proxied connections the proxy), client_ip the client (for logs)
@@ -87,7 +87,7 @@ if ($isMcpRequest) {
     // the login never works from any other address
     $return['extra'] = 'allow_real_nets=' . $post['real_rip'] . '/32';
   } else {
-    // No password logins through the MCP gateway and no fail2ban event for its address: a refused login is not a guessed password
+    // No password logins on the MCP path and no fail2ban event for its address: a refused login is not a guessed password
     $denied = true;
   }
 }
