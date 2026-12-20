@@ -1,0 +1,70 @@
+# mcp-gateway-mailcow: the only way in and out of the internal network of mcp-mailcow (mcp-network).
+#
+# mcp-mailcow holds no credential of its own, but on the shared mailcow network it could reach services that
+# trust every container there (FastCGI of php-fpm, dockerapi, SOGo, Postfix relaying for mynetworks, LMTP). On
+# mcp-network it reaches only this gateway, and the gateway forwards only the ports below. To Dovecot, Postfix
+# and nginx, its connections come from the fixed address of the gateway (IPV4_NETWORK.247), which mailcowauth.php
+# and the internal endpoint (nginx port 9083) accept MCP mail logins and tokens from.
+#
+# Plain TCP forwarding: TLS runs end to end between mcp-mailcow and the service.
+# Rendered by envsubst at start (IPV4_NETWORK, HTTPS_PORT).
+
+worker_processes 1;
+pid /tmp/nginx.pid;
+error_log stderr warn;
+
+events {
+    worker_connections 256;
+}
+
+stream {
+    # Resolved per connection, so the gateway starts before the services and follows restarts. IPv4 only: the
+    # services must see the gateway's fixed IPv4 address.
+    resolver 127.0.0.11 ipv6=off valid=10s;
+    proxy_connect_timeout 10s;
+
+    log_format gateway '$remote_addr -> $server_port $status $bytes_sent/$bytes_received ${session_time}s';
+    access_log /dev/stdout gateway;
+
+    # Outbound, from mcp-mailcow only: other containers on the mailcow network must not borrow the gateway's address
+    server {
+        listen 993;
+        deny ${IPV4_NETWORK}.0/24;
+        allow all;
+        set $upstream dovecot-mailcow:993;
+        proxy_pass $upstream;
+    }
+    # Postfix port for mcp-mailcow: SMTP AUTH required, the gateway is not a trusted network there (master.cf)
+    server {
+        listen 592;
+        deny ${IPV4_NETWORK}.0/24;
+        allow all;
+        set $upstream postfix-mailcow:592;
+        proxy_pass $upstream;
+    }
+    # Internal endpoint of mailcow: token checks, the exchange for mail logins, the audit log
+    server {
+        listen 9083;
+        deny ${IPV4_NETWORK}.0/24;
+        allow all;
+        set $upstream nginx-mailcow:9083;
+        proxy_pass $upstream;
+    }
+    # mailcow API, for admins who use an API key as bearer token
+    server {
+        listen ${HTTPS_PORT};
+        deny ${IPV4_NETWORK}.0/24;
+        allow all;
+        set $upstream nginx-mailcow:${HTTPS_PORT};
+        proxy_pass $upstream;
+    }
+
+    # Inbound, from nginx only: the MCP endpoint (/mcp) that nginx proxies to mcp-mailcow
+    server {
+        listen 8000;
+        allow ${IPV4_NETWORK}.0/24;
+        deny all;
+        set $upstream mcp-mailcow:8000;
+        proxy_pass $upstream;
+    }
+}

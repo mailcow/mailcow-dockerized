@@ -2,7 +2,7 @@
 // Internal endpoint of mcp-mailcow (nginx port 9083), see Mailcow\Mcp\Controller\InternalApiController.
 // mcp-mailcow has no database access: it checks tokens, exchanges them for mail logins, writes its audit log and
 // reads the account details of a token's mailbox here, always by the token it was called with. Only the fixed
-// address of mcp-mailcow may call it.
+// address of mcp-gateway-mailcow, mcp-mailcow's only way out of its network, may call it.
 ini_set('error_reporting', 0);
 header('Content-Type: application/json');
 

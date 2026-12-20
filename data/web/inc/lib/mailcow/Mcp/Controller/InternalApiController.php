@@ -8,7 +8,7 @@ use Mailcow\Mcp\Service\TokenService;
 
 /**
  * The internal endpoint of mcp-mailcow (data/conf/phpfpm/mcp-internal/index.php, nginx port 9083, only reachable
- * from the address of mcp-mailcow). JSON in, JSON out; every action takes the token mcp-mailcow was called with:
+ * from the gateway address of mcp-mailcow). JSON in, JSON out; every action takes the token mcp-mailcow was called with:
  *
  *   {"action": "introspect", "token": ..., "client_ip": ...}  -> {"active": true, "kind": ..., ...} or {"active": false}
  *   {"action": "audit", "token": ..., "client_ip": ..., "tool": ..., "summary": ..., "status": ...}  -> {"ok": true}
