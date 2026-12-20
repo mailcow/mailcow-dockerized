@@ -32,6 +32,8 @@ class McpClient
     /** For the agents of one mailbox: first permit and last tool call (audit log) */
     public ?string $connectedAt = null;
     public ?string $lastUsed = null;
+    /** What the mailbox permitted the agent (set by McpClientRepository::connectedForUser) */
+    public ?Grant $grant = null;
 
     /** Builds a client from a joined `mcp_clients`/`oauth_clients` row */
     public static function fromRow(array $row): self
@@ -106,6 +108,7 @@ class McpClient
             'redirect_hosts' => $this->redirectHosts(),
             'connected' => $this->connectedAt,
             'last_used' => $this->lastUsed,
+            'permissions' => ($this->grant ?? new Grant())->toArray(),
         ];
     }
 

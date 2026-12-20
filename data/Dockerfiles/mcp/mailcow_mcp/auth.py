@@ -1,28 +1,30 @@
 """Bearer tokens of mcp-mailcow.
 
+mcp-mailcow checks every token at mailcow's internal endpoint (see internal.py); it has no database access.
+
 Two kinds of callers:
 - mailbox users: an access token of the mailcow OAuth2 server, issued to an MCP client (table `mcp_clients`,
   registered via /oauth/register). Tokens of other OAuth2 apps are refused, so a token handed to some app for
   "profile" never opens the mailbox. The mailbox and its domain must be active and the mailbox must have IMAP
-  access (the Dovecot master login skips the checks of a normal login); sending also needs SMTP access.
+  access. The token is never passed on: for IMAP and SMTP mcp-mailcow exchanges it for a short-lived mail login,
+  and mailcow checks there again that it belongs to exactly this mailbox and that sending was permitted. The claims
+  "modify" and "send" say what the mailbox owner permitted on the consent page beyond reading.
 - admins: a mailcow API key (Authorization: Bearer <key>), for MCP clients that can send headers (e.g. Claude Code).
   It only unlocks the admin tools, which call the mailcow API with the same key: mailcow itself checks the IP
-  allow list and read-only/read-write access on every call. The IP allow list is checked here as well (client IP
-  from nginx, X-Real-IP), so a key does not even list the tools from a wrong IP. Disabled with MCP_DISABLE_API_KEYS=y.
+  allow list and read-only/read-write access on every call. mailcow checks the IP allow list at the internal
+  endpoint as well (client IP from nginx, X-Real-IP), so a key does not even list the tools from a wrong IP.
+  Disabled with MCP_DISABLE_API_KEYS=y.
 """
 
 from __future__ import annotations
 
 import contextvars
-import ipaddress
 import logging
 import re
 
-import anyio.to_thread
 from mcp.server.auth.provider import AccessToken
 
-from .config import Config
-from .db import Database
+from .internal import InternalApi
 
 log = logging.getLogger(__name__)
 
@@ -55,79 +57,38 @@ class ClientIpMiddleware:
             await self.app(scope, receive, send)
 
 
-def ip_allowed(ip: str | None, allow_from: str | None) -> bool:
-    """ip is in the allow list of an API key (IPs and networks separated by spaces, commas, semicolons or lines),
-    as ip_acl() of mailcow checks it"""
-    try:
-        address = ipaddress.ip_address((ip or "").strip())
-    except ValueError:
-        return False
-    for entry in re.split(r"[ ,;\n]+", allow_from or ""):
-        try:
-            if entry.strip() and address in ipaddress.ip_network(entry.strip(), strict=False):
-                return True
-        except ValueError:
-            continue
-    return False
-
-
 class MailcowTokenVerifier:
-    def __init__(self, config: Config, db: Database):
-        self._config = config
-        self._db = db
+    def __init__(self, internal: InternalApi):
+        self._internal = internal
 
     async def verify_token(self, token: str) -> AccessToken | None:
-        ip = client_ip.get()
+        if not (_OAUTH_TOKEN.fullmatch(token) or _API_KEY.fullmatch(token)):
+            return None
         try:
-            return await anyio.to_thread.run_sync(self._verify, token, ip)
-        except Exception:  # database down: refuse, never let a token through
+            info = await self._internal.introspect(token, client_ip.get())
+        except Exception:  # mailcow not reachable: refuse, never let a token through
             log.exception("Token check failed")
             return None
-
-    def _verify(self, token: str, ip: str | None = None) -> AccessToken | None:
-        if _OAUTH_TOKEN.fullmatch(token):
-            return self._verify_oauth(token)
-        if self._config.allow_api_keys and _API_KEY.fullmatch(token):
-            return self._verify_api_key(token, ip)
+        if info is None:
+            return None
+        if info.get("kind") == KIND_MAILBOX and info.get("username"):
+            permissions = info.get("permissions") if isinstance(info.get("permissions"), dict) else {}
+            return AccessToken(
+                token=token,
+                client_id=str(info.get("client_id") or ""),
+                scopes=[SCOPE],
+                expires_at=int(info["expires"]) if isinstance(info.get("expires"), int) else None,
+                subject=str(info["username"]),
+                claims={"kind": KIND_MAILBOX, "client_name": str(info.get("client_name") or info.get("client_id") or ""),
+                        "name": str(info.get("name") or ""), "smtp_access": info.get("smtp_access") is True,
+                        "modify": permissions.get("modify") is True, "send": permissions.get("send") is True},
+            )
+        if info.get("kind") == KIND_API:
+            return AccessToken(
+                token=token,
+                client_id=f"api-key-{info.get('id')}",
+                scopes=[SCOPE],
+                subject="API",
+                claims={"kind": KIND_API, "access": str(info.get("access") or "ro"), "client_name": str(info.get("client_name") or "")},
+            )
         return None
-
-    def _verify_oauth(self, token: str) -> AccessToken | None:
-        row = self._db.fetch_one(
-            "SELECT `t`.`user_id`, UNIX_TIMESTAMP(`t`.`expires`) AS `expires_ts`, `t`.`client_id`, `c`.`client_name`, `m`.`name`,"
-            " COALESCE(JSON_VALUE(`m`.`attributes`, '$.smtp_access'), '1') AS `smtp_access`"
-            " FROM `oauth_access_tokens` `t`"
-            " JOIN `mcp_clients` `c` ON `c`.`client_id` = `t`.`client_id`"
-            " JOIN `mailbox` `m` ON `m`.`username` = `t`.`user_id` AND `m`.`active` = '1'"
-            "  AND COALESCE(JSON_VALUE(`m`.`attributes`, '$.imap_access'), '1') = '1'"
-            " JOIN `domain` `d` ON `d`.`domain` = `m`.`domain` AND `d`.`active` = '1'"
-            # Same clock as the OAuth2 server: PHP and MariaDB share the TZ of mailcow.conf
-            " WHERE `t`.`access_token` = %s AND `t`.`expires` > NOW()",
-            (token,),
-        )
-        if not row:
-            return None
-        return AccessToken(
-            token=token,
-            client_id=row["client_id"],
-            scopes=[SCOPE],
-            expires_at=int(row["expires_ts"]) if row.get("expires_ts") is not None else None,
-            subject=row["user_id"],
-            claims={"kind": KIND_MAILBOX, "client_name": row["client_name"] or row["client_id"], "name": row["name"] or "",
-                    "smtp_access": str(row.get("smtp_access")) == "1"},
-        )
-
-    def _verify_api_key(self, token: str, ip: str | None = None) -> AccessToken | None:
-        row = self._db.fetch_one("SELECT `id`, `access`, `description`, `allow_from`, `skip_ip_check` FROM `api`"
-                                 " WHERE `api_key` = %s AND `active` = '1'", (token,))
-        if not row:
-            return None
-        if str(row.get("skip_ip_check")) != "1" and not ip_allowed(ip, row.get("allow_from")):
-            log.warning("API key %s refused from %s (not in its IP allow list)", row["id"], ip)
-            return None
-        return AccessToken(
-            token=token,
-            client_id=f"api-key-{row['id']}",
-            scopes=[SCOPE],
-            subject="API",
-            claims={"kind": KIND_API, "access": row["access"], "client_name": f"API key {row['description'] or row['id']}"},
-        )

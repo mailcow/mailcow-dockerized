@@ -1676,6 +1676,31 @@ function init_db_schema()
         ),
         "attr" => "ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 ROW_FORMAT=DYNAMIC"
       ),
+      // What a mailbox permitted an MCP agent on the consent page beyond reading: change mail, send mail.
+      // No row: read only. Checked by mailcowauth.php (SMTP login of mcp-mailcow) and by mcp-mailcow (tools).
+      "mcp_grants" => array(
+        "cols" => array(
+          "username" => "VARCHAR(255) NOT NULL",
+          "client_id" => "VARCHAR(80) NOT NULL",
+          "can_modify" => "TINYINT(1) NOT NULL DEFAULT '0'",
+          "can_send" => "TINYINT(1) NOT NULL DEFAULT '0'",
+          "modified" => "DATETIME(0) NOT NULL DEFAULT NOW(0) ON UPDATE NOW(0)"
+        ),
+        "keys" => array(
+          "primary" => array(
+            "" => array("username", "client_id")
+          ),
+          "fkey" => array(
+            "fk_mcp_grants_mcp_client" => array(
+              "col" => "client_id",
+              "ref" => "mcp_clients.client_id",
+              "delete" => "CASCADE",
+              "update" => "NO ACTION"
+            )
+          )
+        ),
+        "attr" => "ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 ROW_FORMAT=DYNAMIC"
+      ),
       // What MCP agents did: connect/disconnect (mailcow UI) and tool calls (mcp-mailcow), see Mailcow\Mcp
       "mcp_audit_log" => array(
         "cols" => array(

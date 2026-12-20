@@ -205,6 +205,30 @@ http {
         }
     }
 
+    # Internal endpoint of mcp-mailcow (token checks, audit log, account details), only for its fixed address.
+    # No real_ip here: REMOTE_ADDR is the connecting container, which index.php checks again.
+    server {
+        listen 9083 ssl;
+
+        ssl_certificate /etc/ssl/mail/cert.pem;
+        ssl_certificate_key /etc/ssl/mail/key.pem;
+
+        server_name _;
+        error_log  /var/log/nginx/error.log;
+        access_log /var/log/nginx/access.log;
+        client_max_body_size 64k;
+        allow {{ IPV4_NETWORK }}.247;
+        deny all;
+        location = / {
+            fastcgi_pass {{ PHPFPMHOST }}:9001;
+            include fastcgi_params;
+            fastcgi_param SCRIPT_FILENAME /mcp-internal/index.php;
+        }
+        location / {
+            return 404;
+        }
+    }
+
     include /etc/nginx/conf.d/*.conf;
 
     {% for cert in valid_cert_dirs %}

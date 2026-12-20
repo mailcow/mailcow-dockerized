@@ -1,0 +1,52 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Mailcow\Mcp\Controller;
+
+use Mailcow\Mcp\Service\TokenService;
+
+/**
+ * The internal endpoint of mcp-mailcow (data/conf/phpfpm/mcp-internal/index.php, nginx port 9083, only reachable
+ * from the address of mcp-mailcow). JSON in, JSON out; every action takes the token mcp-mailcow was called with:
+ *
+ *   {"action": "introspect", "token": ..., "client_ip": ...}  -> {"active": true, "kind": ..., ...} or {"active": false}
+ *   {"action": "audit", "token": ..., "client_ip": ..., "tool": ..., "summary": ..., "status": ...}  -> {"ok": true}
+ *   {"action": "account", "token": ...}  -> get_my_account data of the token's mailbox
+ *   {"action": "exchange", "token": ...} -> {"username": ..., "login": ..., "expires_in": ...}, the short-lived mail
+ *                                           login mcp-mailcow uses for IMAP/SMTP instead of the token
+ */
+class InternalApiController
+{
+    public function __construct(private TokenService $tokens)
+    {
+    }
+
+    /** @return array{0: int, 1: array} HTTP status and response body */
+    public function handle(mixed $body): array
+    {
+        if (!is_array($body)) {
+            return [400, ['error' => 'invalid_request']];
+        }
+        $token = is_string($body['token'] ?? null) ? $body['token'] : '';
+        $clientIp = (is_string($body['client_ip'] ?? null) && filter_var($body['client_ip'], FILTER_VALIDATE_IP) !== false) ? $body['client_ip'] : null;
+        $text = fn(string $key): string => is_scalar($body[$key] ?? null) ? (string)$body[$key] : '';
+
+        switch ($body['action'] ?? null) {
+            case 'introspect':
+                $info = $this->tokens->introspect($token, $clientIp);
+                return [200, $info === null ? ['active' => false] : ['active' => true] + $info];
+            case 'audit':
+                $ok = $this->tokens->audit($token, $clientIp, $text('tool'), $text('summary'), $text('status'), $clientIp);
+                return [$ok ? 200 : 403, $ok ? ['ok' => true] : ['error' => 'invalid_token']];
+            case 'exchange':
+                $login = $this->tokens->exchange($token);
+                return $login === null ? [403, ['error' => 'invalid_token']] : [200, $login];
+            case 'account':
+                $account = $this->tokens->account($token);
+                return $account === null ? [403, ['error' => 'invalid_token']] : [200, $account];
+            default:
+                return [400, ['error' => 'unknown_action']];
+        }
+    }
+}

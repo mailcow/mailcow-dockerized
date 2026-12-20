@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Mailcow\Mcp\Repository;
 
 use Mailcow\Core\Repository;
+use Mailcow\Mcp\Model\Grant;
 use Mailcow\Mcp\Model\McpClient;
 use PDO;
 
@@ -135,7 +136,10 @@ class McpClientRepository extends Repository
                   MAX(CASE WHEN `event` = 'tool_call' THEN `created` END) AS `last_used`
                 FROM `mcp_audit_log` WHERE `username` = :username AND `client_id` = :client_id",
                 ['username' => $username, 'client_id' => $row['client_id']])->fetch(PDO::FETCH_ASSOC) ?: [];
+            $grant = $this->query("SELECT `can_modify`, `can_send` FROM `mcp_grants` WHERE `username` = :username AND `client_id` = :client_id",
+                ['username' => $username, 'client_id' => $row['client_id']])->fetch(PDO::FETCH_ASSOC);
             $client = McpClient::fromRow($row);
+            $client->grant = $grant ? Grant::fromRow($grant) : new Grant();
             $client->connectedAt = isset($times['connected']) ? (string)$times['connected'] : null;
             $client->lastUsed = isset($times['last_used']) ? (string)$times['last_used'] : null;
             $clients[] = $client;
@@ -143,7 +147,7 @@ class McpClientRepository extends Repository
         return $clients;
     }
 
-    /** Revokes the codes and tokens one mailbox holds for one client: the mailbox disconnects the agent */
+    /** Revokes the codes, tokens and permissions one mailbox holds for one client: the mailbox disconnects the agent */
     public function revokeUser(string $clientId, string $username): void
     {
         $this->transaction(function () use ($clientId, $username): void {
@@ -151,6 +155,8 @@ class McpClientRepository extends Repository
                 $this->query("DELETE FROM `$table` WHERE `client_id` = :client_id AND `user_id` = :user_id",
                     ['client_id' => $clientId, 'user_id' => $username]);
             }
+            $this->query("DELETE FROM `mcp_grants` WHERE `client_id` = :client_id AND `username` = :username",
+                ['client_id' => $clientId, 'username' => $username]);
         });
     }
 }

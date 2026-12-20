@@ -72,4 +72,19 @@ class McpModuleTest extends TestCase
         $this->assertSame(['claude.ai', 'localhost'],
             McpModule::configFromEnv(['MCP_ALLOWED_REDIRECT_HOSTS' => 'claude.ai,localhost'])['allowed_redirect_hosts']);
     }
+
+    public function testServerAddressFollowsTheNetwork(): void
+    {
+        $this->assertSame('172.22.1.247', McpModule::serverAddress([]));
+        $this->assertSame('10.9.8.247', McpModule::serverAddress(['IPV4_NETWORK' => '10.9.8']));
+    }
+
+    public function testApiKeyAndRetentionOptions(): void
+    {
+        $this->assertTrue(McpModule::apiKeysAllowed([]));
+        $this->assertFalse(McpModule::apiKeysAllowed(['MCP_DISABLE_API_KEYS' => 'Y']));
+        $this->assertSame(90, McpModule::auditRetentionDays([]));
+        $this->assertSame(90, McpModule::auditRetentionDays(['MCP_AUDIT_RETENTION_DAYS' => '0']));
+        $this->assertSame(30, McpModule::auditRetentionDays(['MCP_AUDIT_RETENTION_DAYS' => '30']));
+    }
 }
