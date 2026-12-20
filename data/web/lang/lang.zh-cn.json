@@ -591,8 +591,7 @@
         "dns_records_docs": "请同时也参考这个<a target=\"_blank\" href=\"https://docs.mailcow.email/getstarted/prerequisite-dns\">文档</a>.",
         "dns_records_name": "名称",
         "dns_records_status": "当前状态",
-        "dns_records_type": "类型",
-        "optional": "此记录是可选的。"
+        "dns_records_type": "类型"
     },
     "edit": {
         "acl": "ACL (许可)",
