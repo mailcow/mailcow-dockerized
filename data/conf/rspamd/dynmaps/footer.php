@@ -40,11 +40,11 @@ if (!function_exists('getallheaders'))  {
 // Read headers
 $headers = getallheaders();
 // Get Domain
-$domain = $headers['Domain'];
+$domain = $headers['Domain'] ?? '';
 // Get Username
-$username = $headers['Username'];
+$username = $headers['Username'] ?? '';
 // Get From
-$from = $headers['From'];
+$from = $headers['From'] ?? '';
 // define empty footer
 $empty_footer = json_encode(array(
   'html' => '',
@@ -78,11 +78,15 @@ try {
   $footer = $stmt->fetch(PDO::FETCH_ASSOC);
 
   // check if the sender is excluded
-  if (in_array($from, json_decode($footer['mbox_exclude']))){
-    $footer = false;
-  }
-  if (in_array($domain, json_decode($footer['alias_domain_exclude']))){
-    $footer = false;
+  if (!empty($footer)){
+    $mbox_exclude = json_decode((string)$footer['mbox_exclude'], true);
+    $alias_domain_exclude = json_decode((string)$footer['alias_domain_exclude'], true);
+    if (is_array($mbox_exclude) && in_array($from, $mbox_exclude)){
+      $footer = false;
+    }
+    elseif (is_array($alias_domain_exclude) && in_array($domain, $alias_domain_exclude)){
+      $footer = false;
+    }
   }
   if (empty($footer)){
     echo $empty_footer;
@@ -101,7 +105,7 @@ try {
     $custom_attributes = (object)array();
   }
 }
-catch (Exception $e) {
+catch (Throwable $e) {
   error_log("FOOTER: " . $e->getMessage() . PHP_EOL);
   http_response_code(502);
   exit;
