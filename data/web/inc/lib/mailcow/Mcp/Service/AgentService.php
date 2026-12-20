@@ -7,6 +7,7 @@ namespace Mailcow\Mcp\Service;
 use Mailcow\Core\AccessDenied;
 use Mailcow\Core\Context;
 use Mailcow\Core\UserError;
+use Mailcow\Dovecot\Service\DovecotService;
 use Mailcow\Mcp\Model\AuditEntry;
 use Mailcow\Mcp\Model\Grant;
 use Mailcow\Mcp\Model\McpClient;
@@ -24,7 +25,7 @@ class AgentService
     public const AUDIT_LIMIT = 1000;
 
     public function __construct(private McpClientRepository $clients, private AuditRepository $audit, private Context $context,
-        private ?string $remoteIp = null, private ?GrantRepository $grants = null)
+        private ?string $remoteIp = null, private ?GrantRepository $grants = null, private ?DovecotService $dovecot = null)
     {
     }
 
@@ -35,7 +36,8 @@ class AgentService
     }
 
     /**
-     * Ends the sessions of an agent for the own mailbox and logs it.
+     * Ends the sessions of an agent for the own mailbox and logs it. Also drops the mailbox from Dovecot's auth cache,
+     * which would otherwise accept a mail login the agent got before for up to auth_cache_ttl.
      *
      * @throws UserError access_denied, mcp_client_unknown
      */
@@ -44,6 +46,7 @@ class AgentService
         $this->requireMailboxUser();
         $client = $this->clients->find($clientId) ?? throw new UserError('mcp_client_unknown', [$clientId]);
         $this->clients->revokeUser($clientId, (string)$this->context->username);
+        self::flushAuthCache($this->dovecot, [(string)$this->context->username]);
         $this->log($client, AuditEntry::EVENT_DISCONNECT, 'Disconnected in the mailcow UI');
         return $client;
     }
@@ -103,5 +106,15 @@ class AgentService
         $entry->summary = $summary;
         $entry->remoteIp = $this->remoteIp;
         $this->audit->add($entry);
+    }
+
+    /** Best effort: the tokens are gone either way, a cached login then ends with auth_cache_ttl */
+    public static function flushAuthCache(?DovecotService $dovecot, array $usernames): void
+    {
+        try {
+            $dovecot?->flushAuthCache($usernames);
+        } catch (\Throwable $e) {
+            error_log('MCP: could not flush the Dovecot auth cache: ' . $e->getMessage());
+        }
     }
 }

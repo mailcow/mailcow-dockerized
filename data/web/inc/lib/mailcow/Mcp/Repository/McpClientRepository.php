@@ -89,6 +89,15 @@ class McpClientRepository extends Repository
         });
     }
 
+    /** @return string[] the mailboxes that hold a code or token of the client */
+    public function usersOf(string $clientId): array
+    {
+        return $this->query("SELECT `user_id` FROM `oauth_access_tokens` WHERE `client_id` = :a
+            UNION SELECT `user_id` FROM `oauth_refresh_tokens` WHERE `client_id` = :r
+            UNION SELECT `user_id` FROM `oauth_authorization_codes` WHERE `client_id` = :c",
+            ['a' => $clientId, 'r' => $clientId, 'c' => $clientId])->fetchAll(PDO::FETCH_COLUMN);
+    }
+
     /** Deletes the client with all its codes and tokens: every session of the client ends at once */
     public function delete(string $clientId): void
     {
