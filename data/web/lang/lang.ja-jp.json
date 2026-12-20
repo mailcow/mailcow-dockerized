@@ -554,8 +554,7 @@
         "dns_records_docs": "<a target=\"_blank\" href=\"https://docs.mailcow.email/getstarted/prerequisite-dns\">ドキュメント</a>も参照してください。",
         "dns_records_name": "名前",
         "dns_records_status": "現在の状態",
-        "dns_records_type": "タイプ",
-        "optional": "このレコードは任意です。"
+        "dns_records_type": "タイプ"
     },
     "edit": {
         "acl": "ACL（権限）",
