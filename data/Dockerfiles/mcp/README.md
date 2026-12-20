@@ -31,6 +31,10 @@ Notes for existing installations (they apply with `SKIP_MCP=y` too):
 - If you attach nginx-mailcow to further Docker networks (a reverse proxy network, for example), containers there
   reach port 9083 of nginx and, with `SKIP_MCP=n`, the forwarded ports 993 and 592. All three require a valid MCP
   token or mail login.
+- Postfix gets a new port (592, `master.cf`) and php-fpm new code. `update.sh` stops and starts the whole stack,
+  so nothing else is needed there. After a manual `git pull` and `docker compose up -d --remove-orphans`, also run
+  `docker compose restart postfix-mailcow php-fpm-mailcow`: neither container is recreated, so Postfix would not
+  listen on 592 (agents could not send) and php-fpm could keep running cached code.
 
 ## How agents log in
 

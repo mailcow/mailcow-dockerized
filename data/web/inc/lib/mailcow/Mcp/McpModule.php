@@ -122,6 +122,8 @@ class McpModule
     /**
      * Whether the caller of the internal endpoint can be mcp-mailcow: an IPv4 address outside the mailcow network.
      * mcp-mailcow reaches nginx on a network of its own (mcp-network); containers on the mailcow network are refused.
+     * The Docker host also passes this check through the mcp-network bridge. That gives it nothing: every call needs a
+     * valid token, and the host controls all containers anyway.
      */
     public static function isInternalCaller(array $env, string $remoteAddr): bool
     {
