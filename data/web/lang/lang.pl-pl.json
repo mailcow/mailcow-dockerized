@@ -1269,8 +1269,7 @@
         "dns_records_docs": "Proszę skonsultuj również <a target=\"_blank\" href=\"https://docs.mailcow.email/getstarted/prerequisite-dns\">dokumnetację</a>.",
         "dns_records_name": "Nazwa",
         "dns_records_status": "Aktualny stan",
-        "dns_records_type": "Typ",
-        "optional": "Ten rekord jest opcjonalny."
+        "dns_records_type": "Typ"
     },
     "fido2": {
         "confirm": "Potwierdź",
