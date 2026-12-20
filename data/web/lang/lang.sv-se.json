@@ -459,8 +459,7 @@
         "dns_records_data": "Korrektdata",
         "dns_records_name": "Namn",
         "dns_records_status": "Nuvarande status",
-        "dns_records_type": "Typ",
-        "optional": "Detta uppslag är frivilligt."
+        "dns_records_type": "Typ"
     },
     "edit": {
         "active": "Aktiv",
