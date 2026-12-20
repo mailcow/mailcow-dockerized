@@ -110,8 +110,9 @@ class McpModule
     }
 
     /**
-     * The fixed address of mcp-mailcow on the mailcow network (docker-compose.yml). Only from this address does
-     * mailcowauth.php accept MCP access tokens as passwords, and only this address may call the internal endpoint.
+     * The fixed address of mcp-gateway-mailcow on the mailcow network (docker-compose.yml), mcp-mailcow's only way
+     * out of its own network. Only from this address does mailcowauth.php accept MCP mail logins, and only this
+     * address may call the internal endpoint.
      */
     public static function serverAddress(array $env): string
     {

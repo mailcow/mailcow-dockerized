@@ -2,11 +2,11 @@
 
 mcp-mailcow never sees user passwords and holds no credential of its own. For each tool call it exchanges the
 agent's access token at mailcow for a short-lived mail login of that mailbox (the token itself is never passed on)
-and logs in as the mailbox user with it. Dovecot asks mailcowauth.php, which accepts the login only from the fixed
-address of mcp-mailcow, only for the mailbox it was issued for and only while the agent is connected (SMTP also only
-if sending was permitted on the consent page). Every action runs as the mailbox, with its ACLs and quota. Mail is submitted to Postfix port 588
-with SMTP AUTH, so the sender checks of Postfix apply: an agent can only send from addresses the mailbox may send
-from. Connections use IPv4, the address mailcow knows mcp-mailcow by.
+and logs in as the mailbox user with it. Both go through mcp-gateway-mailcow, the only way out of mcp-mailcow's
+network. Dovecot asks mailcowauth.php, which accepts the login only from the fixed address of the gateway, only for
+the mailbox it was issued for and only while the agent is connected (SMTP also only if sending was permitted on the
+consent page). Every action runs as the mailbox, with its ACLs and quota. Mail is submitted to Postfix port 592 with
+SMTP AUTH, so the sender checks of Postfix apply: an agent can only send from addresses the mailbox may send from.
 
 All functions block: call them through anyio.to_thread.
 """
@@ -55,7 +55,7 @@ class MailboxError(Exception):
 
 
 def _tls_context() -> ssl.SSLContext:
-    # Internal connection on the mailcow network: the certificate is issued for MAILCOW_HOSTNAME, not "dovecot"
+    # Internal connection through mcp-gateway-mailcow: the certificate is issued for MAILCOW_HOSTNAME, not "mcp-gateway"
     ctx = ssl.create_default_context()
     ctx.check_hostname = False
     ctx.verify_mode = ssl.CERT_NONE
@@ -576,7 +576,7 @@ def _size(part: Message) -> int:
 
 
 def _connect_ipv4(host: str, port: int, timeout: float | None) -> socket.socket:
-    """TCP connection over IPv4 only: mailcowauth.php accepts mail logins only from the fixed IPv4 address of mcp-mailcow"""
+    """TCP connection over IPv4 only: the gateway forwards IPv4, mcp-network has no IPv6"""
     error: OSError | None = None
     for family, kind, proto, _, address in socket.getaddrinfo(host, port, socket.AF_INET, socket.SOCK_STREAM):
         sock = socket.socket(family, kind, proto)
@@ -897,7 +897,9 @@ class Mailbox:
     # Sending
 
     def send(self, to: list[str], subject: str, body: str, cc: list[str] | None = None, bcc: list[str] | None = None,
-             reply_to_folder: str | None = None, reply_to_uid: int | None = None, from_address: str | None = None) -> dict[str, Any]:
+             reply_to_folder: str | None = None, reply_to_uid: int | None = None, from_address: str | None = None,
+             mark_answered: bool = False) -> dict[str, Any]:
+        """mark_answered: flag the original of a reply as answered once the mail is sent (a change to the mailbox)"""
         to = [a for a in (to or []) if a and a.strip()]
         cc = [a for a in (cc or []) if a and a.strip()]
         bcc = [a for a in (bcc or []) if a and a.strip()]
@@ -920,7 +922,7 @@ class Mailbox:
 
         with self.imap() as conn:
             if reply_to_uid is not None:
-                self._select(conn, reply_to_folder or "INBOX", readonly=False)
+                self._select(conn, reply_to_folder or "INBOX", readonly=True)
                 original = _parse(self._fetch_raw(conn, reply_to_uid, "HEADER"))
                 # only well-formed message ids of the original (a sender can put anything in these headers)
                 parent_id = _MESSAGE_ID.findall(_header(original, "Message-ID"))[:1]
@@ -931,7 +933,6 @@ class Mailbox:
                     subject = _header(original, "Subject")[:500]
                     if not re.match(r"(?i)^(re|aw|sv):", subject):
                         subject = "Re: " + subject
-                conn.uid("STORE", str(reply_to_uid), "+FLAGS.SILENT", "(\\Answered)")
             msg["Subject"] = subject
             msg.set_content(body)
 
@@ -956,6 +957,15 @@ class Mailbox:
                 except smtplib.SMTPException as exc:
                     raise MailboxError(f"Sending failed: {exc}") from exc
 
+            marked_answered = False
+            if reply_to_uid is not None and mark_answered:
+                try:
+                    self._select(conn, reply_to_folder or "INBOX", readonly=False)
+                    self._ok(conn.uid("STORE", str(reply_to_uid), "+FLAGS.SILENT", "(\\Answered)"), "Flagging the original")
+                    marked_answered = True
+                except (MailboxError, imaplib.IMAP4.error):
+                    pass
+
             saved_to = None
             try:
                 sent = self._special(conn, "\\Sent", ("Sent", "Sent Items", "Sent Messages", "Gesendet"))
@@ -970,4 +980,5 @@ class Mailbox:
             "accepted": [r for r in envelope if r not in refused],
             "refused": sorted(refused),
             "saved_to": saved_to,
+            "marked_answered": marked_answered,
         }

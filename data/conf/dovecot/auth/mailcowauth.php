@@ -87,7 +87,7 @@ if ($isMcpRequest) {
     // the login never works from any other address
     $return['extra'] = 'allow_real_nets=' . $post['real_rip'] . '/32';
   } else {
-    // No password logins from mcp-mailcow and no fail2ban event for its address: a refused login is not a guessed password
+    // No password logins through the MCP gateway and no fail2ban event for its address: a refused login is not a guessed password
     $denied = true;
   }
 }

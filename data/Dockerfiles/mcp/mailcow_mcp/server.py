@@ -246,7 +246,7 @@ def build_server(config: Config, internal: InternalApi | None = None) -> Mailcow
         subject: Annotated[str, Field(description="Subject; may be empty for a reply (then Re: + original subject)")] = "",
         cc: list[str] | None = None,
         bcc: list[str] | None = None,
-        reply_to_uid: Annotated[int | None, Field(ge=1, description="UID of the message this replies to (threading headers, answered flag)")] = None,
+        reply_to_uid: Annotated[int | None, Field(ge=1, description="UID of the message this replies to (threading headers; answered flag if changing email is permitted)")] = None,
         reply_to_folder: Annotated[str | None, Field(description="Folder of reply_to_uid, default INBOX")] = None,
         from_address: Annotated[str | None, Field(description="Sender address; must be one the mailbox may send as (default: the mailbox)")] = None,
     ) -> dict[str, Any]:
@@ -269,8 +269,10 @@ def build_server(config: Config, internal: InternalApi | None = None) -> Mailcow
             if not (token.claims or {}).get("smtp_access"):
                 raise MailboxError("The mailbox has no SMTP access")
             mailbox = await mailbox_of(token)
+            # flagging the original as answered changes the mailbox: only with "change email" permitted
+            mark_answered = (token.claims or {}).get("modify") is True
             return await anyio.to_thread.run_sync(lambda: mailbox.send(
-                to, subject, body, cc, bcc, reply_to_folder, reply_to_uid, from_address))
+                to, subject, body, cc, bcc, reply_to_folder, reply_to_uid, from_address, mark_answered))
         return await run(ctx, KIND_MAILBOX, "send_email", summary, work, lambda r: f"from {r['from']}; accepted: {', '.join(r['accepted']) or 'none'}"
                          + (f"; refused: {', '.join(r['refused'])}" if r["refused"] else ""))
 

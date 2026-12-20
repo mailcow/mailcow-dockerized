@@ -73,6 +73,15 @@ class AgentServiceTest extends TestCase
         (new AgentService($this->clients, $this->audit, FakeContext::user(), null, null, $dovecot))->disconnect('mcp-abc');
     }
 
+    public function testConsentFlushesTheAuthCacheOfTheMailbox(): void
+    {
+        $this->clients->method('find')->willReturn(self::client());
+        $dovecot = $this->createMock(DovecotService::class);
+        $dovecot->expects($this->once())->method('flushAuthCache')->with(['user@example.org']);
+        (new AgentService($this->clients, $this->audit, FakeContext::user(), null, $this->createMock(GrantRepository::class), $dovecot))
+            ->recordConnect('mcp-abc', new Grant(true, false));
+    }
+
     public function testDisconnectSucceedsWhenTheCacheCannotBeFlushed(): void
     {
         $this->clients->method('find')->willReturn(self::client());

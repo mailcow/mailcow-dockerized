@@ -14,4 +14,11 @@ def test_base_url_matches_the_php_issuer():
 
 
 def test_api_url_follows_the_https_port():
-    assert Config.from_env({"HTTPS_PORT": "8443"}).api_url == "https://nginx:8443/api/v1"
+    assert Config.from_env({"HTTPS_PORT": "8443"}).api_url == "https://mcp-gateway:8443/api/v1"
+
+
+def test_everything_goes_through_the_gateway():
+    config = Config.from_env({})
+    assert (config.imap_host, config.imap_port, config.smtp_host, config.smtp_port) == ("mcp-gateway", 993, "mcp-gateway", 592)
+    assert config.internal_url == "https://mcp-gateway:9083/"
+    assert config.api_url == "https://mcp-gateway:443/api/v1"

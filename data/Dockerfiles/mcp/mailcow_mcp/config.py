@@ -25,13 +25,15 @@ def base_url_from_env(env: dict[str, str]) -> str:
 class Config:
     enabled: bool
     base_url: str
-    # mcp-mailcow logs in to Dovecot and Postfix with the user's MCP access token (no master login, no database)
-    imap_host: str = "dovecot"
+    # Everything goes through mcp-gateway-mailcow, the only other container on mcp-mailcow's network: Dovecot (IMAPS),
+    # Postfix (port 592, SMTP AUTH only), the internal endpoint and the mailcow API. mcp-mailcow logs in to Dovecot
+    # and Postfix as the user with a short-lived mail login (no master login, no database).
+    imap_host: str = "mcp-gateway"
     imap_port: int = 993
-    smtp_host: str = "postfix"
-    smtp_port: int = 588
-    internal_url: str = "https://nginx:9083/"
-    api_url: str = "https://nginx:443/api/v1"
+    smtp_host: str = "mcp-gateway"
+    smtp_port: int = 592
+    internal_url: str = "https://mcp-gateway:9083/"
+    api_url: str = "https://mcp-gateway:443/api/v1"
     api_host_header: str = ""
     max_body_chars: int = 50000
     max_read_bytes: int = 25 * 1048576
@@ -58,8 +60,8 @@ class Config:
             # SKIP_MCP unset means skipped: the MCP server is opt-in
             enabled=not _yes(env.get("SKIP_MCP", "y")),
             base_url=base_url_from_env(env),
-            internal_url=(env.get("MCP_INTERNAL_URL") or "https://nginx:9083/"),
-            api_url=(env.get("MCP_MAILCOW_API_URL") or f"https://nginx:{https_port}/api/v1").rstrip("/"),
+            internal_url=(env.get("MCP_INTERNAL_URL") or "https://mcp-gateway:9083/"),
+            api_url=(env.get("MCP_MAILCOW_API_URL") or f"https://mcp-gateway:{https_port}/api/v1").rstrip("/"),
             api_host_header=(env.get("MAILCOW_HOSTNAME") or "").strip(),
             max_read_bytes=as_int("MCP_MAX_READ_MB", 25, 1) * 1048576,
             log_level=(env.get("MCP_LOG_LEVEL") or "INFO").upper(),

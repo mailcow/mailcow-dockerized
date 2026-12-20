@@ -21,7 +21,7 @@ MCP_MAX_READ_MB=25
 ```
 
 Then `docker compose up -d`. The nginx image must contain the `bootstrap.py` of this version. The address
-`IPV4_NETWORK.247` is reserved for mcp-mailcow.
+`IPV4_NETWORK.247` is reserved for mcp-gateway-mailcow.
 
 ## How agents log in
 
@@ -62,23 +62,31 @@ mcp-mailcow holds nothing that opens a mailbox by itself: no Dovecot master logi
 - It never passes the agent's access token on (MCP authorization spec: no token passthrough). For each tool call it
   exchanges the token at mailcow for a short-lived mail login of that mailbox (a random secret, valid 5 minutes,
   stored as a hash in Redis) and logs in to Dovecot (IMAP) and Postfix (SMTP AUTH) as the mailbox user with it.
-  `mailcowauth.php` accepts such a login only from the fixed address of mcp-mailcow (`IPV4_NETWORK.247`), only for
-  the mailbox it was issued for, and only while the mailbox still holds a valid token of the same agent (the mailbox
-  and domain active, IMAP access). SMTP also needs SMTP access and "send mail" permitted on the consent page. Other
-  services (POP3, Sieve, ...) are refused, and so are passwords and access tokens from that address. The result
-  carries `allow_real_nets`, so Dovecot's auth cache cannot let a login in from any other address either.
+  `mailcowauth.php` accepts such a login only from the fixed address of the MCP gateway (`IPV4_NETWORK.247`, below),
+  only for the mailbox it was issued for, and only while the mailbox still holds a valid token of the same agent
+  (the mailbox and domain active, IMAP access). SMTP also needs SMTP access and "send mail" permitted on the consent
+  page. Other services (POP3, Sieve, ...) are refused, and so are passwords and access tokens from that address. The
+  result carries `allow_real_nets`, so Dovecot's auth cache cannot let a login in from any other address either.
 - Token checks, the exchange, audit log entries and `get_my_account` go through an internal endpoint of mailcow,
   the authorization server that issued the token (nginx port 9083, PHP in `data/conf/phpfpm/mcp-internal`, only
   reachable from the same fixed address). Every call carries the caller's token and mailcow looks everything up from
   it, never from a user name mcp-mailcow sends.
+- mcp-mailcow is not on the mailcow network, where several services trust every container (FastCGI of php-fpm,
+  dockerapi, SOGo's login header, Postfix relaying for `mynetworks`, LMTP). It sits alone with `mcp-gateway-mailcow`
+  on an internal network (`mcp-network`, no route anywhere else). The gateway (mailcow's nginx image, TCP forwarding
+  only, `data/conf/mcp-gateway`) holds the fixed address `IPV4_NETWORK.247` on the mailcow network and forwards
+  exactly: IMAPS to Dovecot, SMTP to Postfix port 592 (login required, no trusted networks), the internal endpoint
+  and the mailcow API (nginx), and `/mcp` from nginx to mcp-mailcow. Other containers cannot borrow the gateway's
+  address: it refuses connections from the mailcow network on these ports.
 
 A bug in mcp-mailcow, or a compromised container, can therefore reach only the mailboxes whose agents are calling it
 with live tokens, with what those users permitted, and not every mailbox on the server. Disconnecting an agent, or
-an admin deleting it, ends its access at once: mailcow also drops the mailbox from Dovecot's auth cache. When the
-tokens only expire, a mail login Dovecot has already verified stays usable by mcp-mailcow until the cache entry
-expires (`auth_cache_ttl`, 5 minutes). The same cache honours a mailbox password that was verified from another
-address within those 5 minutes, which helps only someone who knows the password anyway. mcp-mailcow, like every
-container on the mailcow network, is in Postfix's `mynetworks`.
+an admin deleting it, ends its access at once: mailcow also drops the mailbox from Dovecot's auth cache (as does
+connecting it again, so a changed permission applies at once). When the tokens only expire, a mail login Dovecot has
+already verified stays usable by mcp-mailcow until the cache entry expires (`auth_cache_ttl`, 5 minutes). The same
+cache honours a mailbox password that was verified from another address within those 5 minutes, which helps only
+someone who knows the password anyway. "Change mail" is enforced by mcp-mailcow: a mail login has the IMAP rights of
+the mailbox, so a compromised mcp-mailcow can change mail in the mailboxes it holds a login for.
 
 ## Tools
 
@@ -86,7 +94,8 @@ Mailbox users: `list_folders`, `search_emails`, `read_email` and `get_my_account
 `mark_emails`, `delete_emails`, `create_folder` and `read_email` with `mark_as_read` only with "change mail"
 permitted; `send_email` only with "send mail" permitted (also enforced by `mailcowauth.php` at the SMTP login).
 An agent sees only the tools it may use. Mail is sent via SMTP submission as the user, so all mailcow sender
-restrictions apply.
+restrictions apply. A reply flags the original as answered only after it was sent and only with "change mail"
+permitted.
 
 API keys: `server_status`, `list_domains`, `list_mailboxes`, `get_mailbox`, `list_aliases`, `get_logs`,
 `get_mail_queue`, `create_mailbox`, `set_mailbox_active`, `create_alias`, `delete_alias` (read-only keys can

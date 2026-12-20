@@ -24,6 +24,7 @@ OTHER_IP_KEY = "OTHERI-123456-ABCDEF-123456-ABCDEF"
 ANY_IP_KEY = "ANYIPK-123456-ABCDEF-123456-ABCDEF"
 READ_ONLY_TOKEN = "d" * 40
 MODIFY_TOKEN = "e" * 40
+SEND_TOKEN = "f" * 40
 MODIFY_TOOLS = {"move_emails", "mark_emails", "delete_emails", "create_folder"}
 
 
@@ -48,6 +49,8 @@ class FakeInternal:
             return {**mailbox, "permissions": {"read": True, "modify": False, "send": False}}
         if token == MODIFY_TOKEN:
             return {**mailbox, "permissions": {"read": True, "modify": True, "send": False}}
+        if token == SEND_TOKEN:
+            return {**mailbox, "permissions": {"read": True, "modify": False, "send": True}}
         keys = {API_KEY: (3, "ro", "ops", "192.0.2.1, 198.51.100.0/24"), OTHER_IP_KEY: (4, "rw", "elsewhere", "203.0.113.7"),
                 ANY_IP_KEY: (5, "ro", "anywhere", None)}
         if token in keys:
@@ -76,7 +79,7 @@ class FakeInternal:
         return "login-for-" + token[:4]
 
     async def account(self, token: str) -> dict[str, Any]:
-        assert token in (USER_TOKEN, NO_SMTP_TOKEN, READ_ONLY_TOKEN, MODIFY_TOKEN)
+        assert token in (USER_TOKEN, NO_SMTP_TOKEN, READ_ONLY_TOKEN, MODIFY_TOKEN, SEND_TOKEN)
         return {"address": "alice@example.org", "name": "Alice", "domain": "example.org", "quota_bytes": 1024,
                 "created": "2026-01-01", "aliases": ["a@example.org"], "may_send_as": []}
 
@@ -105,6 +108,7 @@ class FakeMailbox:
         return {"folder": args[0], "total_matches": 1, "returned": 1, "messages": [{"uid": 7, "subject": "secret plans"}]}
 
     def send(self, to, subject, body, cc=None, bcc=None, *rest):
+        FakeMailbox.calls.append(("send", self.username, rest[-1] if len(rest) == 4 else None))
         # as Mailbox.send: the envelope holds the parsed addresses
         accepted = [parse_address(a, "address") for a in (to or []) + (cc or []) + (bcc or [])]
         return {"message_id": "<x@example.org>", "from": self.username, "accepted": accepted, "refused": [], "saved_to": "Sent"}
@@ -416,3 +420,14 @@ def test_malformed_tokens_are_not_sent_to_mailcow(env):
     assert rpc(client, "not a token!", "tools/list").status_code == 401
     assert rpc(client, "x" * 300, "tools/list").status_code == 401
     assert len(db.introspected) == before
+
+
+def test_reply_flags_the_original_only_with_change_permitted(env):
+    client, _ = env
+    FakeMailbox.calls.clear()
+    for token in (SEND_TOKEN, USER_TOKEN):
+        result = rpc(client, token, "tools/call", {"name": "send_email", "arguments": {
+            "to": ["bob@example.org"], "body": "ok", "reply_to_uid": 7}}).json()["result"]
+        assert not result.get("isError")
+    # the last positional argument of Mailbox.send is mark_answered
+    assert [c for c in FakeMailbox.calls if c[0] == "send"] == [("send", "alice@example.org", False), ("send", "alice@example.org", True)]
