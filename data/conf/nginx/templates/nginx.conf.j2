@@ -9,6 +9,37 @@ events {
     worker_connections  1024;
 }
 
+{# nginx images without SKIP_MCP in bootstrap.py render no MCP routes #}
+{% if SKIP_MCP is defined and not SKIP_MCP %}
+# mcp-mailcow is not on the mailcow network. It shares an internal network (mcp-network) with nginx only, and
+# nginx forwards exactly these two ports for it. Dovecot and Postfix see the fixed address of nginx
+# (IPV4_NETWORK.247), from which mailcowauth.php accepts MCP mail logins and nothing else.
+# Plain TCP forwarding: TLS runs end to end between mcp-mailcow and the service.
+stream {
+    # Resolved per connection: nginx starts while Dovecot or Postfix are down. IPv4 only: they must see the
+    # fixed IPv4 address of nginx.
+    resolver 127.0.0.11 valid=10s ipv6=off;
+    proxy_connect_timeout 10s;
+
+    # IMAPS. Not for containers on the mailcow network: they must not borrow the address of nginx.
+    server {
+        listen 993;
+        deny {{ IPV4_NETWORK }}.0/24;
+        allow all;
+        set $mcp_imap dovecot:993;
+        proxy_pass $mcp_imap;
+    }
+    # Postfix port for mcp-mailcow: login required, no trusted networks (master.cf)
+    server {
+        listen 592;
+        deny {{ IPV4_NETWORK }}.0/24;
+        allow all;
+        set $mcp_smtp postfix:592;
+        proxy_pass $mcp_smtp;
+    }
+}
+{% endif %}
+
 
 http {
     include /etc/nginx/mime.types;
@@ -138,11 +169,16 @@ http {
     }
     {% endfor %}
 
+    # The three internal servers below listen on the address of nginx on the mailcow network only. mcp-mailcow,
+    # which shares its own network (mcp-network) with nginx, cannot reach them.
+
     # rspamd dynmaps:
     server {
-        listen 8081;
+        listen {{ IPV4_NETWORK }}.247:8081;
         {% if ENABLE_IPV6 %}
         listen [::]:8081;
+        # mcp-network has no IPv6, but its interfaces may have link-local addresses
+        deny fe80::/10;
         {%endif%}
         index index.php index.html;
         server_name _;
@@ -163,7 +199,7 @@ http {
 
     # rspamd meta_exporter:
     server {
-        listen 9081;
+        listen {{ IPV4_NETWORK }}.247:9081;
         index index.php index.html;
         server_name _;
         error_log  /var/log/nginx/error.log;
@@ -183,7 +219,7 @@ http {
     }
 
     server {
-        listen 9082 ssl http2;
+        listen {{ IPV4_NETWORK }}.247:9082 ssl http2;
 
         ssl_certificate /etc/ssl/mail/cert.pem;
         ssl_certificate_key /etc/ssl/mail/key.pem;
@@ -205,7 +241,8 @@ http {
         }
     }
 
-    # Internal endpoint of mcp-mailcow (token checks, audit log, account details), only for its fixed address.
+    # Internal endpoint of mcp-mailcow (token checks, mail logins, audit log, account details). mcp-mailcow reaches
+    # it on mcp-network; containers on the mailcow network are refused.
     # No real_ip here: REMOTE_ADDR is the connecting container, which index.php checks again.
     server {
         listen 9083 ssl;
@@ -217,8 +254,8 @@ http {
         error_log  /var/log/nginx/error.log;
         access_log /var/log/nginx/access.log;
         client_max_body_size 64k;
-        allow {{ IPV4_NETWORK }}.247;
-        deny all;
+        deny {{ IPV4_NETWORK }}.0/24;
+        allow all;
         location = / {
             fastcgi_pass {{ PHPFPMHOST }}:9001;
             include fastcgi_params;

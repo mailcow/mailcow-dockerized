@@ -25,8 +25,8 @@ def run(coro):
     return anyio.run(lambda: coro)
 
 
-def test_defaults_to_the_internal_endpoint_through_the_gateway():
-    assert CONFIG.internal_url == "https://mcp-gateway:9083/"
+def test_defaults_to_the_internal_endpoint_of_nginx():
+    assert CONFIG.internal_url == "https://nginx:9083/"
 
 
 def test_introspect_sends_token_and_client_ip():

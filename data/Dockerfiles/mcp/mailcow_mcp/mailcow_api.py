@@ -1,7 +1,7 @@
 """mailcow API client for the admin tools (kind "api" tokens: the caller's own API key).
 
 mailcow checks the key itself on every call (active, read-only/read-write, IP allow list). The client IP
-nginx saw is passed on in X-Forwarded-For, which nginx trusts from the mailcow network, so the IP allow
+nginx saw is passed on in X-Forwarded-For, which nginx trusts from private networks, so the IP allow
 list of the key applies to the real client and not to mcp-mailcow.
 """
 

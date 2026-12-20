@@ -52,8 +52,8 @@ submission inet n       -       n       -       -       smtpd
   -o cleanup_service_name=smtp_sender_cleanup
   -o syslog_name=postfix/sogo
 
-# used by mcp-mailcow, reached only through mcp-gateway-mailcow: every client logs in (an MCP mail login, see
-# mailcowauth.php), and no network is trusted, not even the gateway's address on the mailcow network
+# used by mcp-mailcow, which reaches it only through nginx (stream block in nginx.conf.j2): every client logs in
+# (an MCP mail login, see mailcowauth.php), and no network is trusted, not even the address of nginx
 592 inet n      -       n       -       -       smtpd
   -o mynetworks=
   -o smtpd_client_restrictions=permit_sasl_authenticated,reject

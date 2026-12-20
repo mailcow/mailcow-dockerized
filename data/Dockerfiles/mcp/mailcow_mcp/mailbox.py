@@ -2,8 +2,8 @@
 
 mcp-mailcow never sees user passwords and holds no credential of its own. For each tool call it exchanges the
 agent's access token at mailcow for a short-lived mail login of that mailbox (the token itself is never passed on)
-and logs in as the mailbox user with it. Both go through mcp-gateway-mailcow, the only way out of mcp-mailcow's
-network. Dovecot asks mailcowauth.php, which accepts the login only from the fixed address of the gateway, only for
+and logs in as the mailbox user with it. Both go through nginx, the only other container on mcp-mailcow's
+network. Dovecot asks mailcowauth.php, which accepts the login only from the fixed address of nginx, only for
 the mailbox it was issued for and only while the agent is connected (SMTP also only if sending was permitted on the
 consent page). Every action runs as the mailbox, with its ACLs and quota. Mail is submitted to Postfix port 592 with
 SMTP AUTH, so the sender checks of Postfix apply: an agent can only send from addresses the mailbox may send from.
@@ -55,7 +55,7 @@ class MailboxError(Exception):
 
 
 def _tls_context() -> ssl.SSLContext:
-    # Internal connection through mcp-gateway-mailcow: the certificate is issued for MAILCOW_HOSTNAME, not "mcp-gateway"
+    # Internal connection through nginx: the certificate is issued for MAILCOW_HOSTNAME, not "nginx"
     ctx = ssl.create_default_context()
     ctx.check_hostname = False
     ctx.verify_mode = ssl.CERT_NONE
@@ -576,7 +576,7 @@ def _size(part: Message) -> int:
 
 
 def _connect_ipv4(host: str, port: int, timeout: float | None) -> socket.socket:
-    """TCP connection over IPv4 only: the gateway forwards IPv4, mcp-network has no IPv6"""
+    """TCP connection over IPv4 only: nginx forwards IPv4, mcp-network has no IPv6"""
     error: OSError | None = None
     for family, kind, proto, _, address in socket.getaddrinfo(host, port, socket.AF_INET, socket.SOCK_STREAM):
         sock = socket.socket(family, kind, proto)
