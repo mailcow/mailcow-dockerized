@@ -166,8 +166,7 @@
         "dns_records_docs": "Παρακαλώ συμβουλευτείτε επίσης <a target=\"_blank\" href=\"https://docs.mailcow.email/getstarted/prerequisite-dns\">την τεκμηρίωση</a>.",
         "dns_records_name": "Όνομα",
         "dns_records_status": "Τρέχουσα κατάσταση",
-        "dns_records_type": "Τύπος",
-        "optional": "Αυτή η εγγραφή είναι προαιρετική."
+        "dns_records_type": "Τύπος"
     },
     "edit": {
         "acl": "ACL (Δικαίωμα)",
