@@ -546,8 +546,7 @@
         "dns_records_docs": "Si prega di consultare anche <a target=\"_blank\" href=\"https://docs.mailcow.email/getstarted/prerequisite-dns\">la documentazione</a>.",
         "dns_records_name": "Nome",
         "dns_records_status": "Stato attuale",
-        "dns_records_type": "Tipo",
-        "optional": "Questo record è facoltativo."
+        "dns_records_type": "Tipo"
     },
     "edit": {
         "active": "Attivo",
