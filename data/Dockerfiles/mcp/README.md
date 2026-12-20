@@ -93,6 +93,12 @@ mcp-mailcow holds nothing that opens a mailbox by itself: no Dovecot master logi
   The other internal ports of nginx (8081, 9081 and 9082: Rspamd maps, quarantine, `mailcowauth.php`) listen on
   `IPV4_NETWORK.247` only, which mcp-mailcow cannot reach: it has no route there and runs without capabilities.
 
+  One trust remains: nginx believes `X-Forwarded-For` from private networks, mcp-mailcow's included. mcp-mailcow
+  needs this to pass on the agent's address, so that an API key's IP allow list applies to the agent. A compromised
+  mcp-mailcow can therefore claim any client address on the web server: in logs and audit entries, against API key
+  allow lists (it still needs the key), and in failed logins that netfilter-mailcow bans. It gains no mail access
+  from this. Every container on the mailcow network can do the same today.
+
 A bug in mcp-mailcow, or a compromised container, can therefore reach only the mailboxes whose agents are calling it
 with live tokens, with what those users permitted, and not every mailbox on the server. Disconnecting an agent, or
 an admin deleting it, ends its access at once: mailcow also drops the mailbox from Dovecot's auth cache (as does
