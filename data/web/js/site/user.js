@@ -409,6 +409,10 @@ jQuery(function($){
             item.hosts = $.map(item.redirect_hosts || [], function(host) { return '<code>' + escapeHtml(host) + '</code>'; }).join(' ');
             item.connected = item.connected ? escapeHtml(item.connected) : '-';
             item.last_used = item.last_used ? escapeHtml(item.last_used) : '-';
+            var perms = item.permissions || {};
+            item.perms = '<span class="badge bg-secondary">' + lang.mcp_perm_read + '</span>' +
+              (perms.modify ? ' <span class="badge bg-warning text-dark">' + lang.mcp_perm_modify + '</span>' : '') +
+              (perms.send ? ' <span class="badge bg-danger">' + lang.mcp_perm_send + '</span>' : '');
             item.action = '<a href="#" data-action="delete_selected" data-id="single-mcp-agent" data-api-url="delete/mcp-agent" data-item="' +
               encodeURIComponent(item.client_id) + '" class="btn btn-xs btn-danger"><i class="bi bi-plug"></i> ' + lang.mcp_disconnect + '</a>';
           });
@@ -419,6 +423,7 @@ jQuery(function($){
         { title: '', data: null, searchable: false, orderable: false, defaultContent: '' },
         { title: lang.mcp_agent, data: 'name', defaultContent: '' },
         { title: lang.mcp_agent_returns_to, data: 'hosts', defaultContent: '' },
+        { title: lang.mcp_permissions, data: 'perms', defaultContent: '' },
         { title: lang.mcp_connected, data: 'connected', defaultContent: '' },
         { title: lang.mcp_last_used, data: 'last_used', defaultContent: '' },
         { title: lang.action, data: 'action', className: 'dt-sm-head-hidden dt-text-right', orderable: false, defaultContent: '' }
@@ -453,7 +458,7 @@ jQuery(function($){
             item.event_text = escapeHtml(events[item.event] || item.event);
             item.tool = item.tool ? '<code>' + escapeHtml(item.tool) + '</code>' : '';
             item.summary = escapeHtml(item.summary || '');
-            item.status_badge = '<span class="badge fs-7 ' + (badges[item.status] || 'bg-secondary') + '">' + escapeHtml(item.status) + '</span>';
+            item.status_badge = '<span class="badge ' + (badges[item.status] || 'bg-secondary') + '">' + escapeHtml(item.status) + '</span>';
             item.remote_ip = escapeHtml(item.remote_ip || '');
           });
           return data;

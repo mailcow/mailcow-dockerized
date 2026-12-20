@@ -8,8 +8,10 @@ use Mailcow\Core\AccessDenied;
 use Mailcow\Core\Context;
 use Mailcow\Core\UserError;
 use Mailcow\Mcp\Model\AuditEntry;
+use Mailcow\Mcp\Model\Grant;
 use Mailcow\Mcp\Model\McpClient;
 use Mailcow\Mcp\Repository\AuditRepository;
+use Mailcow\Mcp\Repository\GrantRepository;
 use Mailcow\Mcp\Repository\McpClientRepository;
 use Mailcow\Mcp\Service\AgentService;
 use Mailcow\Tests\Support\FakeContext;
@@ -89,6 +91,36 @@ class AgentServiceTest extends TestCase
         $service = $this->service(FakeContext::user());
         $service->recordConnect('other-app');
         $service->recordConnect('mcp-abc');
+    }
+
+    public function testRecordConnectStoresAndLogsThePermissions(): void
+    {
+        $grants = $this->createMock(GrantRepository::class);
+        $this->clients->method('find')->willReturnMap([['mcp-abc', self::client()], ['other-app', null]]);
+        $grants->expects($this->once())->method('save')->with('user@example.org', 'mcp-abc',
+            $this->callback(fn(Grant $g): bool => !$g->modify && $g->send));
+        $this->audit->expects($this->once())->method('add')->with($this->callback(fn(AuditEntry $e): bool =>
+            str_contains($e->summary, 'read, send')));
+        $service = new AgentService($this->clients, $this->audit, FakeContext::user(), null, $grants);
+        $service->recordConnect('other-app', new Grant(true, true));
+        $service->recordConnect('mcp-abc', new Grant(false, true));
+    }
+
+    public function testRecordConnectWithoutChoiceIsReadOnly(): void
+    {
+        $grants = $this->createMock(GrantRepository::class);
+        $this->clients->method('find')->willReturn(self::client());
+        $grants->expects($this->once())->method('save')->with('user@example.org', 'mcp-abc',
+            $this->callback(fn(Grant $g): bool => !$g->modify && !$g->send));
+        (new AgentService($this->clients, $this->audit, FakeContext::user(), null, $grants))->recordConnect('mcp-abc');
+    }
+
+    public function testAdminsRecordNoGrant(): void
+    {
+        $grants = $this->createMock(GrantRepository::class);
+        $this->clients->method('find')->willReturn(self::client());
+        $grants->expects($this->never())->method('save');
+        (new AgentService($this->clients, $this->audit, FakeContext::admin(), null, $grants))->recordConnect('mcp-abc', new Grant(true, true));
     }
 
     public function testUsersReadOnlyTheirOwnAuditLog(): void

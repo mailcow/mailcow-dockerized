@@ -1,9 +1,12 @@
 """Mailbox access for one mailcow user: IMAP (Dovecot) and SMTP submission (Postfix), both as the user.
 
-mcp-mailcow never sees user passwords. It logs in with the Dovecot master user (user*master, the same
-mechanism SOGo uses for sieve), so every action runs as the mailbox, with its ACLs and quota. Mail is
-submitted to Postfix port 588 (the port SOGo sends through), so the sender checks of Postfix apply:
-an agent can only send from addresses the mailbox may send from.
+mcp-mailcow never sees user passwords and holds no credential of its own. For each tool call it exchanges the
+agent's access token at mailcow for a short-lived mail login of that mailbox (the token itself is never passed on)
+and logs in as the mailbox user with it. Dovecot asks mailcowauth.php, which accepts the login only from the fixed
+address of mcp-mailcow, only for the mailbox it was issued for and only while the agent is connected (SMTP also only
+if sending was permitted on the consent page). Every action runs as the mailbox, with its ACLs and quota. Mail is submitted to Postfix port 588
+with SMTP AUTH, so the sender checks of Postfix apply: an agent can only send from addresses the mailbox may send
+from. Connections use IPv4, the address mailcow knows mcp-mailcow by.
 
 All functions block: call them through anyio.to_thread.
 """
@@ -26,6 +29,7 @@ import logging
 import quopri
 import re
 import smtplib
+import socket
 import ssl
 import sys
 import threading
@@ -571,38 +575,47 @@ def _size(part: Message) -> int:
     return len(payload)
 
 
-class MasterCredentials:
-    def __init__(self, config: Config):
-        self._config = config
-
-    def get(self) -> tuple[str, str]:
-        """(master login, password): DOVECOT_MASTER_USER/_PASS of mailcow.conf, else the random master of dovecot-mailcow."""
-        if self._config.master_user and self._config.master_pass:
-            return f"{self._config.master_user}@mailcow.local", self._config.master_pass
+def _connect_ipv4(host: str, port: int, timeout: float | None) -> socket.socket:
+    """TCP connection over IPv4 only: mailcowauth.php accepts mail logins only from the fixed IPv4 address of mcp-mailcow"""
+    error: OSError | None = None
+    for family, kind, proto, _, address in socket.getaddrinfo(host, port, socket.AF_INET, socket.SOCK_STREAM):
+        sock = socket.socket(family, kind, proto)
         try:
-            with open(self._config.master_creds_file, encoding="utf-8") as fh:
-                user, password = fh.readline().strip().split(":", 1)
-        except (OSError, ValueError) as exc:
-            raise MailboxError("Mailbox access is not available yet (no Dovecot master credentials), try again later") from exc
-        return user.strip(), password.strip()
+            sock.settimeout(timeout)
+            sock.connect(address)
+            return sock
+        except OSError as exc:
+            error = exc
+            sock.close()
+    raise error or OSError(f"{host} has no IPv4 address")
+
+
+class _IMAP4(imaplib.IMAP4_SSL):
+    def _create_socket(self, timeout):  # type: ignore[override]
+        return self.ssl_context.wrap_socket(_connect_ipv4(self.host, self.port, timeout), server_hostname=self.host)
+
+
+class _SMTP(smtplib.SMTP):
+    def _get_socket(self, host, port, timeout):  # type: ignore[override]
+        return _connect_ipv4(host, port, timeout)
 
 
 class Mailbox:
-    def __init__(self, config: Config, username: str, display_name: str = ""):
+    def __init__(self, config: Config, username: str, login: str, display_name: str = ""):
         self._config = config
         self.username = username
         self.display_name = display_name
-        self._creds = MasterCredentials(config)
+        # Short-lived mail login from mailcow (InternalApi.exchange): the password of the IMAP and SMTP login
+        self._login = login
 
     # IMAP
 
     @contextlib.contextmanager
     def imap(self) -> Iterator[imaplib.IMAP4_SSL]:
-        master, password = self._creds.get()
-        conn = imaplib.IMAP4_SSL(self._config.imap_host, self._config.imap_port, ssl_context=_tls_context(), timeout=30)
+        conn = _IMAP4(self._config.imap_host, self._config.imap_port, ssl_context=_tls_context(), timeout=30)
         try:
             try:
-                conn.login(f"{self.username}*{master}", password)
+                conn.login(self.username, self._login)
             except imaplib.IMAP4.error as exc:
                 raise MailboxError("Login to the mailbox failed") from exc
             yield conn
@@ -922,13 +935,16 @@ class Mailbox:
             msg["Subject"] = subject
             msg.set_content(body)
 
-            master, password = self._creds.get()
-            with smtplib.SMTP(self._config.smtp_host, self._config.smtp_port, timeout=60) as smtp:
+            with _SMTP(self._config.smtp_host, self._config.smtp_port, timeout=60) as smtp:
                 smtp.ehlo("mcp-mailcow")
                 smtp.starttls(context=_tls_context())
                 smtp.ehlo("mcp-mailcow")
                 try:
-                    smtp.login(f"{self.username}*{master}", password)
+                    try:
+                        smtp.login(self.username, self._login)
+                    except smtplib.SMTPAuthenticationError as exc:
+                        raise MailboxError("The mail server refused the login for sending: sending is not permitted for this agent"
+                                           " or the mailbox has no SMTP access") from exc
                     refused = smtp.send_message(msg, from_addr=sender, to_addrs=envelope)
                 except smtplib.SMTPSenderRefused as exc:
                     raise MailboxError(f"The mail server refused the sender {sender}: {exc.smtp_error.decode(errors='replace')}") from exc

@@ -11,7 +11,7 @@ In `mailcow.conf`:
 SKIP_MCP=n
 # optional: public URL if mailcow is behind a reverse proxy on another host/port
 #MCP_BASE_URL=https://mail.example.org
-# optional: days to keep the audit log (default 90)
+# optional: days to keep the audit log (default 90, pruned by php-fpm)
 MCP_AUDIT_RETENTION_DAYS=90
 # optional: only agents that return to these hosts may register (comma separated; localhost covers local
 # agents on any port). Empty: every agent may register.
@@ -20,7 +20,8 @@ MCP_AUDIT_RETENTION_DAYS=90
 MCP_MAX_READ_MB=25
 ```
 
-Then `docker compose up -d`. The nginx image must contain the `bootstrap.py` of this version.
+Then `docker compose up -d`. The nginx image must contain the `bootstrap.py` of this version. The address
+`IPV4_NETWORK.247` is reserved for mcp-mailcow.
 
 ## How agents log in
 
@@ -40,7 +41,9 @@ The server is an OAuth 2.1 protected resource. Its authorization server is mailc
    can register, and the consent page refuses clients registered before for other hosts.
 2. The mailbox user logs in to mailcow and permits access on the consent page. It names where the agent returns to
    first (the agent picks its own name, so the name alone proves nothing) and warns about names with non-ASCII
-   letters, which can imitate a known agent.
+   letters, which can imitate a known agent. The agent may read by default; changing mail (move, flag, delete,
+   create folders) and sending mail are two separate checkboxes, unticked by default. To change them later, the
+   user connects the agent again.
 3. The agent gets an access token that is only accepted by the MCP server if it was issued to a registered MCP
    client. Tokens of other OAuth2 apps are refused.
 
@@ -52,11 +55,37 @@ the mailbox owner, as with every mailcow OAuth2 app; the agent keeps its token a
 `MCP_DENY_IMPERSONATED_CONSENT=y` the consent page refuses MCP clients in such a session (the client gets
 `access_denied`); other OAuth2 apps are not affected.
 
+## No credential of its own
+
+mcp-mailcow holds nothing that opens a mailbox by itself: no Dovecot master login and no database access.
+
+- It never passes the agent's access token on (MCP authorization spec: no token passthrough). For each tool call it
+  exchanges the token at mailcow for a short-lived mail login of that mailbox (a random secret, valid 5 minutes,
+  stored as a hash in Redis) and logs in to Dovecot (IMAP) and Postfix (SMTP AUTH) as the mailbox user with it.
+  `mailcowauth.php` accepts such a login only from the fixed address of mcp-mailcow (`IPV4_NETWORK.247`), only for
+  the mailbox it was issued for, and only while the mailbox still holds a valid token of the same agent (the mailbox
+  and domain active, IMAP access). SMTP also needs SMTP access and "send mail" permitted on the consent page. Other
+  services (POP3, Sieve, ...) are refused, and so are passwords and access tokens from that address. The result
+  carries `allow_real_nets`, so Dovecot's auth cache cannot let a login in from any other address either.
+- Token checks, the exchange, audit log entries and `get_my_account` go through an internal endpoint of mailcow,
+  the authorization server that issued the token (nginx port 9083, PHP in `data/conf/phpfpm/mcp-internal`, only
+  reachable from the same fixed address). Every call carries the caller's token and mailcow looks everything up from
+  it, never from a user name mcp-mailcow sends.
+
+A bug in mcp-mailcow, or a compromised container, can therefore reach only the mailboxes whose agents are calling it
+with live tokens, with what those users permitted, and not every mailbox on the server. Disconnecting an agent (or
+its tokens expiring) ends its access; Dovecot's auth cache may keep an already verified mail login usable by
+mcp-mailcow for up to 5 minutes (`auth_cache_ttl`). The same cache honours a mailbox password that was verified from
+another address within those 5 minutes, which helps only someone who knows the password anyway. mcp-mailcow, like
+every container on the mailcow network, is in Postfix's `mynetworks`.
+
 ## Tools
 
-Mailbox users: `list_folders`, `search_emails`, `read_email`, `send_email`, `move_emails`, `mark_emails`,
-`delete_emails`, `create_folder`, `get_my_account`. Mail is read via IMAP (Dovecot master login) and sent via
-SMTP submission, so all mailcow sender restrictions apply.
+Mailbox users: `list_folders`, `search_emails`, `read_email` and `get_my_account` always; `move_emails`,
+`mark_emails`, `delete_emails`, `create_folder` and `read_email` with `mark_as_read` only with "change mail"
+permitted; `send_email` only with "send mail" permitted (also enforced by `mailcowauth.php` at the SMTP login).
+An agent sees only the tools it may use. Mail is sent via SMTP submission as the user, so all mailcow sender
+restrictions apply.
 
 API keys: `server_status`, `list_domains`, `list_mailboxes`, `get_mailbox`, `list_aliases`, `get_logs`,
 `get_mail_queue`, `create_mailbox`, `set_mailbox_active`, `create_alias`, `delete_alias` (read-only keys can
@@ -84,8 +113,8 @@ Every tool call, connect and disconnect is written to `mcp_audit_log` with user,
 without message contents, result and client IP. For `send_email` the summary lists every recipient by address
 (display names are left out), and the result the recipients the server accepted.
 
-- Users: *User settings → AI agents* lists the connected agents (disconnect ends their access at once) and the
-  audit log of the own mailbox.
+- Users: *User settings → AI agents* lists the connected agents with what they may do (disconnect ends their access
+  at once) and the audit log of the own mailbox.
 - Admins: *System → Configuration → OAuth2 Apps → MCP clients* lists registered agents; API:
   `GET /api/v1/get/mcp-client/all`, `GET /api/v1/get/mcp-audit/all`, `POST /api/v1/delete/mcp-client`.
   A read-only API key may read the client list and the audit log, as it reads every other mailcow setting

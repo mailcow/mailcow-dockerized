@@ -60,6 +60,10 @@ function auth_password_verify(request, password)
   end
 
   if response_json.success == true then
+    -- extra fields of the passdb, e.g. allow_real_nets for the token logins of mcp-mailcow
+    if type(response_json.extra) == "string" then
+      return dovecot.auth.PASSDB_RESULT_OK, response_json.extra
+    end
     return dovecot.auth.PASSDB_RESULT_OK, ""
   end
 

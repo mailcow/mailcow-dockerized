@@ -1874,6 +1874,18 @@ components:
         last_used:
           type: [string, "null"]
           description: Last tool call
+        permissions:
+          type: object
+          description: What the mailbox permitted the agent on the consent page (read always; modify and send if ticked)
+          properties:
+            read:
+              type: boolean
+            modify:
+              type: boolean
+              description: Move, flag and delete messages, create folders
+            send:
+              type: boolean
+              description: Send email from the mailbox
     McpAuditEntry:
       type: object
       properties:

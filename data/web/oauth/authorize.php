@@ -64,7 +64,8 @@ $is_authorized = ($_POST['authorized'] == '1');
 $oauth2_server->handleAuthorizeRequest($request, $response, $is_authorized, $_SESSION['mailcow_cc_username']);
 if ($is_authorized) {
   if ($mcp_client !== null && $response->getStatusCode() == 302) {
-    $mcp_module->agents->recordConnect($mcp_client->clientId);
+    // What the agent may do beyond reading: the unticked-by-default checkboxes of the consent page
+    $mcp_module->agents->recordConnect($mcp_client->clientId, \Mailcow\Mcp\Model\Grant::fromConsent($_POST));
   }
   unset($_SESSION['oauth2_request']);
   if ($GLOBALS['OAUTH2_FORGET_SESSION_AFTER_LOGIN'] === true) {

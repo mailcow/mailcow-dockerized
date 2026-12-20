@@ -1,5 +1,5 @@
 # Version of the database schema
-x-db-version: &db_version DB_VERSION=15122026_1200
+x-db-version: &db_version DB_VERSION=20122026_1200
 
 services:
 
@@ -127,6 +127,8 @@ services:
       volumes:
         - ./data/hooks/phpfpm:/hooks:Z
         - ./data/web:/web:z
+        # internal endpoint of mcp-mailcow (nginx port 9083)
+        - ./data/conf/phpfpm/mcp-internal:/mcp-internal:ro,z
         - ./data/conf/rspamd/dynmaps:/dynmaps:ro,z
         - ./data/conf/rspamd/custom/:/rspamd_custom_maps:z
         - ./data/conf/dovecot/auth/mailcowauth.php:/mailcowauth/mailcowauth.php:z
@@ -186,6 +188,8 @@ services:
         - MCP_BASE_URL=${MCP_BASE_URL:-}
         - MCP_DENY_IMPERSONATED_CONSENT=${MCP_DENY_IMPERSONATED_CONSENT:-n}
         - MCP_ALLOWED_REDIRECT_HOSTS=${MCP_ALLOWED_REDIRECT_HOSTS:-}
+        - MCP_DISABLE_API_KEYS=${MCP_DISABLE_API_KEYS:-n}
+        - MCP_AUDIT_RETENTION_DAYS=${MCP_AUDIT_RETENTION_DAYS:-90}
         - HTTPS_PORT=${HTTPS_PORT:-443}
         - ALLOW_ADMIN_EMAIL_LOGIN=${ALLOW_ADMIN_EMAIL_LOGIN:-n}
         - MASTER=${MASTER:-y}
@@ -662,26 +666,21 @@ services:
     mcp-mailcow:
       image: ghcr.io/mailcow/mcp:1.00
       depends_on:
-        - mysql-mailcow
+        - nginx-mailcow
         - dovecot-mailcow
         - postfix-mailcow
       restart: always
       dns:
         - ${IPV4_NETWORK:-172.22.1}.254
+      # No credentials: mcp-mailcow logs in to Dovecot and Postfix with the MCP access token of the calling user
+      # (checked by mailcowauth.php, only from the fixed address below) and has no database access
       environment:
         - TZ=${TZ}
         - SKIP_MCP=${SKIP_MCP:-y}
         - MCP_BASE_URL=${MCP_BASE_URL:-}
-        - MCP_AUDIT_RETENTION_DAYS=${MCP_AUDIT_RETENTION_DAYS:-90}
-        - MCP_DISABLE_API_KEYS=${MCP_DISABLE_API_KEYS:-n}
         - MCP_MAX_READ_MB=${MCP_MAX_READ_MB:-25}
         - MAILCOW_HOSTNAME=${MAILCOW_HOSTNAME}
         - HTTPS_PORT=${HTTPS_PORT:-443}
-        - DBNAME=${DBNAME}
-        - DBUSER=${DBUSER}
-        - DBPASS=${DBPASS}
-        - DOVECOT_MASTER_USER=${DOVECOT_MASTER_USER:-}
-        - DOVECOT_MASTER_PASS=${DOVECOT_MASTER_PASS:-}
       read_only: true
       tmpfs:
         - /tmp
@@ -691,12 +690,10 @@ services:
         - no-new-privileges:true
       mem_limit: 768m
       pids_limit: 128
-      volumes:
-        - mysql-socket-vol-1:/var/run/mysqld/:z
-        # sieve.creds: the Dovecot master login dovecot-mailcow creates on start
-        - ./data/conf/sogo/:/etc/sogo/:ro,z
       networks:
         mailcow-network:
+          # Fixed: mailcowauth.php and the internal endpoint (nginx port 9083) accept tokens only from here
+          ipv4_address: ${IPV4_NETWORK:-172.22.1}.247
           aliases:
             - mcp
 

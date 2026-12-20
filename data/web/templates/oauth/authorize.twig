@@ -34,6 +34,21 @@
     </div>
     {% else %}
     <form class="form-horizontal" autocapitalize="none" autocorrect="off" role="form" method="post">
+      {% if mcp_client %}
+      <p class="mb-2">{{ lang.oauth2.mcp_permissions }}</p>
+      <div class="form-check mb-1">
+        <input class="form-check-input" type="checkbox" checked disabled id="mcp_read">
+        <label class="form-check-label" for="mcp_read">{{ lang.oauth2.mcp_permission_read }}</label>
+      </div>
+      <div class="form-check mb-1">
+        <input class="form-check-input" type="checkbox" name="mcp_modify" value="1" id="mcp_modify">
+        <label class="form-check-label" for="mcp_modify">{{ lang.oauth2.mcp_permission_modify }}</label>
+      </div>
+      <div class="form-check mb-3">
+        <input class="form-check-input" type="checkbox" name="mcp_send" value="1" id="mcp_send">
+        <label class="form-check-label" for="mcp_send">{{ lang.oauth2.mcp_permission_send }}</label>
+      </div>
+      {% endif %}
       <div class="row">
         <div class="col-sm-10 text-center">
           <button class="btn btn-success" name="authorized" type="submit" value="1">{{ lang.oauth2.permit }}</button>

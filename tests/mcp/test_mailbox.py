@@ -28,7 +28,7 @@ class FakeImap:
 
 @pytest.fixture
 def mailbox():
-    return Mailbox(Config.from_env({"SKIP_MCP": "n", "MAILCOW_HOSTNAME": "mail.example.org"}), "alice@example.org")
+    return Mailbox(Config.from_env({"SKIP_MCP": "n", "MAILCOW_HOSTNAME": "mail.example.org"}), "alice@example.org", "a" * 40)
 
 
 def test_existing_keeps_only_found_uids(mailbox):

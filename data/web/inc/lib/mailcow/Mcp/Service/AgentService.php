@@ -8,8 +8,10 @@ use Mailcow\Core\AccessDenied;
 use Mailcow\Core\Context;
 use Mailcow\Core\UserError;
 use Mailcow\Mcp\Model\AuditEntry;
+use Mailcow\Mcp\Model\Grant;
 use Mailcow\Mcp\Model\McpClient;
 use Mailcow\Mcp\Repository\AuditRepository;
+use Mailcow\Mcp\Repository\GrantRepository;
 use Mailcow\Mcp\Repository\McpClientRepository;
 
 /**
@@ -22,7 +24,7 @@ class AgentService
     public const AUDIT_LIMIT = 1000;
 
     public function __construct(private McpClientRepository $clients, private AuditRepository $audit, private Context $context,
-        private ?string $remoteIp = null)
+        private ?string $remoteIp = null, private ?GrantRepository $grants = null)
     {
     }
 
@@ -46,14 +48,20 @@ class AgentService
         return $client;
     }
 
-    /** Called after the mailbox user permitted a client on the consent page; does nothing for other OAuth2 apps */
-    public function recordConnect(string $clientId): void
+    /**
+     * Called after the mailbox user permitted a client on the consent page: stores what the agent may do beyond
+     * reading (replacing an earlier choice) and logs it. Does nothing for other OAuth2 apps.
+     */
+    public function recordConnect(string $clientId, ?Grant $grant = null): void
     {
         $client = $this->clients->find($clientId);
         if ($client === null || !$this->isMailboxUser()) {
             return;
         }
-        $this->log($client, AuditEntry::EVENT_CONNECT, 'Permitted on the consent page (redirect to ' . implode(', ', $client->redirectHosts()) . ')');
+        $grant ??= new Grant();
+        $this->grants?->save((string)$this->context->username, $clientId, $grant);
+        $this->log($client, AuditEntry::EVENT_CONNECT, 'Permitted on the consent page: ' . $grant->describe() .
+            ' (redirect to ' . implode(', ', $client->redirectHosts()) . ')');
     }
 
     /**

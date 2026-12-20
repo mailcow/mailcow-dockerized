@@ -25,21 +25,14 @@ def base_url_from_env(env: dict[str, str]) -> str:
 class Config:
     enabled: bool
     base_url: str
-    db_name: str
-    db_user: str
-    db_pass: str
-    db_socket: str = "/var/run/mysqld/mysqld.sock"
+    # mcp-mailcow logs in to Dovecot and Postfix with the user's MCP access token (no master login, no database)
     imap_host: str = "dovecot"
     imap_port: int = 993
     smtp_host: str = "postfix"
     smtp_port: int = 588
-    master_creds_file: str = "/etc/sogo/sieve.creds"
-    master_user: str = ""
-    master_pass: str = ""
+    internal_url: str = "https://nginx:9083/"
     api_url: str = "https://nginx:443/api/v1"
     api_host_header: str = ""
-    allow_api_keys: bool = True
-    audit_retention_days: int = 90
     max_body_chars: int = 50000
     max_read_bytes: int = 25 * 1048576
     listen_port: int = 8000
@@ -65,15 +58,9 @@ class Config:
             # SKIP_MCP unset means skipped: the MCP server is opt-in
             enabled=not _yes(env.get("SKIP_MCP", "y")),
             base_url=base_url_from_env(env),
-            db_name=env.get("DBNAME", ""),
-            db_user=env.get("DBUSER", ""),
-            db_pass=env.get("DBPASS", ""),
-            master_user=(env.get("DOVECOT_MASTER_USER") or "").strip(),
-            master_pass=(env.get("DOVECOT_MASTER_PASS") or "").strip(),
+            internal_url=(env.get("MCP_INTERNAL_URL") or "https://nginx:9083/"),
             api_url=(env.get("MCP_MAILCOW_API_URL") or f"https://nginx:{https_port}/api/v1").rstrip("/"),
             api_host_header=(env.get("MAILCOW_HOSTNAME") or "").strip(),
-            allow_api_keys=not _yes(env.get("MCP_DISABLE_API_KEYS", "n")),
-            audit_retention_days=as_int("MCP_AUDIT_RETENTION_DAYS", 90, 1),
             max_read_bytes=as_int("MCP_MAX_READ_MB", 25, 1) * 1048576,
             log_level=(env.get("MCP_LOG_LEVEL") or "INFO").upper(),
         )

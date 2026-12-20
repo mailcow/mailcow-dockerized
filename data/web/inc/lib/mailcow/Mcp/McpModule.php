@@ -7,15 +7,20 @@ namespace Mailcow\Mcp;
 use Mailcow\Core\ApiResponse;
 use Mailcow\Core\Context;
 use Mailcow\Mcp\Controller\AgentApiController;
+use Mailcow\Mcp\Controller\InternalApiController;
 use Mailcow\Mcp\Controller\McpClientApiController;
 use Mailcow\Mcp\Controller\McpOAuthController;
 use Mailcow\Mcp\Controller\McpAuthorizeController;
 use Mailcow\Mcp\Repository\AuditRepository;
+use Mailcow\Mcp\Repository\GrantRepository;
+use Mailcow\Mcp\Repository\MailLoginStore;
 use Mailcow\Mcp\Repository\McpClientRepository;
+use Mailcow\Mcp\Repository\TokenRepository;
 use Mailcow\Mcp\Service\AgentService;
 use Mailcow\Mcp\Service\ClientRegistrationService;
 use Mailcow\Mcp\Service\McpClientService;
 use Mailcow\Mcp\Service\MetadataService;
+use Mailcow\Mcp\Service\TokenService;
 use OAuth2\Server;
 use OAuth2\Storage\Pdo as OAuth2Pdo;
 use PDO;
@@ -27,6 +32,8 @@ use PDO;
  *   process_get_return(McpModule::fromGlobals()->api->getClients());                  // json_api.php (admins)
  *   process_get_return(McpModule::fromGlobals()->agentApi->getAgents());              // json_api.php (mailbox user)
  *   $oauth2_server->setAuthorizeController(McpModule::authorizeController(...));      // prerequisites.inc.php
+ *   McpModule::tokenService($pdo, getenv(), $redis)->mailLogin(...);                 // mailcowauth.php
+ *   McpModule::internalApi($pdo, getenv(), $redis)->handle($body);                   // mcp-internal/index.php
  *
  * $config: enabled (SKIP_MCP is not y), issuer (public base URL), max_clients, allowed_redirect_hosts
  * (MCP_ALLOWED_REDIRECT_HOSTS), remote_ip (for the audit log).
@@ -48,7 +55,7 @@ class McpModule
         $repo = new McpClientRepository($pdo);
         $registration = new ClientRegistrationService($repo, (int)($config['max_clients'] ?? 1000), $config['allowed_redirect_hosts'] ?? null);
         $clients = new McpClientService($repo, $context);
-        $agents = new AgentService($repo, new AuditRepository($pdo), $context, $config['remote_ip'] ?? null);
+        $agents = new AgentService($repo, new AuditRepository($pdo), $context, $config['remote_ip'] ?? null, new GrantRepository($pdo));
         $oauth = new McpOAuthController($registration, new MetadataService((string)$config['issuer']), (bool)$config['enabled']);
         return new self($registration, $clients, $agents, $oauth, new McpClientApiController($clients, new ApiResponse()),
             new AgentApiController($agents, new ApiResponse()));
@@ -97,6 +104,40 @@ class McpModule
     public static function impersonatedConsentDenied(array $env, array $session, bool $isMcpClient): bool
     {
         return $isMcpClient && self::denyImpersonatedConsent($env) && self::isImpersonated($session);
+    }
+
+    /**
+     * The fixed address of mcp-mailcow on the mailcow network (docker-compose.yml). Only from this address does
+     * mailcowauth.php accept MCP access tokens as passwords, and only this address may call the internal endpoint.
+     */
+    public static function serverAddress(array $env): string
+    {
+        return ((string)($env['IPV4_NETWORK'] ?? '') ?: '172.22.1') . '.247';
+    }
+
+    /** Whether MCP_DISABLE_API_KEYS (mailcow.conf) allows mailcow API keys at /mcp */
+    public static function apiKeysAllowed(array $env): bool
+    {
+        return !preg_match('/^(y|yes)$/i', trim((string)($env['MCP_DISABLE_API_KEYS'] ?? 'n')));
+    }
+
+    /** Days the audit log is kept (MCP_AUDIT_RETENTION_DAYS, mailcow.conf) */
+    public static function auditRetentionDays(array $env): int
+    {
+        $days = (int)($env['MCP_AUDIT_RETENTION_DAYS'] ?? 90);
+        return $days >= 1 ? $days : 90;
+    }
+
+    /** Token checks for mailcowauth.php and the internal endpoint of mcp-mailcow; $redis (\Redis) holds the mail logins */
+    public static function tokenService(PDO $pdo, array $env, ?object $redis = null): TokenService
+    {
+        return new TokenService(new TokenRepository($pdo), new AuditRepository($pdo), self::apiKeysAllowed($env),
+            $redis === null ? null : new MailLoginStore($redis));
+    }
+
+    public static function internalApi(PDO $pdo, array $env, ?object $redis = null): InternalApiController
+    {
+        return new InternalApiController(self::tokenService($pdo, $env, $redis));
     }
 
     /** The authorize controller of the mailcow OAuth2 server: PKCE, required (S256) for MCP clients */
