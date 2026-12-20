@@ -37,8 +37,9 @@ class TokenService
     public const MAIL_LOGIN_TTL = 300;
 
     public function __construct(private TokenRepository $tokens, private AuditRepository $audit, private bool $allowApiKeys = true,
-        private ?MailLoginStore $logins = null)
+        private ?MailLoginStore $logins = null, private ?\Closure $warn = null)
     {
+        $this->warn ??= error_log(...);
     }
 
     /**
@@ -117,6 +118,8 @@ class TokenService
                 return null;
             }
             if ((string)($row['skip_ip_check'] ?? '0') !== '1' && !self::ipAllowed($clientIp, (string)($row['allow_from'] ?? ''))) {
+                ($this->warn)('MCP: API key ' . (int)$row['id'] . ' refused from ' . (filter_var($clientIp, FILTER_VALIDATE_IP) ?: 'an unknown address')
+                    . ', not in its IP allow list');
                 return null;
             }
             return [

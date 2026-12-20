@@ -6,6 +6,7 @@ namespace Mailcow\Tests\Mcp\Service;
 
 use Mailcow\Core\AccessDenied;
 use Mailcow\Core\Context;
+use Mailcow\Dovecot\Service\DovecotService;
 use Mailcow\Mcp\Model\McpClient;
 use Mailcow\Mcp\Repository\McpClientRepository;
 use Mailcow\Mcp\Service\McpClientService;
@@ -31,6 +32,16 @@ class McpClientServiceTest extends TestCase
         $service = new McpClientService($this->repo, FakeContext::admin());
         $this->assertSame([$client], $service->all());
         $this->assertSame($client, $service->delete('mcp-abc'));
+    }
+
+    public function testDeleteFlushesTheAuthCacheOfItsMailboxes(): void
+    {
+        $this->repo->method('find')->willReturn(McpClient::fromRow(['client_id' => 'mcp-abc', 'client_name' => 'Claude']));
+        $this->repo->method('usersOf')->with('mcp-abc')->willReturn(['a@example.org', 'b@example.org']);
+        $this->repo->expects($this->once())->method('delete')->with('mcp-abc');
+        $dovecot = $this->createMock(DovecotService::class);
+        $dovecot->expects($this->once())->method('flushAuthCache')->with(['a@example.org', 'b@example.org']);
+        (new McpClientService($this->repo, FakeContext::admin(), $dovecot))->delete('mcp-abc');
     }
 
     public function testOthersSeeNothing(): void

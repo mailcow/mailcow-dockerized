@@ -21,6 +21,8 @@ class TokenServiceTest extends TestCase
     private TokenRepository&MockObject $tokens;
     private AuditRepository&MockObject $audit;
     private MailLoginStore&MockObject $logins;
+    /** @var string[] */
+    private array $warnings = [];
 
     protected function setUp(): void
     {
@@ -31,7 +33,9 @@ class TokenServiceTest extends TestCase
 
     private function service(bool $apiKeys = true): TokenService
     {
-        return new TokenService($this->tokens, $this->audit, $apiKeys, $this->logins);
+        return new TokenService($this->tokens, $this->audit, $apiKeys, $this->logins, function (string $m): void {
+            $this->warnings[] = $m;
+        });
     }
 
     /** A mail login issued for user@example.org and mcp-abc */
@@ -151,8 +155,11 @@ class TokenServiceTest extends TestCase
         $this->assertSame(['kind' => 'api', 'id' => 3, 'access' => 'ro', 'client_name' => 'API key ops'],
             $service->introspect('ABCDEF-123456-ABCDEF-123456-ABCDEF', '198.51.100.7'));
         $this->assertNotNull($service->introspect('ABCDEF-123456-ABCDEF-123456-ABCDEF', '2001:db8::1'));
+        $this->assertSame([], $this->warnings);
         $this->assertNull($service->introspect('ABCDEF-123456-ABCDEF-123456-ABCDEF', '203.0.113.9'));
         $this->assertNull($service->introspect('ABCDEF-123456-ABCDEF-123456-ABCDEF', null));
+        $this->assertSame(['MCP: API key 3 refused from 203.0.113.9, not in its IP allow list',
+            'MCP: API key 3 refused from an unknown address, not in its IP allow list'], $this->warnings);
     }
 
     public function testApiKeysCanBeDisabled(): void

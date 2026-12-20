@@ -7,6 +7,7 @@ namespace Mailcow\Mcp\Service;
 use Mailcow\Core\AccessDenied;
 use Mailcow\Core\Context;
 use Mailcow\Core\UserError;
+use Mailcow\Dovecot\Service\DovecotService;
 use Mailcow\Mcp\Model\McpClient;
 use Mailcow\Mcp\Repository\McpClientRepository;
 
@@ -16,7 +17,7 @@ use Mailcow\Mcp\Repository\McpClientRepository;
  */
 class McpClientService
 {
-    public function __construct(private McpClientRepository $repo, private Context $context)
+    public function __construct(private McpClientRepository $repo, private Context $context, private ?DovecotService $dovecot = null)
     {
     }
 
@@ -38,7 +39,8 @@ class McpClientService
     }
 
     /**
-     * Deletes a client with its tokens and returns it.
+     * Deletes a client with its tokens and returns it, and drops its mailboxes from Dovecot's auth cache (see
+     * AgentService::disconnect()).
      *
      * @throws UserError access_denied, mcp_client_unknown
      */
@@ -46,7 +48,9 @@ class McpClientService
     {
         $this->requireAdmin();
         $client = $this->repo->find($clientId) ?? throw new UserError('mcp_client_unknown', [$clientId]);
+        $users = $this->dovecot !== null ? $this->repo->usersOf($clientId) : [];
         $this->repo->delete($clientId);
+        AgentService::flushAuthCache($this->dovecot, $users);
         return $client;
     }
 }

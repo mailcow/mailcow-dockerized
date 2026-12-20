@@ -7,6 +7,7 @@ namespace Mailcow\Tests\Mcp\Service;
 use Mailcow\Core\AccessDenied;
 use Mailcow\Core\Context;
 use Mailcow\Core\UserError;
+use Mailcow\Dovecot\Service\DovecotService;
 use Mailcow\Mcp\Model\AuditEntry;
 use Mailcow\Mcp\Model\Grant;
 use Mailcow\Mcp\Model\McpClient;
@@ -62,6 +63,30 @@ class AgentServiceTest extends TestCase
             $e->event === 'disconnect' && $e->username === 'user@example.org' && $e->clientName === 'Claude' && $e->remoteIp === '198.51.100.7'));
 
         $this->assertSame('Claude', $this->service(FakeContext::user())->disconnect('mcp-abc')->clientName);
+    }
+
+    public function testDisconnectFlushesTheAuthCacheOfTheMailbox(): void
+    {
+        $this->clients->method('find')->willReturn(self::client());
+        $dovecot = $this->createMock(DovecotService::class);
+        $dovecot->expects($this->once())->method('flushAuthCache')->with(['user@example.org']);
+        (new AgentService($this->clients, $this->audit, FakeContext::user(), null, null, $dovecot))->disconnect('mcp-abc');
+    }
+
+    public function testDisconnectSucceedsWhenTheCacheCannotBeFlushed(): void
+    {
+        $this->clients->method('find')->willReturn(self::client());
+        $this->clients->expects($this->once())->method('revokeUser');
+        $this->audit->expects($this->once())->method('add');
+        $dovecot = $this->createMock(DovecotService::class);
+        $dovecot->method('flushAuthCache')->willThrowException(new \RuntimeException('dockerapi down'));
+        $log = ini_set('error_log', '/dev/null');
+        try {
+            $this->assertSame('Claude', (new AgentService($this->clients, $this->audit, FakeContext::user(), null, null, $dovecot))
+                ->disconnect('mcp-abc')->clientName);
+        } finally {
+            ini_set('error_log', (string)$log);
+        }
     }
 
     public function testDisconnectOfAnUnknownClient(): void

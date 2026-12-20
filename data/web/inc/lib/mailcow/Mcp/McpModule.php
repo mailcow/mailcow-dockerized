@@ -6,6 +6,7 @@ namespace Mailcow\Mcp;
 
 use Mailcow\Core\ApiResponse;
 use Mailcow\Core\Context;
+use Mailcow\Dovecot\Service\DovecotService;
 use Mailcow\Mcp\Controller\AgentApiController;
 use Mailcow\Mcp\Controller\InternalApiController;
 use Mailcow\Mcp\Controller\McpClientApiController;
@@ -54,8 +55,10 @@ class McpModule
     {
         $repo = new McpClientRepository($pdo);
         $registration = new ClientRegistrationService($repo, (int)($config['max_clients'] ?? 1000), $config['allowed_redirect_hosts'] ?? null);
-        $clients = new McpClientService($repo, $context);
-        $agents = new AgentService($repo, new AuditRepository($pdo), $context, $config['remote_ip'] ?? null, new GrantRepository($pdo));
+        $dovecot = new DovecotService();
+        $clients = new McpClientService($repo, $context, $dovecot);
+        $agents = new AgentService($repo, new AuditRepository($pdo), $context, $config['remote_ip'] ?? null, new GrantRepository($pdo),
+            $dovecot);
         $oauth = new McpOAuthController($registration, new MetadataService((string)$config['issuer']), (bool)$config['enabled']);
         return new self($registration, $clients, $agents, $oauth, new McpClientApiController($clients, new ApiResponse()),
             new AgentApiController($agents, new ApiResponse()));

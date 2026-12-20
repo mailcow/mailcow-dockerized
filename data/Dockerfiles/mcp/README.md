@@ -48,7 +48,7 @@ The server is an OAuth 2.1 protected resource. Its authorization server is mailc
    client. Tokens of other OAuth2 apps are refused.
 
 Admins can use a mailcow API key as bearer token instead (disable with `MCP_DISABLE_API_KEYS=y`). The key's
-allowed IPs apply as in the mailcow API.
+allowed IPs apply as in the mailcow API; a refused key is logged by php-fpm.
 
 An admin or domain admin who is logged in as a mailbox ("login as") can permit an agent on the consent page like
 the mailbox owner, as with every mailcow OAuth2 app; the agent keeps its token after the admin logs out. With
@@ -73,11 +73,12 @@ mcp-mailcow holds nothing that opens a mailbox by itself: no Dovecot master logi
   it, never from a user name mcp-mailcow sends.
 
 A bug in mcp-mailcow, or a compromised container, can therefore reach only the mailboxes whose agents are calling it
-with live tokens, with what those users permitted, and not every mailbox on the server. Disconnecting an agent (or
-its tokens expiring) ends its access; Dovecot's auth cache may keep an already verified mail login usable by
-mcp-mailcow for up to 5 minutes (`auth_cache_ttl`). The same cache honours a mailbox password that was verified from
-another address within those 5 minutes, which helps only someone who knows the password anyway. mcp-mailcow, like
-every container on the mailcow network, is in Postfix's `mynetworks`.
+with live tokens, with what those users permitted, and not every mailbox on the server. Disconnecting an agent, or
+an admin deleting it, ends its access at once: mailcow also drops the mailbox from Dovecot's auth cache. When the
+tokens only expire, a mail login Dovecot has already verified stays usable by mcp-mailcow until the cache entry
+expires (`auth_cache_ttl`, 5 minutes). The same cache honours a mailbox password that was verified from another
+address within those 5 minutes, which helps only someone who knows the password anyway. mcp-mailcow, like every
+container on the mailcow network, is in Postfix's `mynetworks`.
 
 ## Tools
 
