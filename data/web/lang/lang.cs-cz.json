@@ -671,8 +671,7 @@
         "dns_records_docs": "Přečtěte si prosím <a target=\"_blank\" href=\"https://docs.mailcow.email/getstarted/prerequisite-dns\">dokumentaci</a>.",
         "dns_records_name": "Název",
         "dns_records_status": "Současný stav",
-        "dns_records_type": "Typ",
-        "optional": "Tento záznam je volitelný."
+        "dns_records_type": "Typ"
     },
     "edit": {
         "acl": "ACL (Oprávnění)",

@@ -616,8 +616,7 @@
         "dns_records_docs": "Consulte também <a target=\"_blank\" href=\"https://docs.mailcow.email/getstarted/prerequisite-dns\">a documentação</a>.",
         "dns_records_name": "Nome",
         "dns_records_status": "Estado atual",
-        "dns_records_type": "Tipo",
-        "optional": "Esse registro é opcional."
+        "dns_records_type": "Tipo"
     },
     "edit": {
         "acl": "ACL (permissão)",

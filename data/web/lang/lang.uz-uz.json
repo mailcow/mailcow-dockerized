@@ -616,8 +616,7 @@
         "dns_records_docs": "Iltimos, <a target=\"_blank\" href=\"https://docs.mailcow.email/getstarted/prerequisite-dns\">hujjatlarga</a> ham murojaat qiling.",
         "dns_records_name": "Nomi",
         "dns_records_status": "Joriy holat",
-        "dns_records_type": "Tur",
-        "optional": "Bu yozuv ixtiyoriy."
+        "dns_records_type": "Tur"
     },
     "edit": {
         "acl": "ACL (Ruxsat)",

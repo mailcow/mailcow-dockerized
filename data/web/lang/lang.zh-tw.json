@@ -526,8 +526,7 @@
         "dns_records_docs": "請同時另外查看 <a target=\"_blank\" href=\"https://docs.mailcow.email/getstarted/prerequisite-dns\">文件</a>.",
         "dns_records_name": "名稱",
         "dns_records_status": "目前狀態",
-        "dns_records_type": "類型",
-        "optional": "此項紀錄可不填。"
+        "dns_records_type": "類型"
     },
     "edit": {
         "acl": "ACL (權限)",

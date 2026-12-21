@@ -590,8 +590,7 @@
         "dns_records_data": "Données correcte",
         "dns_records_name": "Nom",
         "dns_records_status": "État courant",
-        "dns_records_type": "Type",
-        "optional": "Cet enregistrement est optionnel."
+        "dns_records_type": "Type"
     },
     "edit": {
         "active": "Actif",
