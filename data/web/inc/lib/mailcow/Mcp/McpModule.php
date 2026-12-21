@@ -128,12 +128,6 @@ class McpModule
         return $service === self::MAIL_SMTP_SERVICE ? 'smtp' : null;
     }
 
-    /** Whether MCP_DISABLE_API_KEYS (mailcow.conf) allows mailcow API keys at /mcp */
-    public static function apiKeysAllowed(array $env): bool
-    {
-        return !preg_match('/^(y|yes)$/i', trim((string)($env['MCP_DISABLE_API_KEYS'] ?? 'n')));
-    }
-
     /** Days the audit log is kept (MCP_AUDIT_RETENTION_DAYS, mailcow.conf) */
     public static function auditRetentionDays(array $env): int
     {
@@ -144,7 +138,7 @@ class McpModule
     /** Token checks for mailcowauth.php and the internal endpoint of mcp-mailcow; $redis (\Redis) holds the mail logins */
     public static function tokenService(PDO $pdo, array $env, ?object $redis = null): TokenService
     {
-        return new TokenService(new TokenRepository($pdo), new AuditRepository($pdo), self::apiKeysAllowed($env),
+        return new TokenService(new TokenRepository($pdo), new AuditRepository($pdo),
             $redis === null ? null : new MailLoginStore($redis));
     }
 

@@ -62,9 +62,6 @@ The server is an OAuth 2.1 protected resource. Its authorization server is mailc
 3. The agent gets an access token that is only accepted by the MCP server if it was issued to a registered MCP
    client. Tokens of other OAuth2 apps are refused.
 
-Admins can use a mailcow API key as bearer token instead (disable with `MCP_DISABLE_API_KEYS=y`). The key's
-allowed IPs apply as in the mailcow API; a refused key is logged by php-fpm.
-
 An admin or domain admin who is logged in as a mailbox ("login as") can permit an agent on the consent page like
 the mailbox owner, as with every mailcow OAuth2 app; the agent keeps its token after the admin logs out. With
 `MCP_DENY_IMPERSONATED_CONSENT=y` the consent page refuses MCP clients in such a session (the client gets
@@ -101,11 +98,9 @@ mcp-mailcow holds nothing that opens a mailbox by itself: no Dovecot master logi
   nginx (8081, 9081 and 9082: Rspamd maps, quarantine, `mailcowauth.php`) accept only the mailcow network, so
   mcp-mailcow is refused there.
 
-  One trust remains: nginx believes `X-Forwarded-For` from private networks, mcp-mailcow's included. mcp-mailcow
-  needs this to pass on the agent's address, so that an API key's IP allow list applies to the agent. A compromised
-  mcp-mailcow can therefore claim any client address on the web server: in logs and audit entries, against API key
-  allow lists (it still needs the key), and in failed logins that netfilter-mailcow bans. It gains no mail access
-  from this. Every container on the mailcow network can do the same today.
+  nginx believes `X-Forwarded-For` from private networks (for reverse proxies), mcp-mailcow's included, so a
+  compromised mcp-mailcow could claim any client address on the web server, in logs and in failed logins that
+  netfilter-mailcow bans. It gains no mail access from this; every container on the mailcow network can do the same.
 
 A bug in mcp-mailcow, or a compromised container, can therefore reach only the mailboxes whose agents are calling it
 with live tokens, with what those users permitted, and not every mailbox on the server. Disconnecting an agent, or
@@ -124,12 +119,6 @@ An agent sees only the tools it may use. Mail is sent via SMTP submission as the
 restrictions apply. A reply flags the original as answered only after it was sent and only with "change mail"
 permitted.
 
-API keys: `server_status`, `list_domains`, `list_mailboxes`, `get_mailbox`, `list_aliases`, `get_logs`,
-`get_mail_queue`, `create_mailbox`, `set_mailbox_active`, `create_alias`, `delete_alias` (read-only keys can
-only read). These call the mailcow API with the key.
-
-Each login sees only its own tools.
-
 Mail is written by its sender, and an agent may take text in it for an instruction (prompt injection). The server
 tells agents that mail content is data. `read_email` reads the HTML part of a message when there is one (what mail
 clients show, not a plain text alternative that may say something else) and removes text a mail client might not show:
@@ -139,10 +128,6 @@ removed. Mail is parsed with bounded effort (header values decoded up to 4000 ch
 levels, one pass over the HTML), so a crafted message cannot exhaust the container. Messages above
 `MCP_MAX_READ_MB` are shown with headers only. Agents still act for the user: confirm before an agent sends, moves or
 deletes mail.
-
-The admin tools have the same problem: anyone who can reach port 25 writes parts of the mail log and the queue
-(sender addresses, subjects). Their results are marked as data from outside parties and lose invisible and control
-characters, and the server tells agents to change mailboxes and aliases only when the user asks.
 
 ## Audit log and agents
 

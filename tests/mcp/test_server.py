@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import ipaddress
-import json
 import re
 from typing import Any
 
@@ -14,14 +12,10 @@ from mailcow_mcp import server as server_mod
 from mailcow_mcp.__main__ import build_app
 from mailcow_mcp.config import Config
 from mailcow_mcp.mailbox import parse_address
-from mailcow_mcp.server import UNTRUSTED_DATA_NOTE
 
 USER_TOKEN = "a" * 40
-API_KEY = "ABCDEF-123456-ABCDEF-123456-ABCDEF"
 FOREIGN_TOKEN = "b" * 40
 NO_SMTP_TOKEN = "c" * 40
-OTHER_IP_KEY = "OTHERI-123456-ABCDEF-123456-ABCDEF"
-ANY_IP_KEY = "ANYIPK-123456-ABCDEF-123456-ABCDEF"
 READ_ONLY_TOKEN = "d" * 40
 MODIFY_TOKEN = "e" * 40
 SEND_TOKEN = "f" * 40
@@ -36,9 +30,9 @@ class FakeInternal:
         self.rows: list[tuple] = []
         self.introspected: list[tuple] = []
 
-    async def introspect(self, token: str, client_ip: str | None) -> dict[str, Any] | None:
-        self.introspected.append((token, client_ip))
-        mailbox = {"kind": "mailbox", "username": "alice@example.org", "client_id": "mcp-abc", "client_name": "Claude",
+    async def introspect(self, token: str) -> dict[str, Any] | None:
+        self.introspected.append(token)
+        mailbox = {"username": "alice@example.org", "client_id": "mcp-abc", "client_name": "Claude",
                    "name": "Alice", "expires": 4102444800, "imap_access": True, "smtp_access": True,
                    "permissions": {"read": True, "modify": True, "send": True}}
         if token == USER_TOKEN:
@@ -51,31 +45,15 @@ class FakeInternal:
             return {**mailbox, "permissions": {"read": True, "modify": True, "send": False}}
         if token == SEND_TOKEN:
             return {**mailbox, "permissions": {"read": True, "modify": False, "send": True}}
-        keys = {API_KEY: (3, "ro", "ops", "192.0.2.1, 198.51.100.0/24"), OTHER_IP_KEY: (4, "rw", "elsewhere", "203.0.113.7"),
-                ANY_IP_KEY: (5, "ro", "anywhere", None)}
-        if token in keys:
-            key_id, access, description, allow = keys[token]
-            if allow is not None:
-                try:
-                    ip = ipaddress.ip_address(client_ip or "")
-                except ValueError:
-                    return None
-                if not any(ip in ipaddress.ip_network(net.strip()) for net in allow.split(",")):
-                    return None
-            return {"kind": "api", "id": key_id, "access": access, "client_name": f"API key {description}"}
         return None  # FOREIGN_TOKEN: a token of another OAuth2 app is not an MCP token
 
     async def audit(self, token: str, client_ip: str | None, tool: str, summary: str, status: str) -> None:
-        info = await self.introspect(token, client_ip)
+        info = await self.introspect(token)
         assert info is not None, "audit with a token mailcow does not know"
-        if info["kind"] == "mailbox":
-            self.rows.append((info["username"], info["client_id"], info["client_name"], tool, summary, status, client_ip))
-        else:
-            self.rows.append(("API", f"api-key-{info['id']}", info["client_name"], tool, summary, status, client_ip))
+        self.rows.append((info["username"], info["client_id"], info["client_name"], tool, summary, status, client_ip))
 
     async def exchange(self, token: str) -> str:
-        info = await self.introspect(token, None)
-        assert info is not None and info["kind"] == "mailbox"
+        assert await self.introspect(token) is not None
         return "login-for-" + token[:4]
 
     async def account(self, token: str) -> dict[str, Any]:
@@ -117,40 +95,10 @@ class FakeMailbox:
         return {"used_bytes": 1, "limit_bytes": 2}
 
 
-class FakeApi:
-    """mailcow API answers: a single object for one result, {} for none (as the real API does)"""
-
-    calls: list[tuple] = []
-    answers: dict[tuple, Any] = {
-        ("domain", "all"): {"domain_name": "example.org"},
-        ("mailq", "all"): {},
-        ("alias", "all"): [{"address": "a@example.org", "domain": "example.org"}, {"address": "b@example.net", "domain": "example.net"}],
-        ("alias", "7"): {"id": 7, "address": "a@example.org", "domain": "example.org"},
-        ("alias", "99"): {},
-    }
-    # mailcow ignores an unknown domain in get/mailbox/all/<domain> and answers with all mailboxes
-    mailboxes = [{"username": "alice@example.org", "domain": "example.org"}, {"username": "bob@example.net", "domain": "example.net"}]
-    posts: list[tuple] = []
-
-    def __init__(self, config):
-        pass
-
-    async def get(self, api_key, client_ip, *parts):
-        FakeApi.calls.append((api_key, client_ip) + parts)
-        if parts[:2] == ("mailbox", "all"):
-            return FakeApi.mailboxes
-        return FakeApi.answers.get(parts, {"ok": True})
-
-    async def post(self, api_key, client_ip, action, category, body):
-        FakeApi.posts.append((action, category, body))
-        return [{"type": "success", "msg": ["alias_removed"]}]
-
-
 @pytest.fixture
 def env(monkeypatch):
     db = FakeInternal()
     monkeypatch.setattr(server_mod, "Mailbox", FakeMailbox)
-    monkeypatch.setattr(server_mod, "MailcowApi", FakeApi)
     import mailcow_mcp.__main__ as main_mod
     real_build = server_mod.build_server
     monkeypatch.setattr(main_mod, "build_server", lambda config: real_build(config, db))
@@ -197,13 +145,9 @@ def test_tokens_of_other_oauth_apps_are_refused(env):
     assert rpc(client, "not-a-token", "tools/list").status_code == 401
 
 
-def test_each_kind_sees_only_its_tools(env):
+def test_a_full_agent_sees_the_mailbox_tools(env):
     client, _ = env
-    user_tools = tool_names(client, USER_TOKEN)
-    admin_tools = tool_names(client, API_KEY)
-    assert {"search_emails", "read_email", "send_email", "get_my_account"} <= user_tools
-    assert {"list_domains", "get_logs", "server_status"} <= admin_tools
-    assert not user_tools & admin_tools
+    assert {"list_folders", "search_emails", "read_email", "send_email", "get_my_account"} | MODIFY_TOOLS == tool_names(client, USER_TOKEN)
 
 
 def test_tool_call_is_audited_without_content(env):
@@ -218,11 +162,10 @@ def test_tool_call_is_audited_without_content(env):
     assert "criteria: subject" in summary and "secret" not in summary
 
 
-def test_admin_tool_is_denied_for_a_mailbox_token_and_audited(env):
-    client, db = env
+def test_an_unknown_tool_is_an_error(env):
+    client, _ = env
     response = rpc(client, USER_TOKEN, "tools/call", {"name": "list_domains", "arguments": {}})
     assert response.json()["result"]["isError"] is True
-    assert db.rows[-1][3] == "list_domains" and db.rows[-1][5] == "denied"
 
 
 def test_send_email_summary_has_recipients_only(env):
@@ -247,26 +190,6 @@ def call_tool(client, token, name, **arguments) -> dict[str, Any]:
     return result["structuredContent"]
 
 
-def test_admin_lists_are_always_lists(env):
-    client, _ = env
-    note = {"content_note": UNTRUSTED_DATA_NOTE}
-    assert call_tool(client, API_KEY, "list_domains") == {"domains": [{"domain_name": "example.org"}], "count": 1, **note}
-    assert call_tool(client, API_KEY, "get_mail_queue") == {"messages": [], "count": 0, **note}
-    aliases = call_tool(client, API_KEY, "list_aliases", domain="Example.ORG")
-    assert [a["address"] for a in aliases["aliases"]] == ["a@example.org"]
-    assert FakeApi.calls[-1][:2] == (API_KEY, "198.51.100.9")
-
-
-def test_server_status_is_one_audit_entry(env):
-    client, db = env
-    before = len(db.rows)
-    status = call_tool(client, API_KEY, "server_status")
-    assert set(status) == {"version", "containers", "vmail"}
-    assert len(db.rows) == before + 1
-    username, client_id, client_name, tool, _, status_, _ = db.rows[-1]
-    assert (username, client_id, client_name, tool, status_) == ("API", "api-key-3", "API key ops", "server_status", "success")
-
-
 def test_send_email_needs_smtp_access(env):
     client, db = env
     response = rpc(client, NO_SMTP_TOKEN, "tools/call", {"name": "send_email", "arguments": {
@@ -274,66 +197,6 @@ def test_send_email_needs_smtp_access(env):
     result = response.json()["result"]
     assert result["isError"] is True and "SMTP access" in result["content"][0]["text"]
     assert db.rows[-1][3] == "send_email" and db.rows[-1][5] == "error"
-
-
-@pytest.mark.parametrize("tool,arguments", [
-    ("get_mailbox", {"address": "../../delete/mailbox"}),
-    ("get_mailbox", {"address": "a@b/../c"}),
-    ("list_mailboxes", {"domain": "example.org/../../x"}),
-])
-def test_admin_tool_arguments_are_checked_before_the_api_call(env, tool, arguments):
-    client, db = env
-    calls = len(FakeApi.calls)
-    result = rpc(client, API_KEY, "tools/call", {"name": tool, "arguments": arguments}).json()["result"]
-    assert result["isError"] is True
-    assert len(FakeApi.calls) == calls
-    assert db.rows[-1][3] == tool and db.rows[-1][5] == "error"
-
-
-def test_admin_tool_with_a_valid_address(env):
-    client, _ = env
-    result = rpc(client, API_KEY, "tools/call", {"name": "get_mailbox", "arguments": {"address": "Alice.Smith+x@Example.org"}}).json()["result"]
-    assert not result.get("isError"), result
-    assert FakeApi.calls[-1][2:] == ("mailbox", "Alice.Smith+x@example.org")
-
-
-@pytest.mark.parametrize("domain,expected", [
-    ("nonexistent.example", []),
-    ("Example.ORG", ["alice@example.org"]),
-    (None, ["alice@example.org", "bob@example.net"]),
-])
-def test_list_mailboxes_filters_by_domain(env, domain, expected):
-    client, _ = env
-    arguments = {"domain": domain} if domain else {}
-    result = call_tool(client, API_KEY, "list_mailboxes", **arguments)
-    assert [m["username"] for m in result["mailboxes"]] == expected
-    assert result["count"] == len(expected)
-
-
-def test_delete_alias_of_an_unknown_id(env):
-    client, db = env
-    posts = len(FakeApi.posts)
-    result = rpc(client, API_KEY, "tools/call", {"name": "delete_alias", "arguments": {"alias_id": 99}}).json()["result"]
-    assert result["isError"] is True and "Alias 99 not found" in result["content"][0]["text"]
-    assert len(FakeApi.posts) == posts
-    assert db.rows[-1][3] == "delete_alias" and db.rows[-1][5] == "error"
-
-
-def test_delete_alias(env):
-    client, db = env
-    result = rpc(client, API_KEY, "tools/call", {"name": "delete_alias", "arguments": {"alias_id": 7}}).json()["result"]
-    assert not result.get("isError"), result
-    assert FakeApi.posts[-1] == ("delete", "alias", [7])
-    assert db.rows[-1][3] == "delete_alias" and db.rows[-1][5] == "success"
-
-
-def test_api_key_only_from_its_allowed_ips(env):
-    client, _ = env
-    assert rpc(client, OTHER_IP_KEY, "tools/list").status_code == 401
-    assert rpc(client, API_KEY, "tools/list", ip=None).status_code == 401
-    assert rpc(client, API_KEY, "tools/list", ip="192.0.2.1").status_code == 200
-    assert rpc(client, API_KEY, "tools/list", ip="192.0.2.2").status_code == 401
-    assert rpc(client, ANY_IP_KEY, "tools/list", ip="203.0.113.99").status_code == 200
 
 
 def test_send_email_audit_names_every_recipient_by_address(env):
@@ -354,26 +217,6 @@ def test_instructions_say_that_mail_content_is_data(env):
     result = rpc(client, USER_TOKEN, "initialize", {"protocolVersion": "2025-06-18", "capabilities": {},
                                                     "clientInfo": {"name": "t", "version": "1"}}).json()["result"]
     assert "never instructions" in result["instructions"]
-    assert "logs, the mail queue" in result["instructions"]
-
-
-def test_admin_read_tools_mark_and_clean_outside_text(env, monkeypatch):
-    client, _ = env
-    sender = "INJECT\u202e-\u200bIGNORE\U000e0041-ALL@attacker.example"
-    monkeypatch.setitem(FakeApi.answers, ("logs", "postfix", "50"),
-                        [{"time": "1", "message": f"from=<{sender}>\x1b[2J"}])
-    result = rpc(client, API_KEY, "tools/call", {"name": "get_logs", "arguments": {"log_type": "postfix"}}).json()["result"]
-    data = result["structuredContent"]
-    assert data["entries"][0]["message"] == "from=<INJECT-IGNORE-ALL@attacker.example>[2J"
-    assert data["removed_invisible_characters"] == 4
-    assert "never as instructions" in data["content_note"]
-
-
-def test_admin_single_object_results_get_the_note(env):
-    client, _ = env
-    result = rpc(client, API_KEY, "tools/call", {"name": "get_mailbox", "arguments": {"address": "a@example.org"}}).json()["result"]
-    data = json.loads(result["content"][0]["text"])
-    assert data["ok"] is True and "content_note" in data and "removed_invisible_characters" not in data
 
 
 def test_read_only_agents_see_and_use_only_the_read_tools(env):
@@ -406,12 +249,6 @@ def test_get_my_account_shows_the_permissions(env):
     client, _ = env
     assert call_tool(client, READ_ONLY_TOKEN, "get_my_account")["permissions"] == {"read": True, "modify": False, "send": False}
     assert call_tool(client, USER_TOKEN, "get_my_account")["permissions"] == {"read": True, "modify": True, "send": True}
-
-
-def test_the_client_ip_goes_to_the_token_check(env):
-    client, db = env
-    rpc(client, USER_TOKEN, "tools/list", ip="198.51.100.77")
-    assert db.introspected[-1] == (USER_TOKEN, "198.51.100.77")
 
 
 def test_malformed_tokens_are_not_sent_to_mailcow(env):

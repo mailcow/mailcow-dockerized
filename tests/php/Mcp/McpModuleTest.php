@@ -92,10 +92,8 @@ class McpModuleTest extends TestCase
         $this->assertNull(McpModule::mailLoginService('MCP-SMTP', ''));
     }
 
-    public function testApiKeyAndRetentionOptions(): void
+    public function testRetentionOption(): void
     {
-        $this->assertTrue(McpModule::apiKeysAllowed([]));
-        $this->assertFalse(McpModule::apiKeysAllowed(['MCP_DISABLE_API_KEYS' => 'Y']));
         $this->assertSame(90, McpModule::auditRetentionDays([]));
         $this->assertSame(90, McpModule::auditRetentionDays(['MCP_AUDIT_RETENTION_DAYS' => '0']));
         $this->assertSame(30, McpModule::auditRetentionDays(['MCP_AUDIT_RETENTION_DAYS' => '30']));

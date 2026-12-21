@@ -1,7 +1,7 @@
 """The MCP audit log (table `mcp_audit_log`, shown to mailbox users in the mailcow UI under "AI agents").
 
 Every tool call is logged with a summary that never contains message content (no bodies, no subjects). The entry
-is written by mailcow's internal endpoint for the mailbox (or API key) of the token the call was made with; mailcow
+is written by mailcow's internal endpoint for the mailbox of the token the call was made with; mailcow
 prunes old entries (MCP_AUDIT_RETENTION_DAYS)."""
 
 from __future__ import annotations

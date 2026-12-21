@@ -29,26 +29,26 @@ def test_defaults_to_the_internal_endpoint_of_nginx():
     assert CONFIG.internal_url == "https://nginx:9083/"
 
 
-def test_introspect_sends_token_and_client_ip():
+def test_introspect_sends_the_token():
     seen = []
 
     def handler(request: httpx.Request) -> httpx.Response:
         seen.append(json.loads(request.content))
-        return httpx.Response(200, json={"active": True, "kind": "mailbox", "username": "a@example.org"})
-    assert run(api(handler).introspect("t", "198.51.100.7"))["username"] == "a@example.org"
-    assert seen == [{"action": "introspect", "token": "t", "client_ip": "198.51.100.7"}]
+        return httpx.Response(200, json={"active": True, "username": "a@example.org"})
+    assert run(api(handler).introspect("t"))["username"] == "a@example.org"
+    assert seen == [{"action": "introspect", "token": "t"}]
 
 
 def test_inactive_tokens():
-    assert run(api(lambda r: httpx.Response(200, json={"active": False})).introspect("t", None)) is None
-    assert run(api(lambda r: httpx.Response(403, json={"error": "forbidden"})).introspect("t", None)) is None
+    assert run(api(lambda r: httpx.Response(200, json={"active": False})).introspect("t")) is None
+    assert run(api(lambda r: httpx.Response(403, json={"error": "forbidden"})).introspect("t")) is None
 
 
 @pytest.mark.parametrize("response", [httpx.Response(500, json={}), httpx.Response(200, text="<html>"),
                                       httpx.Response(404, text="nope"), httpx.Response(200, json=[1])])
 def test_broken_answers_raise(response):
     with pytest.raises(InternalError):
-        run(api(lambda r: response).introspect("t", None))
+        run(api(lambda r: response).introspect("t"))
 
 
 def test_refused_audit_and_account_raise():
@@ -74,7 +74,7 @@ def test_exchange_returns_the_mail_login():
 
 
 class Down:
-    async def introspect(self, token, client_ip):
+    async def introspect(self, token):
         raise InternalError("mailcow is not reachable")
 
 
@@ -82,7 +82,7 @@ class Answers:
     def __init__(self, info):
         self.info = info
 
-    async def introspect(self, token, client_ip):
+    async def introspect(self, token):
         return self.info
 
 
@@ -91,12 +91,12 @@ def test_verifier_refuses_when_mailcow_is_down():
 
 
 def test_verifier_maps_permissions_strictly():
-    token = run(MailcowTokenVerifier(Answers({"kind": "mailbox", "username": "a@example.org", "client_id": "mcp-1",
+    token = run(MailcowTokenVerifier(Answers({"username": "a@example.org", "client_id": "mcp-1",
                                               "permissions": {"modify": "yes", "send": True}, "smtp_access": 1})).verify_token("a" * 40))
     assert token.subject == "a@example.org" and token.token == "a" * 40
     assert token.claims["modify"] is False and token.claims["send"] is True and token.claims["smtp_access"] is False
 
 
-def test_verifier_refuses_unknown_kinds_and_mailbox_without_user():
-    assert run(MailcowTokenVerifier(Answers({"kind": "root"})).verify_token("a" * 40)) is None
-    assert run(MailcowTokenVerifier(Answers({"kind": "mailbox", "username": ""})).verify_token("a" * 40)) is None
+def test_verifier_refuses_answers_without_a_mailbox():
+    for info in ({}, {"username": ""}, {"username": ["a@example.org"]}):
+        assert run(MailcowTokenVerifier(Answers(info)).verify_token("a" * 40)) is None

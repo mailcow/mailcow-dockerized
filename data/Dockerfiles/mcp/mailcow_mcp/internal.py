@@ -46,9 +46,9 @@ class InternalApi:
             raise InternalError(f"mailcow answered {response.status_code}")
         return response.status_code, data
 
-    async def introspect(self, token: str, client_ip: str | None) -> dict[str, Any] | None:
-        """What the token stands for (kind mailbox or api), None if it is not valid"""
-        status, data = await self._post({"action": "introspect", "token": token, "client_ip": client_ip})
+    async def introspect(self, token: str) -> dict[str, Any] | None:
+        """The mailbox and permissions of the token, None if it is not valid"""
+        status, data = await self._post({"action": "introspect", "token": token})
         if status != 200 or data.get("active") is not True:
             return None
         return data
