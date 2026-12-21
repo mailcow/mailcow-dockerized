@@ -25,6 +25,7 @@ SCOPE = "profile"
 
 _OAUTH_TOKEN = re.compile(r"[0-9a-f]{40}")
 
+
 class MailcowTokenVerifier:
     def __init__(self, internal: InternalApi):
         self._internal = internal

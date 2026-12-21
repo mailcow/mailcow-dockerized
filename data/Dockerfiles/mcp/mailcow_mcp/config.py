@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import os
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 
 
 def _yes(value: str | None) -> bool:
@@ -38,7 +38,6 @@ class Config:
     max_read_bytes: int = 25 * 1048576
     listen_port: int = 8000
     log_level: str = "INFO"
-    extra: dict[str, str] = field(default_factory=dict)
 
     @property
     def resource_url(self) -> str:
@@ -58,7 +57,5 @@ class Config:
             # SKIP_MCP unset means skipped: the MCP server is opt-in
             enabled=not _yes(env.get("SKIP_MCP", "y")),
             base_url=base_url_from_env(env),
-            internal_url=(env.get("MCP_INTERNAL_URL") or "https://nginx:9083/"),
             max_read_bytes=as_int("MCP_MAX_READ_MB", 25, 1) * 1048576,
-            log_level=(env.get("MCP_LOG_LEVEL") or "INFO").upper(),
         )
