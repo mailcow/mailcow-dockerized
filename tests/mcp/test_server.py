@@ -56,6 +56,10 @@ class FakeInternal:
         assert await self.introspect(token) is not None
         return "login-for-" + token[:4]
 
+    async def contacts(self, token: str, query: str) -> list[dict[str, Any]]:
+        return [{"name": "Anna\u202e\n", "email": "anna@example.net", "organization": None, "phone": "", "address_book": "Personal"},
+                {"name": "Anne", "email": "anne@example.org", "organization": None, "phone": None, "address_book": None}]
+
     async def account(self, token: str) -> dict[str, Any]:
         assert token in (USER_TOKEN, NO_SMTP_TOKEN, READ_ONLY_TOKEN, MODIFY_TOKEN, SEND_TOKEN)
         return {"address": "alice@example.org", "name": "Alice", "domain": "example.org", "quota_bytes": 1024,
@@ -152,7 +156,8 @@ def test_tokens_of_other_oauth_apps_are_refused(env):
 
 def test_a_full_agent_sees_the_mailbox_tools(env):
     client, _ = env
-    assert {"list_folders", "search_emails", "read_email", "send_email", "forward_email", "get_my_account"} | MODIFY_TOOLS == tool_names(client, USER_TOKEN)
+    assert {"list_folders", "search_emails", "read_email", "send_email", "forward_email", "find_contacts",
+            "get_my_account"} | MODIFY_TOOLS == tool_names(client, USER_TOKEN)
 
 
 def test_tool_call_is_audited_without_content(env):
@@ -229,6 +234,14 @@ def test_forward_email(env):
     assert result["isError"] is True and "SMTP access" in result["content"][0]["text"]
 
 
+def test_find_contacts(env):
+    client, db = env
+    assert call_tool(client, READ_ONLY_TOKEN, "find_contacts", query="ann") == {"contacts": [
+        {"name": "Anna", "email": "anna@example.net", "address_book": "Personal", "source": "address book"},
+        {"name": "Anne", "email": "anne@example.org", "source": "own domain"}]}
+    assert db.rows[-1][3:6] == ("find_contacts", "2 found", "success")
+
+
 def test_instructions_say_that_mail_content_is_data(env):
     client, _ = env
     result = rpc(client, USER_TOKEN, "initialize", {"protocolVersion": "2025-06-18", "capabilities": {},
@@ -240,7 +253,7 @@ def test_read_only_agents_see_and_use_only_the_read_tools(env):
     client, db = env
     names = tool_names(client, READ_ONLY_TOKEN)
     assert names & (MODIFY_TOOLS | {"send_email", "forward_email"}) == set()
-    assert {"list_folders", "search_emails", "read_email", "get_my_account"} <= names
+    assert {"list_folders", "search_emails", "read_email", "find_contacts", "get_my_account"} <= names
     for tool, arguments in (("move_emails", {"uids": [1], "target_folder": "Archive"}),
                             ("send_email", {"to": ["bob@example.org"], "body": "x"}),
                             ("forward_email", {"uid": 1, "to": ["bob@example.org"]}),

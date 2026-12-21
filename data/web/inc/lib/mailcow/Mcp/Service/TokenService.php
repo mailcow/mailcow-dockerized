@@ -22,7 +22,7 @@ use Mailcow\Mcp\Repository\TokenRepository;
  *   it here, independently of mcp-mailcow: it must belong to exactly this mailbox, and the agent must still be
  *   connected. A bug in mcp-mailcow can therefore not open a mailbox it holds no token for. Access tokens themselves
  *   are never accepted as passwords.
- * - introspect(), audit(), account(): the internal endpoint of mcp-mailcow (data/conf/phpfpm/mcp-internal), i.e. the
+ * - introspect(), audit(), account(), contacts(): the internal endpoint of mcp-mailcow (data/conf/phpfpm/mcp-internal), i.e. the
  *   authorization server that issued the token. Everything is looked up from the token the caller presents, never
  *   from a user name the caller sends.
  */
@@ -32,6 +32,9 @@ class TokenService
     private const MAIL_LOGIN = '/^[0-9a-f]{64}$/';
     /** Seconds a mail login is valid: one tool call (IMAP, and SMTP for send_email) */
     public const MAIL_LOGIN_TTL = 300;
+
+    /** Most contacts of one search */
+    public const MAX_CONTACTS = 50;
 
     public function __construct(private TokenRepository $tokens, private AuditRepository $audit, private ?MailLoginStore $logins = null)
     {
@@ -125,6 +128,20 @@ class TokenService
         $entry->remoteIp = ($remoteIp !== null && filter_var($remoteIp, FILTER_VALIDATE_IP) !== false) ? $remoteIp : null;
         $this->audit->add($entry);
         return true;
+    }
+
+    /**
+     * find_contacts: contacts of the token's mailbox that match all words of $query, null if the token is not a valid
+     * mailbox token
+     */
+    public function contacts(string $token, string $query): ?array
+    {
+        $info = $this->introspect($token);
+        if ($info === null) {
+            return null;
+        }
+        $words = array_slice(preg_split('/[\s,;]+/u', $query, -1, PREG_SPLIT_NO_EMPTY) ?: [], 0, 5);
+        return $words === [] ? [] : $this->tokens->contacts($info['username'], $words, self::MAX_CONTACTS);
     }
 
     /** get_my_account: the token's own mailbox, null if the token is not a valid mailbox token */

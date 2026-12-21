@@ -46,6 +46,15 @@ class InternalApiControllerTest extends TestCase
         $this->assertSame(403, $api->handle(['action' => 'account', 'token' => 'bad'])[0]);
     }
 
+    public function testContacts(): void
+    {
+        $this->tokens->method('contacts')->willReturnMap([['good', 'anna', [['name' => 'Anna']]], ['bad', 'anna', null], ['good', '', []]]);
+        $api = new InternalApiController($this->tokens);
+        $this->assertSame([200, ['contacts' => [['name' => 'Anna']]]], $api->handle(['action' => 'contacts', 'token' => 'good', 'query' => 'anna']));
+        $this->assertSame(403, $api->handle(['action' => 'contacts', 'token' => 'bad', 'query' => 'anna'])[0]);
+        $this->assertSame([200, ['contacts' => []]], $api->handle(['action' => 'contacts', 'token' => 'good', 'query' => ['x']]));
+    }
+
     public function testExchange(): void
     {
         $this->tokens->method('exchange')->willReturnMap([['good', ['username' => 'a@b', 'login' => 'x', 'expires_in' => 300]], ['bad', null]]);
