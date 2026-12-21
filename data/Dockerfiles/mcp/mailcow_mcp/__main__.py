@@ -15,7 +15,6 @@ from starlette.routing import Route
 
 from mcp.server.transport_security import TransportSecuritySettings
 
-from .auth import ClientIpMiddleware
 from .config import Config
 from .server import build_server
 
@@ -47,8 +46,6 @@ def build_app(config: Config) -> Starlette:
     app.router.routes.append(Route("/healthz", health, methods=["GET"]))
     app.router.routes.append(Route("/.well-known/oauth-protected-resource", resource_metadata, methods=["GET"]))
 
-    # Outermost, so that the token check knows the client IP
-    app.add_middleware(ClientIpMiddleware)
     return app
 
 

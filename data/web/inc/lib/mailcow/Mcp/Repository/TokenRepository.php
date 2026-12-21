@@ -48,14 +48,6 @@ class TokenRepository extends Repository
         return $row ?: null;
     }
 
-    /** An active mailcow API key (admin tools) */
-    public function apiKey(string $key): ?array
-    {
-        $row = $this->query("SELECT `id`, `access`, `description`, `allow_from`, `skip_ip_check` FROM `api`
-            WHERE `api_key` = :key AND `active` = '1'", ['key' => $key])->fetch(PDO::FETCH_ASSOC);
-        return $row ?: null;
-    }
-
     /** get_my_account of mcp-mailcow: the mailbox, its aliases and the addresses it may send as */
     public function account(string $username): array
     {

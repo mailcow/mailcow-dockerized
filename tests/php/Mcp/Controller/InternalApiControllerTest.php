@@ -20,17 +20,17 @@ class InternalApiControllerTest extends TestCase
 
     public function testIntrospect(): void
     {
-        $this->tokens->method('introspect')->willReturnMap([['good', '198.51.100.7', ['kind' => 'mailbox']], ['bad', null, null]]);
+        $this->tokens->method('introspect')->willReturnMap([['good', ['username' => 'a@b']], ['bad', null]]);
         $api = new InternalApiController($this->tokens);
-        $this->assertSame([200, ['active' => true, 'kind' => 'mailbox']],
-            $api->handle(['action' => 'introspect', 'token' => 'good', 'client_ip' => '198.51.100.7']));
-        $this->assertSame([200, ['active' => false]], $api->handle(['action' => 'introspect', 'token' => 'bad', 'client_ip' => 'nope']));
+        $this->assertSame([200, ['active' => true, 'username' => 'a@b']],
+            $api->handle(['action' => 'introspect', 'token' => 'good']));
+        $this->assertSame([200, ['active' => false]], $api->handle(['action' => 'introspect', 'token' => 'bad']));
     }
 
     public function testAuditPassesTheClientIpAndRefusesInvalidTokens(): void
     {
         $this->tokens->expects($this->exactly(2))->method('audit')
-            ->with('t', '198.51.100.7', 'read_email', 'folder INBOX', 'success', '198.51.100.7')
+            ->with('t', 'read_email', 'folder INBOX', 'success', '198.51.100.7')
             ->willReturnOnConsecutiveCalls(true, false);
         $api = new InternalApiController($this->tokens);
         $body = ['action' => 'audit', 'token' => 't', 'client_ip' => '198.51.100.7', 'tool' => 'read_email', 'summary' => 'folder INBOX', 'status' => 'success'];
@@ -60,7 +60,7 @@ class InternalApiControllerTest extends TestCase
         $this->assertSame(400, $api->handle(null)[0]);
         $this->assertSame(400, $api->handle('x')[0]);
         $this->assertSame(400, $api->handle(['action' => 'delete_everything'])[0]);
-        $this->tokens->expects($this->once())->method('introspect')->with('', null)->willReturn(null);
+        $this->tokens->expects($this->once())->method('introspect')->with('')->willReturn(null);
         $this->assertSame([200, ['active' => false]], $api->handle(['action' => 'introspect', 'token' => ['array']]));
     }
 }

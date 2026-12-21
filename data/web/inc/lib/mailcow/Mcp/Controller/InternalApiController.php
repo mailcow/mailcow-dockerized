@@ -10,8 +10,9 @@ use Mailcow\Mcp\Service\TokenService;
  * The internal endpoint of mcp-mailcow (data/conf/phpfpm/mcp-internal/index.php, nginx port 9083, not published).
  * JSON in, JSON out; every action takes the token mcp-mailcow was called with:
  *
- *   {"action": "introspect", "token": ..., "client_ip": ...}  -> {"active": true, "kind": ..., ...} or {"active": false}
+ *   {"action": "introspect", "token": ...}  -> {"active": true, "username": ..., ...} or {"active": false}
  *   {"action": "audit", "token": ..., "client_ip": ..., "tool": ..., "summary": ..., "status": ...}  -> {"ok": true}
+ *                                           (client_ip: the agent's address, for the audit log)
  *   {"action": "account", "token": ...}  -> get_my_account data of the token's mailbox
  *   {"action": "exchange", "token": ...} -> {"username": ..., "login": ..., "expires_in": ...}, the short-lived mail
  *                                           login mcp-mailcow uses for IMAP/SMTP instead of the token
@@ -34,10 +35,10 @@ class InternalApiController
 
         switch ($body['action'] ?? null) {
             case 'introspect':
-                $info = $this->tokens->introspect($token, $clientIp);
+                $info = $this->tokens->introspect($token);
                 return [200, $info === null ? ['active' => false] : ['active' => true] + $info];
             case 'audit':
-                $ok = $this->tokens->audit($token, $clientIp, $text('tool'), $text('summary'), $text('status'), $clientIp);
+                $ok = $this->tokens->audit($token, $text('tool'), $text('summary'), $text('status'), $clientIp);
                 return [$ok ? 200 : 403, $ok ? ['ok' => true] : ['error' => 'invalid_token']];
             case 'exchange':
                 $login = $this->tokens->exchange($token);

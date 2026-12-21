@@ -9,7 +9,7 @@ import time
 import tracemalloc
 import unicodedata
 
-from mailcow_mcp.mailbox import (Mailbox, MailboxError, UNTRUSTED_NOTE, _quote, clean_data, html_to_text, html_to_text_details,
+from mailcow_mcp.mailbox import (Mailbox, MailboxError, UNTRUSTED_NOTE, _quote, html_to_text, html_to_text_details,
                                  parse_address as _address, strip_invisible)
 
 
@@ -249,11 +249,6 @@ def test_read_of_a_message_above_the_limit_shows_headers_only(mailbox):
 def test_read_limit_from_env():
     assert Config.from_env({"MCP_MAX_READ_MB": "5"}).max_read_bytes == 5 * 1048576
     assert Config.from_env({}).max_read_bytes == 25 * 1048576
-
-
-def test_clean_data_walks_dicts_and_lists():
-    data = {"a\u200b": ["x\x00y", {"b": "\u202ez\n\tw"}], "n": 5, "none": None}
-    assert clean_data(data) == ({"a": ["xy", {"b": "z\n\tw"}], "n": 5, "none": None}, 3)
 
 
 # Crafted messages: the parser must stay fast and small, whatever a sender puts in

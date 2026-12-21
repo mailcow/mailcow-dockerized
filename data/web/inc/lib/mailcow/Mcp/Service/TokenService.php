@@ -28,19 +28,13 @@ use Mailcow\Mcp\Repository\TokenRepository;
  */
 class TokenService
 {
-    public const KIND_MAILBOX = 'mailbox';
-    public const KIND_API = 'api';
-
     private const OAUTH_TOKEN = '/^[0-9a-f]{40}$/';
-    private const API_KEY = '/^[A-Za-z0-9-]{16,255}$/';
     private const MAIL_LOGIN = '/^[0-9a-f]{64}$/';
     /** Seconds a mail login is valid: one tool call (IMAP, and SMTP for send_email) */
     public const MAIL_LOGIN_TTL = 300;
 
-    public function __construct(private TokenRepository $tokens, private AuditRepository $audit, private bool $allowApiKeys = true,
-        private ?MailLoginStore $logins = null, private ?\Closure $warn = null)
+    public function __construct(private TokenRepository $tokens, private AuditRepository $audit, private ?MailLoginStore $logins = null)
     {
-        $this->warn ??= error_log(...);
     }
 
     /**
@@ -51,8 +45,8 @@ class TokenService
      */
     public function exchange(string $token): ?array
     {
-        $info = $this->introspect($token, null);
-        if ($info === null || $info['kind'] !== self::KIND_MAILBOX || $this->logins === null) {
+        $info = $this->introspect($token);
+        if ($info === null || $this->logins === null) {
             return null;
         }
         $secret = bin2hex(random_bytes(32));
@@ -87,70 +81,41 @@ class TokenService
     }
 
     /**
-     * What the token stands for, null if it is not valid:
-     *   kind mailbox: username, client_id, client_name, name, expires (unix time), smtp_access, imap_access,
-     *                 permissions {read, modify, send}
-     *   kind api:     id, access (ro/rw), client_name
-     * An API key is only valid from an address of its IP allow list ($clientIp is the client of /mcp).
+     * The mailbox of the token, null if it is not valid: username, client_id, client_name, name, expires (unix time),
+     * smtp_access, imap_access, permissions {read, modify, send}
      */
-    public function introspect(string $token, ?string $clientIp): ?array
+    public function introspect(string $token): ?array
     {
-        if (preg_match(self::OAUTH_TOKEN, $token) === 1) {
-            $row = $this->tokens->mailboxToken($token);
-            // Every mailbox tool reads the mailbox: without IMAP access the token is of no use
-            if ($row === null || (string)$row['imap_access'] !== '1') {
-                return null;
-            }
-            return [
-                'kind' => self::KIND_MAILBOX,
-                'username' => (string)$row['user_id'],
-                'client_id' => (string)$row['client_id'],
-                'client_name' => (string)($row['client_name'] ?: $row['client_id']),
-                'name' => (string)($row['name'] ?? ''),
-                'expires' => isset($row['expires_ts']) ? (int)$row['expires_ts'] : null,
-                'imap_access' => (string)$row['imap_access'] === '1',
-                'smtp_access' => (string)$row['smtp_access'] === '1',
-                'permissions' => Grant::fromRow($row)->toArray(),
-            ];
+        $row = preg_match(self::OAUTH_TOKEN, $token) === 1 ? $this->tokens->mailboxToken($token) : null;
+        // Every mailbox tool reads the mailbox: without IMAP access the token is of no use
+        if ($row === null || (string)$row['imap_access'] !== '1') {
+            return null;
         }
-        if ($this->allowApiKeys && preg_match(self::API_KEY, $token) === 1) {
-            $row = $this->tokens->apiKey($token);
-            if ($row === null) {
-                return null;
-            }
-            if ((string)($row['skip_ip_check'] ?? '0') !== '1' && !self::ipAllowed($clientIp, (string)($row['allow_from'] ?? ''))) {
-                ($this->warn)('MCP: API key ' . (int)$row['id'] . ' refused from ' . (filter_var($clientIp, FILTER_VALIDATE_IP) ?: 'an unknown address')
-                    . ', not in its IP allow list');
-                return null;
-            }
-            return [
-                'kind' => self::KIND_API,
-                'id' => (int)$row['id'],
-                'access' => (string)$row['access'],
-                'client_name' => 'API key ' . ((string)($row['description'] ?? '') ?: $row['id']),
-            ];
-        }
-        return null;
+        return [
+            'username' => (string)$row['user_id'],
+            'client_id' => (string)$row['client_id'],
+            'client_name' => (string)($row['client_name'] ?: $row['client_id']),
+            'name' => (string)($row['name'] ?? ''),
+            'expires' => isset($row['expires_ts']) ? (int)$row['expires_ts'] : null,
+            'imap_access' => true,
+            'smtp_access' => (string)$row['smtp_access'] === '1',
+            'permissions' => Grant::fromRow($row)->toArray(),
+        ];
     }
 
     /**
-     * Writes a tool call to the audit log, for the mailbox (or API key) of $token: mcp-mailcow cannot write entries
+     * Writes a tool call to the audit log, for the mailbox of $token: mcp-mailcow cannot write entries
      * into the log of a mailbox it holds no token for. Returns false if the token is not valid.
      */
-    public function audit(string $token, ?string $clientIp, string $tool, string $summary, string $status, ?string $remoteIp): bool
+    public function audit(string $token, string $tool, string $summary, string $status, ?string $remoteIp): bool
     {
-        $info = $this->introspect($token, $clientIp);
+        $info = $this->introspect($token);
         if ($info === null) {
             return false;
         }
         $entry = new AuditEntry();
-        if ($info['kind'] === self::KIND_MAILBOX) {
-            $entry->username = $info['username'];
-            $entry->clientId = $info['client_id'];
-        } else {
-            $entry->username = 'API';
-            $entry->clientId = 'api-key-' . $info['id'];
-        }
+        $entry->username = $info['username'];
+        $entry->clientId = $info['client_id'];
         $entry->clientName = $info['client_name'];
         $entry->event = AuditEntry::EVENT_TOOL_CALL;
         $entry->tool = mb_substr($tool, 0, 100);
@@ -165,8 +130,8 @@ class TokenService
     /** get_my_account: the token's own mailbox, null if the token is not a valid mailbox token */
     public function account(string $token): ?array
     {
-        $info = $this->introspect($token, null);
-        if ($info === null || $info['kind'] !== self::KIND_MAILBOX) {
+        $info = $this->introspect($token);
+        if ($info === null) {
             return null;
         }
         return $this->tokens->account($info['username']);
@@ -175,35 +140,5 @@ class TokenService
     public function pruneAudit(int $days): int
     {
         return $this->tokens->pruneAudit($days);
-    }
-
-    /** $ip is in the IP allow list of an API key (addresses and networks separated by spaces, commas, semicolons or lines) */
-    public static function ipAllowed(?string $ip, string $allowFrom): bool
-    {
-        $address = @inet_pton(trim((string)$ip));
-        if ($address === false) {
-            return false;
-        }
-        foreach (preg_split('/[\s,;]+/', $allowFrom, -1, PREG_SPLIT_NO_EMPTY) as $entry) {
-            [$net, $bits] = array_pad(explode('/', $entry, 2), 2, null);
-            $network = @inet_pton($net);
-            if ($network === false || strlen($network) !== strlen($address)) {
-                continue;
-            }
-            $max = strlen($address) * 8;
-            $bits = ($bits === null) ? $max : (ctype_digit($bits) ? (int)$bits : -1);
-            if ($bits < 0 || $bits > $max) {
-                continue;
-            }
-            $bytes = intdiv($bits, 8);
-            $rest = $bits % 8;
-            if (substr($address, 0, $bytes) !== substr($network, 0, $bytes)) {
-                continue;
-            }
-            if ($rest === 0 || ((ord($address[$bytes]) ^ ord($network[$bytes])) & (0xFF << (8 - $rest)) & 0xFF) === 0) {
-                return true;
-            }
-        }
-        return false;
     }
 }

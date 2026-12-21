@@ -21,8 +21,6 @@ class TokenServiceTest extends TestCase
     private TokenRepository&MockObject $tokens;
     private AuditRepository&MockObject $audit;
     private MailLoginStore&MockObject $logins;
-    /** @var string[] */
-    private array $warnings = [];
 
     protected function setUp(): void
     {
@@ -31,11 +29,9 @@ class TokenServiceTest extends TestCase
         $this->logins = $this->createMock(MailLoginStore::class);
     }
 
-    private function service(bool $apiKeys = true): TokenService
+    private function service(): TokenService
     {
-        return new TokenService($this->tokens, $this->audit, $apiKeys, $this->logins, function (string $m): void {
-            $this->warnings[] = $m;
-        });
+        return new TokenService($this->tokens, $this->audit, $this->logins);
     }
 
     /** A mail login issued for user@example.org and mcp-abc */
@@ -69,7 +65,6 @@ class TokenServiceTest extends TestCase
     public function testExchangeNeedsAValidMailboxToken(): void
     {
         $this->tokens->method('mailboxToken')->willReturn(null);
-        $this->tokens->method('apiKey')->willReturn(['id' => 1, 'access' => 'rw', 'description' => '', 'allow_from' => '', 'skip_ip_check' => '1']);
         $this->logins->expects($this->never())->method('put');
         $this->assertNull($this->service()->exchange(self::TOKEN));
         $this->assertNull($this->service()->exchange('ABCDEF-123456-ABCDEF-123456-ABCDEF'));
@@ -134,38 +129,17 @@ class TokenServiceTest extends TestCase
         $this->tokens->method('mailboxClient')->willReturn(self::row(['imap_access' => '0']));
         $this->tokens->method('mailboxToken')->willReturn(self::row(['imap_access' => '0']));
         $this->assertFalse($this->service()->mailLogin('user@example.org', self::LOGIN, 'imap'));
-        $this->assertNull($this->service()->introspect(self::TOKEN, null));
+        $this->assertNull($this->service()->introspect(self::TOKEN));
     }
 
     public function testIntrospectsMailboxTokens(): void
     {
         $this->tokens->method('mailboxToken')->willReturn(self::row(['can_modify' => '1']));
         $this->assertSame([
-            'kind' => 'mailbox', 'username' => 'user@example.org', 'client_id' => 'mcp-abc', 'client_name' => 'Claude',
+            'username' => 'user@example.org', 'client_id' => 'mcp-abc', 'client_name' => 'Claude',
             'name' => 'User', 'expires' => 1900000000, 'imap_access' => true, 'smtp_access' => true,
             'permissions' => ['read' => true, 'modify' => true, 'send' => false],
-        ], $this->service()->introspect(self::TOKEN, '198.51.100.7'));
-    }
-
-    public function testApiKeysAreCheckedAgainstTheirIpAllowList(): void
-    {
-        $this->tokens->method('apiKey')->willReturn(['id' => 3, 'access' => 'ro', 'description' => 'ops',
-            'allow_from' => '198.51.100.0/24, 2001:db8::/32', 'skip_ip_check' => '0']);
-        $service = $this->service();
-        $this->assertSame(['kind' => 'api', 'id' => 3, 'access' => 'ro', 'client_name' => 'API key ops'],
-            $service->introspect('ABCDEF-123456-ABCDEF-123456-ABCDEF', '198.51.100.7'));
-        $this->assertNotNull($service->introspect('ABCDEF-123456-ABCDEF-123456-ABCDEF', '2001:db8::1'));
-        $this->assertSame([], $this->warnings);
-        $this->assertNull($service->introspect('ABCDEF-123456-ABCDEF-123456-ABCDEF', '203.0.113.9'));
-        $this->assertNull($service->introspect('ABCDEF-123456-ABCDEF-123456-ABCDEF', null));
-        $this->assertSame(['MCP: API key 3 refused from 203.0.113.9, not in its IP allow list',
-            'MCP: API key 3 refused from an unknown address, not in its IP allow list'], $this->warnings);
-    }
-
-    public function testApiKeysCanBeDisabled(): void
-    {
-        $this->tokens->expects($this->never())->method('apiKey');
-        $this->assertNull($this->service(false)->introspect('ABCDEF-123456-ABCDEF-123456-ABCDEF', '198.51.100.7'));
+        ], $this->service()->introspect(self::TOKEN));
     }
 
     public function testAuditGoesToTheMailboxOfTheToken(): void
@@ -174,7 +148,7 @@ class TokenServiceTest extends TestCase
         $this->audit->expects($this->once())->method('add')->with($this->callback(fn(AuditEntry $e): bool =>
             $e->username === 'user@example.org' && $e->clientId === 'mcp-abc' && $e->tool === 'read_email'
             && $e->status === 'denied' && $e->remoteIp === '198.51.100.7'));
-        $this->assertTrue($this->service()->audit(self::TOKEN, '198.51.100.7', 'read_email', 'folder INBOX', 'denied', '198.51.100.7'));
+        $this->assertTrue($this->service()->audit(self::TOKEN, 'read_email', 'folder INBOX', 'denied', '198.51.100.7'));
     }
 
     public function testAuditNeedsAValidTokenAndSanitizes(): void
@@ -183,8 +157,8 @@ class TokenServiceTest extends TestCase
         $this->audit->expects($this->once())->method('add')->with($this->callback(fn(AuditEntry $e): bool =>
             $e->status === 'error' && $e->remoteIp === null && mb_strlen($e->summary) === 16000));
         $service = $this->service();
-        $this->assertFalse($service->audit(self::TOKEN, null, 'x', 'y', 'success', null));
-        $this->assertTrue($service->audit(self::TOKEN, null, 'x', str_repeat('a', 20000), 'bogus', 'not-an-ip'));
+        $this->assertFalse($service->audit(self::TOKEN, 'x', 'y', 'success', null));
+        $this->assertTrue($service->audit(self::TOKEN, 'x', str_repeat('a', 20000), 'bogus', 'not-an-ip'));
     }
 
     public function testAccountOnlyForMailboxTokens(): void
@@ -193,28 +167,6 @@ class TokenServiceTest extends TestCase
         $this->tokens->expects($this->once())->method('account')->with('user@example.org')->willReturn(['address' => 'user@example.org']);
         $this->assertSame(['address' => 'user@example.org'], $this->service()->account(self::TOKEN));
         $this->assertNull($this->service()->account('ABCDEF-123456-ABCDEF-123456-ABCDEF'));
-    }
-
-    #[DataProvider('allowLists')]
-    public function testIpAllowed(?string $ip, string $list, bool $expected): void
-    {
-        $this->assertSame($expected, TokenService::ipAllowed($ip, $list));
-    }
-
-    public static function allowLists(): array
-    {
-        return [
-            ['198.51.100.7', '198.51.100.7', true],
-            ['198.51.100.7', "10.0.0.0/8\n198.51.100.0/25", true],
-            ['198.51.100.200', '198.51.100.0/25', false],
-            ['198.51.100.7', '198.51.100.0/33', false],
-            ['198.51.100.7', '0.0.0.0/0', true],
-            ['2001:db8::5', '2001:db8::/125', true],
-            ['2001:db8::5', '2001:db8::/126', false],
-            ['198.51.100.7', '::/0', false],
-            ['garbage', '0.0.0.0/0', false],
-            [null, '0.0.0.0/0', false],
-            ['198.51.100.7', '', false],
-        ];
+        $this->assertNull($this->service()->introspect('ABCDEF-123456-ABCDEF-123456-ABCDEF'));
     }
 }

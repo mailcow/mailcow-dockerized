@@ -64,7 +64,6 @@ adapt_new_options() {
   "ACME_KEY_TYPE"
   "SKIP_MCP"
   "MCP_AUDIT_RETENTION_DAYS"
-  "MCP_DISABLE_API_KEYS"
   "MCP_DENY_IMPERSONATED_CONSENT"
   "MCP_ALLOWED_REDIRECT_HOSTS"
   "MCP_MAX_READ_MB"
@@ -340,17 +339,13 @@ adapt_new_options() {
             ;;
         SKIP_MCP)
             echo '# Skip the MCP server (mcp-mailcow): lets AI agents such as Claude work with mailboxes - y/n' >> mailcow.conf
-            echo '# Mailbox users connect an agent with the URL https://MAILCOW_HOSTNAME/mcp and log in with their mailbox,' >> mailcow.conf
-            echo '# admins can use a mailcow API key as bearer token. Users see their agents and an audit log under "AI agents".' >> mailcow.conf
+            echo '# Mailbox users connect an agent with the URL https://MAILCOW_HOSTNAME/mcp and log in with their mailbox.' >> mailcow.conf
+            echo '# Users see their agents and an audit log under "AI agents".' >> mailcow.conf
             echo 'SKIP_MCP=y' >> mailcow.conf
             ;;
         MCP_AUDIT_RETENTION_DAYS)
             echo '# Days to keep the MCP audit log (tool calls of AI agents)' >> mailcow.conf
             echo 'MCP_AUDIT_RETENTION_DAYS=90' >> mailcow.conf
-            ;;
-        MCP_DISABLE_API_KEYS)
-            echo '# Refuse mailcow API keys at the MCP server (only mailbox users can connect) - y/n' >> mailcow.conf
-            echo 'MCP_DISABLE_API_KEYS=n' >> mailcow.conf
             ;;
         MCP_DENY_IMPERSONATED_CONSENT)
             echo '# Admins and domain admins logged in as a mailbox may not connect AI agents to it (consent page) - y/n' >> mailcow.conf
