@@ -8,7 +8,6 @@ mcp-network, which mcp-mailcow shares with nginx only. It is not published.
 
 from __future__ import annotations
 
-import logging
 import ssl
 from typing import Any
 
@@ -16,22 +15,23 @@ import httpx
 
 from .config import Config
 
-log = logging.getLogger(__name__)
-
 
 class InternalError(Exception):
     pass
 
 
+def internal_tls_context() -> ssl.SSLContext:
+    """TLS to nginx on mcp-network, also for IMAP and SMTP: the certificate is issued for MAILCOW_HOSTNAME, not "nginx" """
+    ctx = ssl.create_default_context()
+    ctx.check_hostname = False
+    ctx.verify_mode = ssl.CERT_NONE
+    return ctx
+
+
 class InternalApi:
     def __init__(self, config: Config):
         self._url = config.internal_url
-        ctx = ssl.create_default_context()
-        # Internal connection on the mailcow network: the certificate is issued for MAILCOW_HOSTNAME, not "nginx"
-        ctx.check_hostname = False
-        ctx.verify_mode = ssl.CERT_NONE
-        # local_address 0.0.0.0: IPv4 only, mcp-network has no IPv6
-        self._client = httpx.AsyncClient(verify=ctx, timeout=15.0, transport=httpx.AsyncHTTPTransport(verify=ctx, local_address="0.0.0.0"))
+        self._client = httpx.AsyncClient(verify=internal_tls_context(), timeout=15.0)
 
     async def _post(self, body: dict[str, Any]) -> tuple[int, Any]:
         try:

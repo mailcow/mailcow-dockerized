@@ -11,7 +11,7 @@ from starlette.testclient import TestClient
 from mailcow_mcp import server as server_mod
 from mailcow_mcp.__main__ import build_app
 from mailcow_mcp.config import Config
-from mailcow_mcp.mailbox import parse_address
+from mailcow_mcp.message import parse_address
 
 USER_TOKEN = "a" * 40
 FOREIGN_TOKEN = "b" * 40

@@ -15,6 +15,7 @@ from starlette.routing import Route
 
 from mcp.server.transport_security import TransportSecuritySettings
 
+from .auth import SCOPE
 from .config import Config
 from .server import build_server
 
@@ -25,7 +26,7 @@ def build_app(config: Config) -> Starlette:
         streamable_http_path="/mcp",
         stateless_http=True,
         json_response=True,
-        # Behind nginx on the mailcow network, which also answers for ADDITIONAL_SERVER_NAMES; every call needs a token
+        # Behind nginx, which also answers for ADDITIONAL_SERVER_NAMES; every call needs a token
         transport_security=TransportSecuritySettings(enable_dns_rebinding_protection=False),
         host="0.0.0.0",
     )
@@ -38,7 +39,7 @@ def build_app(config: Config) -> Starlette:
         return JSONResponse({
             "resource": config.resource_url,
             "authorization_servers": [config.base_url],
-            "scopes_supported": ["profile"],
+            "scopes_supported": [SCOPE],
             "bearer_methods_supported": ["header"],
             "resource_name": "mailcow",
         }, headers={"Access-Control-Allow-Origin": "*"})
