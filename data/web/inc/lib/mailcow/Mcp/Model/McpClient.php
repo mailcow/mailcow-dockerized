@@ -8,7 +8,7 @@ namespace Mailcow\Mcp\Model;
  * An OAuth2 client registered for the MCP server (table `mcp_clients`, joined with its `oauth_clients` row).
  *
  * MCP clients (claude.ai, Claude Code, other MCP hosts) register themselves through dynamic client
- * registration (RFC 7591, /oauth/register). Only tokens of these clients are accepted by mcp-mailcow, so
+ * registration (RFC 7591, /oauth/register); an admin adds those that cannot (Gemini Enterprise). Only tokens of these clients are accepted by mcp-mailcow, so
  * a token issued to another OAuth2 app of mailcow never gives access to the mailbox through MCP.
  * The secret stays in the model, but never in toArray().
  */
@@ -26,6 +26,8 @@ class McpClient
     public array $redirectUris = [];
     public ?string $clientUri = null;
     public string $tokenEndpointAuthMethod = self::AUTH_BASIC;
+    /** An admin added it, or a mailbox connected it once: never deleted automatically (only set when storing it) */
+    public bool $permanent = false;
     public ?string $created = null;
     /** Number of mailboxes holding an access or refresh token of this client (read only) */
     public int $activeUsers = 0;

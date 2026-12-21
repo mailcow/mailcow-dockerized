@@ -53,8 +53,9 @@ class AgentService
 
     /**
      * Called after the mailbox user permitted a client on the consent page: stores what the agent may do beyond
-     * reading (replacing an earlier choice) and logs it. Does nothing for other OAuth2 apps. Like disconnect(), it
-     * drops the mailbox from Dovecot's auth cache, so that a cached SMTP mail login ends when "send mail" is unticked.
+     * reading (replacing an earlier choice) and logs it. From now on the client is kept until an admin deletes it.
+     * Does nothing for other OAuth2 apps. Like disconnect(), it drops the mailbox from Dovecot's auth cache, so that a
+     * cached SMTP mail login ends when "send mail" is unticked.
      */
     public function recordConnect(string $clientId, ?Grant $grant = null): void
     {
@@ -62,6 +63,7 @@ class AgentService
         if ($client === null || !$this->isMailboxUser()) {
             return;
         }
+        $this->clients->keep($clientId);
         $grant ??= new Grant();
         $this->grants?->save((string)$this->context->username, $clientId, $grant);
         self::flushAuthCache($this->dovecot, [(string)$this->context->username]);

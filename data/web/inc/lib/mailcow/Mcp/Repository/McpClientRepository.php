@@ -39,28 +39,25 @@ class McpClientRepository extends Repository
         return $this->query("SELECT 1 FROM `mcp_clients` WHERE `client_id` = :client_id", ['client_id' => $clientId])->fetchColumn() !== false;
     }
 
-    public function count(): int
-    {
-        return (int)$this->query("SELECT COUNT(*) FROM `mcp_clients`")->fetchColumn();
-    }
-
-    private const UNUSED = "NOT EXISTS (SELECT 1 FROM `oauth_access_tokens` `a` WHERE `a`.`client_id` = `m`.`client_id`)
+    /** Not permanent, and nobody holds a token of it */
+    private const UNUSED = "`m`.`permanent` = 0
+              AND NOT EXISTS (SELECT 1 FROM `oauth_access_tokens` `a` WHERE `a`.`client_id` = `m`.`client_id`)
               AND NOT EXISTS (SELECT 1 FROM `oauth_refresh_tokens` `r` WHERE `r`.`client_id` = `m`.`client_id`)";
 
-    /** Clients that never got a token (see deleteUnused) */
+    /** Clients nobody connected yet (see deleteUnused) */
     public function countUnused(): int
     {
         return (int)$this->query("SELECT COUNT(*) FROM `mcp_clients` `m` WHERE " . self::UNUSED)->fetchColumn();
     }
 
-    /** Clients registered from $remoteNet (an IPv4 address or IPv6 /64) that never got a token */
+    /** Clients registered from $remoteNet (an IPv4 address or IPv6 /64) that nobody connected yet */
     public function countUnusedFrom(string $remoteNet): int
     {
         return (int)$this->query("SELECT COUNT(*) FROM `mcp_clients` `m` WHERE `m`.`remote_net` = :remote_net AND " . self::UNUSED,
             ['remote_net' => $remoteNet])->fetchColumn();
     }
 
-    /** Clients registered from $remoteBlock (an IPv4 /24 or IPv6 /48) that never got a token */
+    /** Clients registered from $remoteBlock (an IPv4 /24 or IPv6 /48) that nobody connected yet */
     public function countUnusedFromBlock(string $remoteBlock): int
     {
         return (int)$this->query("SELECT COUNT(*) FROM `mcp_clients` `m` WHERE `m`.`remote_block` = :remote_block AND " . self::UNUSED,
@@ -77,16 +74,26 @@ class McpClientRepository extends Repository
                 'client_secret' => $client->clientSecret,
                 'redirect_uri' => implode(' ', $client->redirectUris),
             ]);
-            $this->query("INSERT INTO `mcp_clients` (`client_id`, `client_name`, `client_uri`, `token_endpoint_auth_method`, `remote_net`, `remote_block`)
-                VALUES (:client_id, :client_name, :client_uri, :method, :remote_net, :remote_block)", [
+            $this->query("INSERT INTO `mcp_clients` (`client_id`, `client_name`, `client_uri`, `token_endpoint_auth_method`, `permanent`, `remote_net`, `remote_block`)
+                VALUES (:client_id, :client_name, :client_uri, :method, :permanent, :remote_net, :remote_block)", [
                 'client_id' => $client->clientId,
                 'client_name' => $client->clientName,
                 'client_uri' => $client->clientUri,
                 'method' => $client->tokenEndpointAuthMethod,
+                'permanent' => (int)$client->permanent,
                 'remote_net' => $remoteNet,
                 'remote_block' => $remoteBlock,
             ]);
         });
+    }
+
+    /**
+     * A mailbox connected the client: it stays until an admin deletes it. One client can serve a whole company
+     * (ChatGPT, Gemini), which cannot register it again when its last user disconnects or all tokens expire.
+     */
+    public function keep(string $clientId): void
+    {
+        $this->query("UPDATE `mcp_clients` SET `permanent` = 1 WHERE `client_id` = :client_id", ['client_id' => $clientId]);
     }
 
     /** @return string[] the mailboxes that hold a code or token of the client */
@@ -109,15 +116,13 @@ class McpClientRepository extends Repository
     }
 
     /**
-     * Deletes clients that were registered before $hours hours and never got a token (abandoned or bogus
-     * registrations, the registration endpoint is public). Returns the number of deleted clients.
+     * Deletes clients that registered themselves more than $hours hours ago and that nobody connected (abandoned or
+     * bogus registrations, the registration endpoint is public). Returns the number of deleted clients.
      */
     public function deleteUnused(int $hours): int
     {
         $ids = $this->query("SELECT `m`.`client_id` FROM `mcp_clients` `m`
-            WHERE `m`.`created` < NOW() - INTERVAL :hours HOUR
-              AND NOT EXISTS (SELECT 1 FROM `oauth_access_tokens` `a` WHERE `a`.`client_id` = `m`.`client_id`)
-              AND NOT EXISTS (SELECT 1 FROM `oauth_refresh_tokens` `r` WHERE `r`.`client_id` = `m`.`client_id`)
+            WHERE `m`.`created` < NOW() - INTERVAL :hours HOUR AND " . self::UNUSED . "
               AND NOT EXISTS (SELECT 1 FROM `oauth_authorization_codes` `c` WHERE `c`.`client_id` = `m`.`client_id`)",
             ['hours' => $hours])->fetchAll(PDO::FETCH_COLUMN);
         foreach ($ids as $id) {

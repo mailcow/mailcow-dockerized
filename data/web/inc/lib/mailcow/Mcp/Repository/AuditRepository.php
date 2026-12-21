@@ -28,6 +28,12 @@ class AuditRepository extends Repository
         ]);
     }
 
+    /** Deletes entries older than $days days, returns how many */
+    public function prune(int $days): int
+    {
+        return $this->query("DELETE FROM `mcp_audit_log` WHERE `created` < NOW() - INTERVAL :days DAY", ['days' => max(1, $days)])->rowCount();
+    }
+
     /**
      * Newest entries first, of one mailbox or (null) of all.
      *

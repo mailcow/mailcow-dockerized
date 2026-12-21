@@ -33,6 +33,25 @@ class McpClientApiController
         return ($client === null) ? [] : $client->toArray();
     }
 
+    /** POST add/mcp-client: client_name and redirect_uris (a list, or text with one URI per line) */
+    public function addClient(array $attr): bool
+    {
+        $name = is_string($attr['client_name'] ?? null) ? $attr['client_name'] : '';
+        $uris = $attr['redirect_uris'] ?? [];
+        $uris = is_string($uris) ? (preg_split('/\s+/', $uris, -1, PREG_SPLIT_NO_EMPTY) ?: []) : (array)$uris;
+        $log = ['mcp', 'add', 'client', ['client_name' => $name, 'redirect_uris' => $uris]];
+        try {
+            $client = $this->clients->add($name, $uris);
+            $result = $this->response->success(['mcp_client_added', htmlspecialchars($client->clientName . ' (' . $client->clientId . ')')], $log);
+        } catch (UserError $e) {
+            $result = $this->response->error($e, $log);
+        } catch (PDOException $e) {
+            $result = $this->response->danger(['mysql_error', $e->getMessage()], $log);
+        }
+        $this->response->flush();
+        return $result;
+    }
+
     /** POST delete/mcp-client: one message per client id */
     public function deleteClients(array $items): bool
     {

@@ -218,10 +218,24 @@ class ClientRegistrationServiceTest extends TestCase
 
     public function testTheLimitCountsOnlyUnusedClients(): void
     {
-        $this->repo->expects($this->never())->method('count');
         $this->repo->method('countUnused')->willReturn(4);
         $this->repo->expects($this->once())->method('insert');
         $this->service(5)->register(['redirect_uris' => ['https://a.example/cb']]);
+    }
+
+    public function testAnAdminsClientHasASecretAndStays(): void
+    {
+        $this->repo->expects($this->never())->method('countUnused');
+        $this->repo->expects($this->once())->method('insert')->with($this->callback(fn(McpClient $c): bool => $c->permanent), null, null);
+        $client = $this->service()->addPermanent('Gemini', ['https://vertexaisearch.cloud.google.com/oauth-redirect']);
+        $this->assertSame('Gemini', $client->clientName);
+        $this->assertMatchesRegularExpression('/^[0-9a-f]{48}$/', (string)$client->clientSecret);
+    }
+
+    public function testASelfRegisteredClientIsNotPermanentYet(): void
+    {
+        $this->repo->expects($this->once())->method('insert')->with($this->callback(fn(McpClient $c): bool => !$c->permanent));
+        $this->service()->register(['redirect_uris' => ['https://a.example/cb']]);
     }
 
     public static function blocks(): array

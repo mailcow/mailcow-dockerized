@@ -1826,7 +1826,7 @@ components:
         - mailbox_groups
     McpClient:
       type: object
-      description: OAuth2 client of the MCP server, registered via /oauth/register
+      description: OAuth2 client of the MCP server, registered via /oauth/register or added by an admin
       properties:
         client_id:
           type: string
@@ -5116,6 +5116,48 @@ paths:
               template_id: 3
               priority: 10
               active: 1
+      responses:
+        "200":
+          $ref: "#/components/responses/WriteResult"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+  /api/v1/add/mcp-client:
+    post:
+      summary: Add MCP client
+      description: >-
+        Adds an MCP client with random ID and secret for an AI agent that
+        cannot register itself (e.g. Gemini Enterprise); read them with
+        `get/oauth2-client/all`. It is never removed automatically.
+
+
+        Messages: `mcp_client_added`; error `mcp_client_invalid`.
+      operationId: addMcpClient
+      tags:
+        - MCP
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                client_name:
+                  type: string
+                  description: Name shown on the consent page
+                redirect_uris:
+                  type: array
+                  description: Where the agent returns to after the login
+                  items:
+                    type: string
+              required:
+                - client_name
+                - redirect_uris
+            example:
+              client_name: Gemini Enterprise
+              redirect_uris:
+                - https://vertexaisearch.cloud.google.com/oauth-redirect
       responses:
         "200":
           $ref: "#/components/responses/WriteResult"

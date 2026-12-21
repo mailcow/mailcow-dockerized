@@ -32,6 +32,7 @@
         <div class="btn-group">
           <a class="btn btn-sm btn-xs-half d-block d-sm-inline btn-secondary" id="toggle_multi_select_all" data-id="mcp_clients" href="#"><i class="bi bi-check-all"></i> {{ lang.mailbox.toggle_all }}</a>
           <a class="btn btn-sm btn-xs-half d-block d-sm-inline btn-danger" data-action="delete_selected" data-id="mcp_clients" data-api-url='delete/mcp-client' href="#"><i class="bi bi-trash"></i> {{ lang.mailbox.remove }}</a>
+          <a class="btn btn-sm d-block d-sm-inline btn-success" data-id="add_mcp_client" data-bs-toggle="modal" data-bs-target="#addMcpClientModal" href="#"><i class="bi bi-plus-lg"></i> {{ lang.admin.mcp_add_client }}</a>
         </div>
       </div>
       {% endif %}

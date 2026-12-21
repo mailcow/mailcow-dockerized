@@ -136,9 +136,4 @@ class TokenService
         }
         return $this->tokens->account($info['username']);
     }
-
-    public function pruneAudit(int $days): int
-    {
-        return $this->tokens->pruneAudit($days);
-    }
 }
