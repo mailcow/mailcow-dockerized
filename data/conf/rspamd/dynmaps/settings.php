@@ -154,7 +154,8 @@ settings {
     rcpt_mime = "/null@localhost/i";
     from_mime = "/watchdog@localhost/i";
     apply "default" {
-      symbols_disabled = ["HISTORY_SAVE", "ARC", "ARC_SIGNED", "DKIM", "DKIM_SIGNED", "CLAM_VIRUS"];
+      # BSNREP_UNKNOWN is the callback of the BSNREP rule: no reputation lookup for the watchdog check (ENABLE_BANNWERK)
+      symbols_disabled = ["HISTORY_SAVE", "ARC", "ARC_SIGNED", "DKIM", "DKIM_SIGNED", "CLAM_VIRUS", "BSNREP_UNKNOWN"];
       want_spam = yes;
       actions {
         reject = 9999.0;
