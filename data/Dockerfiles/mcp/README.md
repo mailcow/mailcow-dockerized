@@ -50,7 +50,9 @@ The server is an OAuth 2.1 protected resource. Its authorization server is mailc
 | Authorize (PKCE S256 required for MCP clients) | `/oauth/authorize` |
 | Token | `/oauth/token` |
 
-1. The agent registers itself at `/oauth/register`. Registered clients nobody connected within an hour are removed;
+1. The agent registers itself at `/oauth/register`. A client nobody connects within an hour is removed; once a
+   mailbox permitted it, it stays until an admin deletes it, because one client can serve a whole company (ChatGPT,
+   Gemini). For an agent that cannot register itself, an admin adds a client with a secret (see below).
    one IPv4 address or IPv6 /64 may hold at most 10 such unused clients, one IPv4 /24 or IPv6 /48 at most 30, the
    whole server at most 1000. With `MCP_ALLOWED_REDIRECT_HOSTS` set, only agents that return to one of these hosts
    can register, and the consent page refuses clients registered before for other hosts.
@@ -66,6 +68,25 @@ An admin or domain admin who is logged in as a mailbox ("login as") can permit a
 the mailbox owner, as with every mailcow OAuth2 app; the agent keeps its token after the admin logs out. With
 `MCP_DENY_IMPERSONATED_CONSENT=y` the consent page refuses MCP clients in such a session (the client gets
 `access_denied`); other OAuth2 apps are not affected.
+
+## ChatGPT and Gemini Enterprise
+
+ChatGPT (developer mode, web): create an app with the server URL `https://<MAILCOW_HOSTNAME>/mcp` and OAuth. ChatGPT
+registers itself; each user then logs in with their own mailbox.
+
+Gemini Enterprise (custom MCP server data store) cannot register itself:
+
+1. In mailcow: *System → Configuration → OAuth2 Apps → Add MCP client*, redirect URI
+   `https://vertexaisearch.cloud.google.com/oauth-redirect`. The client ID and secret are then in the table of OAuth2
+   clients.
+2. In Gemini: MCP server URL `https://<MAILCOW_HOSTNAME>/mcp`, authorization URL
+   `https://<MAILCOW_HOSTNAME>/oauth/authorize`, token URL `https://<MAILCOW_HOSTNAME>/oauth/token`, the client ID and
+   secret, scope `profile` and "Enable PKCE Support" ticked (logins without PKCE and other scopes such as
+   `offline_access` are refused).
+
+Google accepts only RSA and P-256 certificates, not the P-384 ones of `ACME_KEY_TYPE=ecdsa` (the default of new
+installations): set it to `rsa`. With
+`MCP_ALLOWED_REDIRECT_HOSTS` set, add `chatgpt.com` or `vertexaisearch.cloud.google.com`.
 
 ## No credential of its own
 
@@ -144,10 +165,11 @@ without message contents, result and client IP. For `send_email` and `forward_em
 
 - Users: *User settings → AI agents* lists the connected agents with what they may do (disconnect ends their access
   at once) and the audit log of the own mailbox.
-- Admins: *System → Configuration → OAuth2 Apps → MCP clients* lists registered agents; API:
-  `GET /api/v1/get/mcp-client/all`, `GET /api/v1/get/mcp-audit/all`, `POST /api/v1/delete/mcp-client`.
+- Admins: *System → Configuration → OAuth2 Apps → MCP clients* lists the agents and adds or removes them; API:
+  `GET /api/v1/get/mcp-client/all`, `GET /api/v1/get/mcp-audit/all`, `POST /api/v1/add/mcp-client`,
+  `POST /api/v1/delete/mcp-client`.
   A read-only API key may read the client list and the audit log, as it reads every other mailcow setting
-  (`oauth2-client/all` lists the MCP clients too); deleting a client needs a read-write key.
+  (`oauth2-client/all` lists the MCP clients too); adding or deleting a client needs a read-write key.
 
 ## Development
 
