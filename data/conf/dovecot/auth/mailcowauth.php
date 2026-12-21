@@ -68,26 +68,26 @@ require_once 'functions.acl.inc.php';
 
 
 $isSOGoRequest = $post['real_rip'] == getenv('IPV4_NETWORK') . '.248';
-// mcp-mailcow (through nginx, fixed address) logs in as the mailbox user with a short-lived mail login it got in exchange for the
-// user's MCP access token (Mailcow\Mcp\Service\TokenService), never with a password or the access token itself
-$isMcpRequest = $post['real_rip'] === \Mailcow\Mcp\McpModule::serverAddress(getenv());
+// mcp-mailcow logs in as the mailbox user with a short-lived mail login it got in exchange for the user's MCP access
+// token (Mailcow\Mcp\Service\TokenService), never with a password or the access token itself. It comes in through its
+// own doors only: Dovecot's MCP port and Postfix port 592. Mail logins work there and nowhere else.
+$mcpService = \Mailcow\Mcp\McpModule::mailLoginService((string)($post['service'] ?? ''), (string)($post['local_port'] ?? ''));
+$isMcpRequest = $mcpService !== null;
 // real_rip is the address that connected to Dovecot (for proxied connections the proxy), client_ip the client (for logs)
 $client_ip = filter_var($post['client_ip'] ?? '', FILTER_VALIDATE_IP) ? $post['client_ip'] : $post['real_rip'];
 $result = false;
 // set when the password is right, but the account does not allow this login
 $denied = false;
 if ($isMcpRequest) {
-  $service = 'MCP-' . strtoupper(preg_replace('/[^a-z0-9]/', '', strtolower((string)($post['service'] ?? ''))));
+  $service = 'MCP-' . strtoupper($mcpService);
   // The login must belong to exactly this mailbox; SMTP also needs "send mail" permitted on the consent page
   $result = \Mailcow\Mcp\McpModule::isEnabled(getenv()) && is_string($post['password']) && is_string($post['username'])
-    && \Mailcow\Mcp\McpModule::tokenService($pdo, getenv(), $redis)->mailLogin($post['username'], $post['password'], (string)($post['service'] ?? ''));
+    && \Mailcow\Mcp\McpModule::tokenService($pdo, getenv(), $redis)->mailLogin($post['username'], $post['password'], $mcpService);
   if ($result) {
     error_log('MAILCOWAUTH: MCP mail login for user ' . $post['username'] . " with service " . $service);
-    // Dovecot caches the result (with the login as part of the key) and checks this field on every cache hit:
-    // the login never works from any other address
-    $return['extra'] = 'allow_real_nets=' . $post['real_rip'] . '/32';
   } else {
-    // No password logins on the MCP path and no fail2ban event for its address: a refused login is not a guessed password
+    // No password logins on the MCP doors and no fail2ban event for nginx, which forwards them: a refused login is
+    // not a guessed password
     $denied = true;
   }
 }

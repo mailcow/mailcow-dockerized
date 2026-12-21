@@ -3,7 +3,7 @@
 mcp-mailcow has no database access. It checks tokens, exchanges them for mail logins, writes its audit log and
 reads the account details of a mailbox there, always with the token it was called with: mailcow looks everything
 up from that token, so mcp-mailcow cannot act for a mailbox it holds no token for. The endpoint is reached on
-mcp-network, which mcp-mailcow shares with nginx only: nginx and PHP refuse calls from the mailcow network.
+mcp-network, which mcp-mailcow shares with nginx only. It is not published.
 """
 
 from __future__ import annotations
@@ -30,7 +30,7 @@ class InternalApi:
         # Internal connection on the mailcow network: the certificate is issued for MAILCOW_HOSTNAME, not "nginx"
         ctx.check_hostname = False
         ctx.verify_mode = ssl.CERT_NONE
-        # local_address 0.0.0.0: IPv4 only, mailcow accepts mcp-mailcow by its fixed IPv4 address
+        # local_address 0.0.0.0: IPv4 only, mcp-network has no IPv6
         self._client = httpx.AsyncClient(verify=ctx, timeout=15.0, transport=httpx.AsyncHTTPTransport(verify=ctx, local_address="0.0.0.0"))
 
     async def _post(self, body: dict[str, Any]) -> tuple[int, Any]:

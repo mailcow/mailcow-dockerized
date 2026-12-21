@@ -67,6 +67,7 @@ def prepare_template_vars():
 
   template_vars = {
     'IPV4_NETWORK': ipv4_network,
+    'IPV6_NETWORK': os.getenv("IPV6_NETWORK", "fd4d:6169:6c63:6f77::/64").strip(),
     'TRUSTED_PROXIES': [item.strip() for item in trusted_proxies.split(",") if item.strip()],
     'SKIP_RSPAMD': os.getenv("SKIP_RSPAMD", "n").lower() in ("y", "yes"),
     'SKIP_SOGO': os.getenv("SKIP_SOGO", "n").lower() in ("y", "yes"),

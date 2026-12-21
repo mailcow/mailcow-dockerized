@@ -19,6 +19,6 @@ def test_api_url_follows_the_https_port():
 
 def test_everything_goes_through_nginx():
     config = Config.from_env({})
-    assert (config.imap_host, config.imap_port, config.smtp_host, config.smtp_port) == ("nginx", 993, "nginx", 592)
+    assert (config.imap_host, config.imap_port, config.smtp_host, config.smtp_port) == ("nginx", 11993, "nginx", 592)
     assert config.internal_url == "https://nginx:9083/"
     assert config.api_url == "https://nginx:443/api/v1"

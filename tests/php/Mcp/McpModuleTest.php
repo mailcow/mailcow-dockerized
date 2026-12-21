@@ -73,25 +73,23 @@ class McpModuleTest extends TestCase
             McpModule::configFromEnv(['MCP_ALLOWED_REDIRECT_HOSTS' => 'claude.ai,localhost'])['allowed_redirect_hosts']);
     }
 
-    public function testServerAddressFollowsTheNetwork(): void
+    public function testMailLoginsOnlyThroughTheMcpDoors(): void
     {
-        $this->assertSame('172.22.1.247', McpModule::serverAddress([]));
-        $this->assertSame('10.9.8.247', McpModule::serverAddress(['IPV4_NETWORK' => '10.9.8']));
-    }
-
-    public function testInternalEndpointRefusesTheMailcowNetwork(): void
-    {
-        // mcp-mailcow calls from its own network
-        $this->assertTrue(McpModule::isInternalCaller([], '172.19.0.3'));
-        $this->assertTrue(McpModule::isInternalCaller([], '172.22.10.3'));
-        $this->assertTrue(McpModule::isInternalCaller(['IPV4_NETWORK' => '10.9.8'], '172.22.1.5'));
-        // Containers on the mailcow network, nginx itself and anything that is no IPv4 address are refused
-        $this->assertFalse(McpModule::isInternalCaller([], '172.22.1.5'));
-        $this->assertFalse(McpModule::isInternalCaller([], '172.22.1.247'));
-        $this->assertFalse(McpModule::isInternalCaller(['IPV4_NETWORK' => '10.9.8'], '10.9.8.247'));
-        $this->assertFalse(McpModule::isInternalCaller([], '127.0.0.1'));
-        $this->assertFalse(McpModule::isInternalCaller([], 'fd4d:6169:6c63:6f77::5'));
-        $this->assertFalse(McpModule::isInternalCaller([], ''));
+        // Dovecot's MCP port, and Postfix port 592 (SASL service mcp-smtp, which has no port for Dovecot)
+        $this->assertSame('imap', McpModule::mailLoginService('imap', '11993'));
+        $this->assertSame('smtp', McpModule::mailLoginService('mcp-smtp', '0'));
+        $this->assertSame('smtp', McpModule::mailLoginService('mcp-smtp', '993'));
+        // Every other port and service: public IMAP, submission, POP3, Sieve, IMAP through the HAProxy ports
+        $this->assertNull(McpModule::mailLoginService('imap', '993'));
+        $this->assertNull(McpModule::mailLoginService('imap', '143'));
+        $this->assertNull(McpModule::mailLoginService('imap', '10993'));
+        $this->assertNull(McpModule::mailLoginService('imap', ''));
+        $this->assertNull(McpModule::mailLoginService('smtp', '0'));
+        $this->assertNull(McpModule::mailLoginService('smtp', '11993'));
+        $this->assertNull(McpModule::mailLoginService('pop3', '11993'));
+        $this->assertNull(McpModule::mailLoginService('sieve', '11993'));
+        $this->assertNull(McpModule::mailLoginService('IMAP', '11993'));
+        $this->assertNull(McpModule::mailLoginService('MCP-SMTP', ''));
     }
 
     public function testApiKeyAndRetentionOptions(): void
