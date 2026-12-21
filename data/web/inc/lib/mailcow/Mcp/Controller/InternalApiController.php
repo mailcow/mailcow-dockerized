@@ -14,6 +14,7 @@ use Mailcow\Mcp\Service\TokenService;
  *   {"action": "audit", "token": ..., "client_ip": ..., "tool": ..., "summary": ..., "status": ...}  -> {"ok": true}
  *                                           (client_ip: the agent's address, for the audit log)
  *   {"action": "account", "token": ...}  -> get_my_account data of the token's mailbox
+ *   {"action": "contacts", "token": ..., "query": ...}  -> {"contacts": [...]} of the token's mailbox
  *   {"action": "exchange", "token": ...} -> {"username": ..., "login": ..., "expires_in": ...}, the short-lived mail
  *                                           login mcp-mailcow uses for IMAP/SMTP instead of the token
  */
@@ -46,6 +47,9 @@ class InternalApiController
             case 'account':
                 $account = $this->tokens->account($token);
                 return $account === null ? [403, ['error' => 'invalid_token']] : [200, $account];
+            case 'contacts':
+                $contacts = $this->tokens->contacts($token, $text('query'));
+                return $contacts === null ? [403, ['error' => 'invalid_token']] : [200, ['contacts' => $contacts]];
             default:
                 return [400, ['error' => 'unknown_action']];
         }

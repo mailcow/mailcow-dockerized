@@ -169,4 +169,13 @@ class TokenServiceTest extends TestCase
         $this->assertNull($this->service()->account('ABCDEF-123456-ABCDEF-123456-ABCDEF'));
         $this->assertNull($this->service()->introspect('ABCDEF-123456-ABCDEF-123456-ABCDEF'));
     }
+
+    public function testContactsOnlyOfTheTokensMailbox(): void
+    {
+        $this->tokens->method('mailboxToken')->willReturn(self::row());
+        $this->tokens->expects($this->once())->method('contacts')->with('user@example.org', ['Müller', 'Anna'], 50)->willReturn([['name' => 'x']]);
+        $this->assertSame([['name' => 'x']], $this->service()->contacts(self::TOKEN, ' Müller,  Anna '));
+        $this->assertSame([], $this->service()->contacts(self::TOKEN, " , \n"));
+        $this->assertNull($this->service()->contacts('not-a-token', 'Anna'));
+    }
 }

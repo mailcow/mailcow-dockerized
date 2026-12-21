@@ -68,6 +68,12 @@ class InternalApi:
             raise InternalError("The mailbox login is not available (token no longer valid)")
         return login
 
+    async def contacts(self, token: str, query: str) -> list[dict[str, Any]]:
+        status, data = await self._post({"action": "contacts", "token": token, "query": query})
+        if status != 200:
+            raise InternalError("The contacts are not available (token no longer valid)")
+        return data["contacts"]
+
     async def account(self, token: str) -> dict[str, Any]:
         status, data = await self._post({"action": "account", "token": token})
         if status != 200:

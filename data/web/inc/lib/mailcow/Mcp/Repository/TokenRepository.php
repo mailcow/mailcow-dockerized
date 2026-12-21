@@ -48,6 +48,39 @@ class TokenRepository extends Repository
         return $row ?: null;
     }
 
+    /**
+     * find_contacts of mcp-mailcow: contacts in the SOGo address books of the mailbox, and mailboxes of its domain if
+     * the domain has a global address list. Each word must be in one of the searched fields.
+     *
+     * @param string[] $words
+     * @return array<int, array<string, ?string>> name, email (several addresses separated by commas), organization,
+     *         phone, address_book (null: the global address list)
+     */
+    public function contacts(string $username, array $words, int $limit): array
+    {
+        $personal = $domain = '';
+        $params = ['username' => $username];
+        foreach (array_values($words) as $i => $word) {
+            $personal .= " AND CONCAT_WS('\n', `q`.`c_cn`, `q`.`c_givenname`, `q`.`c_sn`, `q`.`c_mail`, `q`.`c_o`) LIKE :word$i";
+            $domain .= " AND CONCAT_WS('\n', `m`.`name`, `m`.`username`) LIKE :word$i";
+            $params["word$i"] = '%' . addcslashes($word, '\\%_') . '%';
+        }
+        $own = $this->query("SELECT `q`.`c_cn` AS `name`, `q`.`c_mail` AS `email`, `q`.`c_o` AS `organization`,
+              `q`.`c_telephonenumber` AS `phone`, `f`.`c_foldername` AS `address_book`
+            FROM `sogo_quick_contact` `q`
+            JOIN `sogo_folder_info` `f` ON `f`.`c_folder_id` = `q`.`c_folder_id`
+            WHERE `f`.`c_path2` = :username AND `f`.`c_folder_type` = 'Contact' AND `q`.`c_component` = 'vcard'
+              AND `q`.`c_mail` LIKE '%@%'$personal
+            ORDER BY `q`.`c_cn` LIMIT $limit", $params)->fetchAll(PDO::FETCH_ASSOC);
+        $colleagues = $this->query("SELECT `m`.`name`, `m`.`username` AS `email`, NULL AS `organization`, NULL AS `phone`, NULL AS `address_book`
+            FROM `mailbox` `u`
+            JOIN `domain` `d` ON `d`.`domain` = `u`.`domain` AND `d`.`gal` = 1
+            JOIN `mailbox` `m` ON `m`.`domain` = `u`.`domain` AND `m`.`active` = '1'
+            WHERE `u`.`username` = :username$domain
+            ORDER BY `m`.`name` LIMIT $limit", $params)->fetchAll(PDO::FETCH_ASSOC);
+        return array_slice(array_merge($own, $colleagues), 0, $limit);
+    }
+
     /** get_my_account of mcp-mailcow: the mailbox, its aliases and the addresses it may send as */
     public function account(string $username): array
     {

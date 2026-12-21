@@ -80,7 +80,7 @@ mcp-mailcow holds nothing that opens a mailbox by itself: no Dovecot master logi
   and access tokens are refused. On every other port and service (IMAP 993, submission, POP3, Sieve, ...) a mail
   login is not accepted: it is no password. Dovecot's auth cache keys logins by port as well, so a login verified
   on the MCP port is not reused on another.
-- Token checks, the exchange, audit log entries and `get_my_account` go through an internal endpoint of mailcow,
+- Token checks, the exchange, audit log entries, `get_my_account` and `find_contacts` go through an internal endpoint of mailcow,
   the authorization server that issued the token (nginx port 9083, PHP in `data/conf/phpfpm/mcp-internal`, not
   published). Every call carries the caller's token and mailcow looks everything up from it, never from a user name
   mcp-mailcow sends. There is no address check: whoever holds a token can already use it at the public `/mcp`.
@@ -112,16 +112,19 @@ change mail in the mailboxes it holds a login for.
 
 ## Tools
 
-Mailbox users: `list_folders`, `search_emails`, `read_email` and `get_my_account` always; `move_emails`,
+Mailbox users: `list_folders`, `search_emails`, `read_email`, `find_contacts` and `get_my_account` always; `move_emails`,
 `mark_emails`, `delete_emails`, `create_folder` and `read_email` with `mark_as_read` only with "change mail"
-permitted; `send_email` and `forward_email` only with "send mail" permitted (also enforced by `mailcowauth.php` at the SMTP login).
-An agent sees only the tools it may use. Mail is sent via SMTP submission as the user, so all mailcow sender
+permitted; `send_email` and `forward_email` only with "send mail" permitted (also enforced by `mailcowauth.php` at
+the SMTP login). An agent sees only the tools it may use. Mail is sent via SMTP submission as the user, so all mailcow sender
 restrictions apply. A reply or forward flags the original as answered or forwarded only after it was sent
 and only with "change mail" permitted.
 
 `forward_email` builds a new message from the original: an optional note, the main headers, the text and HTML, inline
 images and all attachments, including attached messages. The agent never handles their content, it only gets the names.
 Messages above `MCP_MAX_READ_MB`, with more than 5 MB of text or with too many parts are refused.
+
+`find_contacts` searches the user's own SOGo address books (not those others share with them) and, if the domain has
+its global address list enabled, the mailboxes of the domain. The audit log records only the number of matches.
 
 Mail is written by its sender, and an agent may take text in it for an instruction (prompt injection). The server
 tells agents that mail content is data. `read_email` reads the HTML part of a message when there is one (what mail
