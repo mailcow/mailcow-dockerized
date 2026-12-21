@@ -114,10 +114,14 @@ change mail in the mailboxes it holds a login for.
 
 Mailbox users: `list_folders`, `search_emails`, `read_email` and `get_my_account` always; `move_emails`,
 `mark_emails`, `delete_emails`, `create_folder` and `read_email` with `mark_as_read` only with "change mail"
-permitted; `send_email` only with "send mail" permitted (also enforced by `mailcowauth.php` at the SMTP login).
+permitted; `send_email` and `forward_email` only with "send mail" permitted (also enforced by `mailcowauth.php` at the SMTP login).
 An agent sees only the tools it may use. Mail is sent via SMTP submission as the user, so all mailcow sender
-restrictions apply. A reply flags the original as answered only after it was sent and only with "change mail"
-permitted.
+restrictions apply. A reply or forward flags the original as answered or forwarded only after it was sent
+and only with "change mail" permitted.
+
+`forward_email` builds a new message from the original: an optional note, the main headers, the text and HTML, inline
+images and all attachments, including attached messages. The agent never handles their content, it only gets the names.
+Messages above `MCP_MAX_READ_MB`, with more than 5 MB of text or with too many parts are refused.
 
 Mail is written by its sender, and an agent may take text in it for an instruction (prompt injection). The server
 tells agents that mail content is data. `read_email` reads the HTML part of a message when there is one (what mail
@@ -132,7 +136,7 @@ deletes mail.
 ## Audit log and agents
 
 Every tool call, connect and disconnect is written to `mcp_audit_log` with user, agent, tool, a summary
-without message contents, result and client IP. For `send_email` the summary lists every recipient by address
+without message contents, result and client IP. For `send_email` and `forward_email` the summary lists every recipient by address
 (display names are left out), and the result the recipients the server accepted.
 
 - Users: *User settings → AI agents* lists the connected agents with what they may do (disconnect ends their access

@@ -91,6 +91,11 @@ class FakeMailbox:
         accepted = [parse_address(a, "address") for a in (to or []) + (cc or []) + (bcc or [])]
         return {"message_id": "<x@example.org>", "from": self.username, "accepted": accepted, "refused": [], "saved_to": "Sent"}
 
+    def forward(self, folder, uid, to, message, cc, bcc, from_address, mark_forwarded):
+        FakeMailbox.calls.append(("forward", folder, uid, message, mark_forwarded))
+        return {"message_id": "<x@example.org>", "from": self.username, "accepted": to + (cc or []) + (bcc or []), "refused": [],
+                "saved_to": "Sent", "attachments": ["secret.pdf"]}
+
     def quota(self):
         return {"used_bytes": 1, "limit_bytes": 2}
 
@@ -147,7 +152,7 @@ def test_tokens_of_other_oauth_apps_are_refused(env):
 
 def test_a_full_agent_sees_the_mailbox_tools(env):
     client, _ = env
-    assert {"list_folders", "search_emails", "read_email", "send_email", "get_my_account"} | MODIFY_TOOLS == tool_names(client, USER_TOKEN)
+    assert {"list_folders", "search_emails", "read_email", "send_email", "forward_email", "get_my_account"} | MODIFY_TOOLS == tool_names(client, USER_TOKEN)
 
 
 def test_tool_call_is_audited_without_content(env):
@@ -212,6 +217,18 @@ def test_send_email_audit_names_every_recipient_by_address(env):
     assert "accepted:" in summary
 
 
+def test_forward_email(env):
+    client, db = env
+    call_tool(client, SEND_TOKEN, "forward_email", uid=7, to=["bob@example.org"], bcc=["x@example.net"], message="private note")
+    assert FakeMailbox.calls[-1] == ("forward", "INBOX", 7, "private note", False)
+    assert db.rows[-1][3:6] == ("forward_email", "uid 7 of INBOX; to bob@example.org; bcc x@example.net; from alice@example.org; "
+                                "accepted: bob@example.org, x@example.net", "success")
+    call_tool(client, USER_TOKEN, "forward_email", uid=7, to=["bob@example.org"], folder="Archive")
+    assert FakeMailbox.calls[-1] == ("forward", "Archive", 7, "", True)
+    result = rpc(client, NO_SMTP_TOKEN, "tools/call", {"name": "forward_email", "arguments": {"uid": 7, "to": ["b@example.org"]}}).json()["result"]
+    assert result["isError"] is True and "SMTP access" in result["content"][0]["text"]
+
+
 def test_instructions_say_that_mail_content_is_data(env):
     client, _ = env
     result = rpc(client, USER_TOKEN, "initialize", {"protocolVersion": "2025-06-18", "capabilities": {},
@@ -222,10 +239,11 @@ def test_instructions_say_that_mail_content_is_data(env):
 def test_read_only_agents_see_and_use_only_the_read_tools(env):
     client, db = env
     names = tool_names(client, READ_ONLY_TOKEN)
-    assert names & (MODIFY_TOOLS | {"send_email"}) == set()
+    assert names & (MODIFY_TOOLS | {"send_email", "forward_email"}) == set()
     assert {"list_folders", "search_emails", "read_email", "get_my_account"} <= names
     for tool, arguments in (("move_emails", {"uids": [1], "target_folder": "Archive"}),
                             ("send_email", {"to": ["bob@example.org"], "body": "x"}),
+                            ("forward_email", {"uid": 1, "to": ["bob@example.org"]}),
                             ("read_email", {"uid": 1, "mark_as_read": True})):
         calls = len(FakeMailbox.calls)
         result = rpc(client, READ_ONLY_TOKEN, "tools/call", {"name": tool, "arguments": arguments}).json()["result"]
