@@ -68,10 +68,4 @@ class TokenRepository extends Repository
             'may_send_as' => array_map('strval', $senders),
         ];
     }
-
-    /** Deletes audit entries older than $days days, returns how many */
-    public function pruneAudit(int $days): int
-    {
-        return $this->query("DELETE FROM `mcp_audit_log` WHERE `created` < NOW() - INTERVAL :days DAY", ['days' => max(1, $days)])->rowCount();
-    }
 }

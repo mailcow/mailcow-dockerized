@@ -73,6 +73,13 @@ class AgentServiceTest extends TestCase
         (new AgentService($this->clients, $this->audit, FakeContext::user(), null, null, $dovecot))->disconnect('mcp-abc');
     }
 
+    public function testAConnectedClientIsKept(): void
+    {
+        $this->clients->method('find')->willReturn(self::client());
+        $this->clients->expects($this->once())->method('keep')->with('mcp-abc');
+        $this->service(FakeContext::user())->recordConnect('mcp-abc');
+    }
+
     public function testConsentFlushesTheAuthCacheOfTheMailbox(): void
     {
         $this->clients->method('find')->willReturn(self::client());

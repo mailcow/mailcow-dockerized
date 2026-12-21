@@ -9,15 +9,17 @@ use Mailcow\Core\Context;
 use Mailcow\Core\UserError;
 use Mailcow\Dovecot\Service\DovecotService;
 use Mailcow\Mcp\Model\McpClient;
+use Mailcow\Mcp\RegistrationError;
 use Mailcow\Mcp\Repository\McpClientRepository;
 
 /**
- * Administration of the registered MCP clients: list them, delete them (ends all their sessions).
- * Admins only; a read-only API key may list, but not delete.
+ * Administration of the MCP clients: list them, add one for an agent that cannot register itself, delete them (ends all their sessions).
+ * Admins only; a read-only API key may only list.
  */
 class McpClientService
 {
-    public function __construct(private McpClientRepository $repo, private Context $context, private ?DovecotService $dovecot = null)
+    public function __construct(private McpClientRepository $repo, private Context $context, private ?DovecotService $dovecot = null,
+        private ?ClientRegistrationService $registration = null)
     {
     }
 
@@ -36,6 +38,22 @@ class McpClientService
     public function requireAdmin(): void
     {
         $this->context->requireAdmin();
+    }
+
+    /**
+     * Adds a client with a secret for an agent that cannot register itself, e.g. Gemini Enterprise.
+     *
+     * @param string[] $redirectUris
+     * @throws UserError access_denied, mcp_client_invalid
+     */
+    public function add(string $name, array $redirectUris): McpClient
+    {
+        $this->requireAdmin();
+        try {
+            return $this->registration->addPermanent($name, $redirectUris);
+        } catch (RegistrationError $e) {
+            throw new UserError('mcp_client_invalid', [htmlspecialchars($e->description)]);
+        }
     }
 
     /**

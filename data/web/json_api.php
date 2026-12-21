@@ -275,6 +275,9 @@ if (isset($_GET['query'])) {
         case "oauth2-client":
           process_add_return(oauth2('add', 'client', $attr));
         break;
+        case "mcp-client":
+          process_add_return(\Mailcow\Mcp\McpModule::fromGlobals()->api->addClient($attr));
+        break;
         case "api-key":
           process_add_return(\Mailcow\ApiKey\ApiKeyModule::fromGlobals()->api->addKey($attr));
         break;

@@ -13,8 +13,9 @@ use Mailcow\Mcp\Repository\McpClientRepository;
  * to an MCP server they have never seen before.
  *
  * The endpoint is public by design: a registered client gets nothing until a mailbox user logs in and
- * permits it on the consent page. To keep the table small, clients that never got a token are deleted
- * after UNUSED_HOURS, one network may hold MAX_UNUSED_PER_NETWORK of them, and the number of clients is capped ($maxClients).
+ * permits it on the consent page. To keep the table small, clients nobody connected are deleted
+ * after UNUSED_HOURS (connected ones stay until an admin deletes them), one network may hold
+ * MAX_UNUSED_PER_NETWORK of them, and their number is capped ($maxClients).
  *
  * Rules: response type `code` only, grant types authorization code + refresh token, scope `profile`,
  * PKCE S256 is enforced on the authorize request (PkceAuthorizeController). Redirect URIs: https, http only
@@ -94,14 +95,7 @@ class ClientRegistrationService
      */
     public function register(array $metadata, ?string $remoteIp = null): McpClient
     {
-        $client = new McpClient();
-        $client->redirectUris = $this->redirectUris($metadata['redirect_uris'] ?? null);
-        $client->tokenEndpointAuthMethod = $this->authMethod($metadata['token_endpoint_auth_method'] ?? null);
-        $this->checkGrantTypes($metadata['grant_types'] ?? null);
-        $this->checkResponseTypes($metadata['response_types'] ?? null);
-        $client->clientName = $this->text($metadata['client_name'] ?? null, 255) ?? 'MCP client';
-        $client->clientUri = $this->clientUri($metadata['client_uri'] ?? null);
-
+        $client = $this->client($metadata);
         $this->repo->deleteUnused(self::UNUSED_HOURS);
         $remoteNet = self::network($remoteIp);
         $remoteBlock = self::block($remoteIp);
@@ -115,9 +109,37 @@ class ClientRegistrationService
                 . self::UNUSED_HOURS . ' hour(s)');
             throw new RegistrationError('invalid_client_metadata', 'The server does not accept new clients at the moment');
         }
+        $this->repo->insert($client, $remoteNet, $remoteBlock);
+        return $client;
+    }
+
+    /**
+     * Stores a client an admin adds for an agent that cannot register itself (McpClientService::add). It has a secret
+     * and is never deleted automatically.
+     *
+     * @param string[] $redirectUris
+     * @throws RegistrationError invalid_redirect_uri
+     */
+    public function addPermanent(string $name, array $redirectUris): McpClient
+    {
+        $client = $this->client(['client_name' => $name, 'redirect_uris' => $redirectUris]);
+        $client->permanent = true;
+        $this->repo->insert($client);
+        return $client;
+    }
+
+    /** A new client from its RFC 7591 metadata, not stored yet */
+    private function client(array $metadata): McpClient
+    {
+        $client = new McpClient();
+        $client->redirectUris = $this->redirectUris($metadata['redirect_uris'] ?? null);
+        $client->tokenEndpointAuthMethod = $this->authMethod($metadata['token_endpoint_auth_method'] ?? null);
+        $this->checkGrantTypes($metadata['grant_types'] ?? null);
+        $this->checkResponseTypes($metadata['response_types'] ?? null);
+        $client->clientName = $this->text($metadata['client_name'] ?? null, 255) ?? 'MCP client';
+        $client->clientUri = $this->clientUri($metadata['client_uri'] ?? null);
         $client->clientId = 'mcp-' . bin2hex(random_bytes(12));
         $client->clientSecret = ($client->tokenEndpointAuthMethod === McpClient::AUTH_NONE) ? null : bin2hex(random_bytes(24));
-        $this->repo->insert($client, $remoteNet, $remoteBlock);
         return $client;
     }
 

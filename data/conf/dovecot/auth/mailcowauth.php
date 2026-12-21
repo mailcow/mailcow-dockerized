@@ -82,7 +82,7 @@ if ($isMcpRequest) {
   $service = 'MCP-' . strtoupper($mcpService);
   // The login must belong to exactly this mailbox; SMTP also needs "send mail" permitted on the consent page
   $result = \Mailcow\Mcp\McpModule::isEnabled(getenv()) && is_string($post['password']) && is_string($post['username'])
-    && \Mailcow\Mcp\McpModule::tokenService($pdo, getenv(), $redis)->mailLogin($post['username'], $post['password'], $mcpService);
+    && \Mailcow\Mcp\McpModule::tokenService($pdo, $redis)->mailLogin($post['username'], $post['password'], $mcpService);
   if ($result) {
     error_log('MAILCOWAUTH: MCP mail login for user ' . $post['username'] . " with service " . $service);
   } else {
