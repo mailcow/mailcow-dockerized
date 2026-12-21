@@ -7,6 +7,7 @@ import binascii
 import codecs
 import email
 import email.errors
+import email.parser
 import email.policy
 import email.utils
 import logging
@@ -105,19 +106,28 @@ _MAX_BOUNDARIES = 1000
 MESSAGE_ID = re.compile(r"<[^<>\s\"\\]{1,250}>")
 
 
-def parse(raw: bytes) -> Message:
+_TOO_COMPLEX = "The message has too many parts to be forwarded"
+
+
+def parse(raw: bytes, whole: bool = False) -> Message:
     """Parse a message the legacy way (compat32): the modern header parser of the email package takes memory and
     time far beyond the size of crafted headers. Header values are decoded by _decode_header. A message with
-    thousands of MIME parts takes the parser long: it reads up to the _MAX_BOUNDARIES-th boundary line."""
+    thousands of MIME parts takes the parser long: it reads up to the _MAX_BOUNDARIES-th boundary line (whole: such a message is refused)."""
     pos = 0
     for _ in range(_MAX_BOUNDARIES):
         pos = raw.find(b"\n--", pos) + 1
         if not pos:
             break
     else:
+        if whole:
+            raise MailboxError(_TOO_COMPLEX)
         raw = raw[:pos]
     try:
-        return email.message_from_bytes(raw, policy=email.policy.compat32)
+        # fed in pieces: message_from_bytes() copies the message into a StringIO, at 4 bytes per character
+        parser = email.parser.BytesFeedParser(policy=email.policy.compat32)
+        for start in range(0, len(raw), 65536):
+            parser.feed(raw[start:start + 65536])
+        return parser.close()
     except RecursionError:
         raise MailboxError("The message nests too many parts to be read") from None
 
@@ -126,19 +136,23 @@ _MAX_PARTS = 500
 _MAX_DEPTH = 20
 
 
-def leaves(msg: Message) -> list[Message]:
+def leaves(msg: Message, whole: bool = False) -> list[Message]:
     """The parts that are no multipart, in order, at most _MAX_PARTS of them from at most _MAX_DEPTH levels (a crafted
-    message can nest thousands). An attached message (message/rfc822) is one part."""
+    message can nest thousands; whole: such a message is refused). An attached message (message/rfc822) is one part."""
     found: list[Message] = []
     stack: list[tuple[Message, int]] = [(msg, 0)]
     while stack and len(found) < _MAX_PARTS:
         part, depth = stack.pop()
         children = part.get_payload() if part.get_content_maintype() == "multipart" else None
         if isinstance(children, list):
+            if whole and (depth >= _MAX_DEPTH or len(children) > _MAX_PARTS):
+                raise MailboxError(_TOO_COMPLEX)
             if depth < _MAX_DEPTH:
                 stack.extend((child, depth + 1) for child in reversed(children[:_MAX_PARTS]))
         else:
             found.append(part)
+    if whole and stack:
+        raise MailboxError(_TOO_COMPLEX)
     return found
 
 
@@ -147,12 +161,20 @@ def is_attachment(part: Message) -> bool:
     return disposition == "attachment" or part.get_content_maintype() != "text" or bool(part.get_param("name"))
 
 
-def _text_of(part: Message) -> str:
+def body_part(parts: list[Message]) -> Message | None:
+    """The text of the message: the HTML part when there is one, which is what mail clients show the user. A plain
+    text alternative can say something else, which the user would never see."""
+    texts = [p for p in parts if not is_attachment(p)]
+    return (next((p for p in texts if p.get_content_subtype() == "html"), None)
+            or next((p for p in texts if p.get_content_subtype() == "plain"), None))
+
+
+def text_of(part: Message, max_bytes: int | None = None) -> str:
     payload = part.get_payload(decode=True)
-    return _decode_bytes(payload, part.get_content_charset()) if isinstance(payload, bytes) else ""
+    return _decode_bytes(payload[:max_bytes], part.get_content_charset()) if isinstance(payload, bytes) else ""
 
 
-def _filename(part: Message) -> str:
+def filename_of(part: Message) -> str:
     try:
         name = part.get_filename()
     except (ValueError, LookupError, UnicodeError, email.errors.MessageError):
@@ -176,13 +198,9 @@ def message_view(raw: bytes, size: int, config: Config) -> dict[str, Any]:
     too_large = size > config.max_read_bytes
     body, body_format, hidden_parts, unreadable = "", "text", 0, False
     leaf_parts = [] if too_large else leaves(msg)
-    texts = [p for p in leaf_parts if not is_attachment(p)]
-    # The HTML part when there is one: what mail clients show the user. A plain text alternative can say
-    # something else, which the user would never see.
-    part = (next((p for p in texts if p.get_content_subtype() == "html"), None)
-            or next((p for p in texts if p.get_content_subtype() == "plain"), None))
+    part = body_part(leaf_parts)
     if part is not None:
-        content = _text_of(part)
+        content = text_of(part, 8_000_000)  # more is cut off below anyway (decoded text takes up to 4 times the memory)
         if part.get_content_subtype() == "html":
             body_format = "text (converted from HTML)"
             try:
@@ -195,8 +213,8 @@ def message_view(raw: bytes, size: int, config: Config) -> dict[str, Any]:
     body, invisible = strip_invisible(CONTROL.sub("", body))
     truncated = len(body) > config.max_body_chars
     attachments = None if too_large else [
-        {"filename": _filename(p), "content_type": p.get_content_type(), "size": _size(p)}
-        for p in leaf_parts if p not in texts]
+        {"filename": filename_of(p), "content_type": p.get_content_type(), "size": _size(p)}
+        for p in leaf_parts if is_attachment(p)]
     removed = []
     if hidden_parts:
         removed.append(f"{hidden_parts} hidden HTML text parts")

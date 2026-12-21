@@ -20,11 +20,12 @@ import imaplib
 import re
 import smtplib
 import threading
-from email.message import EmailMessage
+from email.message import EmailMessage, Message
 from typing import Any, Iterator
 
 from . import imap_utf7
 from .config import Config
+from .forward import add_original, forward_subject
 from .internal import internal_tls_context
 from .message import MESSAGE_ID, MailboxError, header, message_view, parse, parse_address
 
@@ -335,11 +336,9 @@ class Mailbox:
             if reply_to_uid is not None:
                 self._select(conn, folder, readonly=True)
                 original = parse(self._fetch_raw(conn, reply_to_uid, "HEADER"))
-                # only well-formed message ids of the original (a sender can put anything in these headers)
-                parent_id = MESSAGE_ID.findall(header(original, "Message-ID"))[:1]
+                parent_id = self._add_references(msg, original)
                 if parent_id:
-                    msg["In-Reply-To"] = parent_id[0]
-                    msg["References"] = " ".join((MESSAGE_ID.findall(header(original, "References")) + parent_id)[-20:])
+                    msg["In-Reply-To"] = parent_id
                 if not subject:
                     subject = header(original, "Subject")[:500]
                     if not re.match(r"(?i)^(re|aw|sv):", subject):
@@ -350,6 +349,38 @@ class Mailbox:
             result["marked_answered"] = (reply_to_uid is not None and mark_answered
                                          and self._flag_original(conn, folder, reply_to_uid, "\\Answered"))
         return result
+
+    def forward(self, folder: str, uid: int, to: list[str], message: str = "", cc: list[str] | None = None,
+                bcc: list[str] | None = None, from_address: str | None = None, mark_forwarded: bool = False) -> dict[str, Any]:
+        """mark_forwarded: flag the original as forwarded once the mail is sent (a change to the mailbox)"""
+        _check_uids([uid])
+        msg, sender, envelope = self._new_message(to, cc, bcc, from_address)
+        with self._full_message(), self.imap() as conn:
+            self._select(conn, folder, readonly=True)
+            if self._size_of(conn, uid) > self._config.max_read_bytes:
+                raise MailboxError(f"Messages above {self._config.max_read_bytes // 1048576} MB cannot be forwarded here")
+            try:
+                original = parse(self._fetch_raw(conn, uid), whole=True)
+                self._add_references(msg, original)
+                msg["Subject"] = forward_subject(original)
+                attachments = add_original(msg, original, message)
+                del original
+                result = self._deliver(conn, msg, sender, envelope)
+            except RecursionError:
+                raise MailboxError("The message nests too many parts to be forwarded") from None
+            result["attachments"] = attachments
+            result["marked_forwarded"] = mark_forwarded and self._flag_original(conn, folder, uid, "$Forwarded")
+        return result
+
+    @staticmethod
+    def _add_references(msg: EmailMessage, original: Message) -> str | None:
+        """Puts msg into the thread of the original, returns its message id. Only well-formed ids are taken over (a
+        sender can put anything in these headers)."""
+        parent_id = MESSAGE_ID.findall(header(original, "Message-ID"))[:1]
+        if not parent_id:
+            return None
+        msg["References"] = " ".join((MESSAGE_ID.findall(header(original, "References")) + parent_id)[-20:])
+        return parent_id[0]
 
     def _deliver(self, conn: imaplib.IMAP4_SSL, msg: EmailMessage, sender: str, envelope: list[str]) -> dict[str, Any]:
         """Submits the message and saves it to the Sent folder"""
