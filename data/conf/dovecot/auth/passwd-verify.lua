@@ -11,7 +11,9 @@ function auth_password_verify(request, password)
     real_rip = request.real_rip,
     -- address of the client, also for proxied connections
     client_ip = request.rip,
-    service = request.service
+    service = request.service,
+    -- port the client connected to on Dovecot, for the MCP port check of mailcowauth.php (0 for SMTP via Postfix)
+    local_port = request.real_lport
   }
   local req_json = json.encode(req)
   local res = {}
@@ -60,10 +62,6 @@ function auth_password_verify(request, password)
   end
 
   if response_json.success == true then
-    -- extra fields of the passdb, e.g. allow_real_nets for the token logins of mcp-mailcow
-    if type(response_json.extra) == "string" then
-      return dovecot.auth.PASSDB_RESULT_OK, response_json.extra
-    end
     return dovecot.auth.PASSDB_RESULT_OK, ""
   end
 

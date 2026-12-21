@@ -18,9 +18,10 @@ use Mailcow\Mcp\Repository\TokenRepository;
  *   spec, no token passthrough). mcp-mailcow exchanges it at the internal endpoint for a separate, short-lived mail
  *   login (random secret, bound to the token's mailbox and MCP client), and logs in to Dovecot (IMAP) and Postfix
  *   (SMTP AUTH, which asks Dovecot) as the mailbox user with that login as the password. mailcowauth.php accepts
- *   it only from the fixed address of nginx, which forwards these connections for mcp-mailcow, and checks it here,
- *   independently of mcp-mailcow: it must belong to exactly this mailbox, and the agent must still be connected. A bug in mcp-mailcow can therefore not open a
- *   mailbox it holds no token for. Access tokens themselves are never accepted as passwords.
+ *   it only on the MCP doors (Dovecot's MCP port and Postfix port 592, see McpModule::mailLoginService) and checks
+ *   it here, independently of mcp-mailcow: it must belong to exactly this mailbox, and the agent must still be
+ *   connected. A bug in mcp-mailcow can therefore not open a mailbox it holds no token for. Access tokens themselves
+ *   are never accepted as passwords.
  * - introspect(), audit(), account(): the internal endpoint of mcp-mailcow (data/conf/phpfpm/mcp-internal), i.e. the
  *   authorization server that issued the token. Everything is looked up from the token the caller presents, never
  *   from a user name the caller sends.

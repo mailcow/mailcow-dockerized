@@ -109,29 +109,23 @@ class McpModule
         return $isMcpClient && self::denyImpersonatedConsent($env) && self::isImpersonated($session);
     }
 
-    /**
-     * The fixed address of nginx on the mailcow network (docker-compose.yml). mcp-mailcow is not on that network:
-     * nginx forwards its IMAP and SMTP connections, so Dovecot and Postfix see this address. Only from this address
-     * does mailcowauth.php accept MCP mail logins.
-     */
-    public static function serverAddress(array $env): string
-    {
-        return ((string)($env['IPV4_NETWORK'] ?? '') ?: '172.22.1') . '.247';
-    }
+    /** Dovecot's IMAPS port for mcp-mailcow (dovecot.conf, imaps_mcp), reached through nginx only. Not published. */
+    public const MAIL_IMAP_PORT = 11993;
+
+    /** SASL service name Postfix sends to Dovecot for its port 592, the SMTP port of mcp-mailcow (master.cf) */
+    public const MAIL_SMTP_SERVICE = 'mcp-smtp';
 
     /**
-     * Whether the caller of the internal endpoint can be mcp-mailcow: an IPv4 address outside the mailcow network.
-     * mcp-mailcow reaches nginx on a network of its own (mcp-network); containers on the mailcow network are refused.
-     * The Docker host also passes this check through the mcp-network bridge. That gives it nothing: every call needs a
-     * valid token, and the host controls all containers anyway.
+     * Whether a login came in through a door of mcp-mailcow: Dovecot's MCP port, or Postfix port 592. Returns the
+     * service for TokenService::mailLogin ('imap' or 'smtp'), null for every other login. $localPort is the port
+     * the client connected to on Dovecot.
      */
-    public static function isInternalCaller(array $env, string $remoteAddr): bool
+    public static function mailLoginService(string $service, string $localPort): ?string
     {
-        if (filter_var($remoteAddr, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4) === false) {
-            return false;
+        if ($service === 'imap' && $localPort === (string)self::MAIL_IMAP_PORT) {
+            return 'imap';
         }
-        $network = ((string)($env['IPV4_NETWORK'] ?? '') ?: '172.22.1') . '.';
-        return !str_starts_with($remoteAddr, $network) && !str_starts_with($remoteAddr, '127.');
+        return $service === self::MAIL_SMTP_SERVICE ? 'smtp' : null;
     }
 
     /** Whether MCP_DISABLE_API_KEYS (mailcow.conf) allows mailcow API keys at /mcp */

@@ -1,8 +1,8 @@
 <?php
 // Internal endpoint of mcp-mailcow (nginx port 9083), see Mailcow\Mcp\Controller\InternalApiController.
 // mcp-mailcow has no database access: it checks tokens, exchanges them for mail logins, writes its audit log and
-// reads the account details of a token's mailbox here, always by the token it was called with. mcp-mailcow calls it
-// over its own network (mcp-network); containers on the mailcow network are refused, here and by nginx.
+// reads the account details of a token's mailbox here, always by the token it was called with. Every call needs a
+// valid token, so there is no address check: whoever holds a token can already use it at the public /mcp.
 ini_set('error_reporting', 0);
 header('Content-Type: application/json');
 
@@ -21,7 +21,7 @@ function respond(int $status, array $body): void {
 }
 
 $env = getenv();
-if (!McpModule::isEnabled($env) || !McpModule::isInternalCaller($env, (string)($_SERVER['REMOTE_ADDR'] ?? ''))) {
+if (!McpModule::isEnabled($env)) {
   respond(403, ['error' => 'forbidden']);
 }
 if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') {

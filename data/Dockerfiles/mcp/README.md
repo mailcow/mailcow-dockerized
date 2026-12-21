@@ -24,17 +24,19 @@ Then `docker compose up -d`. The nginx image must contain the `bootstrap.py` of 
 
 Notes for existing installations (they apply with `SKIP_MCP=y` too):
 
-- nginx-mailcow gets the fixed address `IPV4_NETWORK.247` and joins a second, internal network (`mcp-network`,
-  subnet chosen by Docker). An override file that gives `.247` to another container must change.
-- The internal ports 8081, 9081 and 9082 of nginx listen on that address only (and 8081 on IPv6 as before).
-  Containers that call them by the name `nginx` are not affected.
+- nginx-mailcow joins a second, internal network (`mcp-network`, subnet chosen by Docker).
+- The internal ports 8081, 9081 and 9082 of nginx accept only the mailcow network (`IPV4_NETWORK` and, with
+  `ENABLE_IPV6`, `IPV6_NETWORK`). Containers on the mailcow network that call them by the name `nginx` are not
+  affected. Anything else that called these ports, such as a container on another Docker network, is refused.
 - If you attach nginx-mailcow to further Docker networks (a reverse proxy network, for example), containers there
-  reach port 9083 of nginx and, with `SKIP_MCP=n`, the forwarded ports 993 and 592. All three require a valid MCP
+  reach port 9083 of nginx and, with `SKIP_MCP=n`, the forwarded ports 11993 and 592. All three require a valid MCP
   token or mail login.
-- Postfix gets a new port (592, `master.cf`) and php-fpm new code. `update.sh` stops and starts the whole stack,
-  so nothing else is needed there. After a manual `git pull` and `docker compose up -d --remove-orphans`, also run
-  `docker compose restart postfix-mailcow php-fpm-mailcow`: neither container is recreated, so Postfix would not
-  listen on 592 (agents could not send) and php-fpm could keep running cached code.
+- Dovecot gets a new IMAPS port (11993, `dovecot.conf`) and a new auth cache key, Postfix a new port (592,
+  `master.cf`) and php-fpm new code. `update.sh` stops and starts the whole stack, so nothing else is needed
+  there. After a manual `git pull` and `docker compose up -d --remove-orphans`, also run
+  `docker compose restart dovecot-mailcow postfix-mailcow php-fpm-mailcow`: these containers are not recreated,
+  so Dovecot and Postfix would not listen on the new ports (agents could not read or send) and php-fpm could keep
+  running cached code.
 
 ## How agents log in
 
@@ -75,27 +77,29 @@ mcp-mailcow holds nothing that opens a mailbox by itself: no Dovecot master logi
 - It never passes the agent's access token on (MCP authorization spec: no token passthrough). For each tool call it
   exchanges the token at mailcow for a short-lived mail login of that mailbox (a random secret, valid 5 minutes,
   stored as a hash in Redis) and logs in to Dovecot (IMAP) and Postfix (SMTP AUTH) as the mailbox user with it.
-  `mailcowauth.php` accepts such a login only from the fixed address of nginx (`IPV4_NETWORK.247`, below),
-  only for the mailbox it was issued for, and only while the mailbox still holds a valid token of the same agent
-  (the mailbox and domain active, IMAP access). SMTP also needs SMTP access and "send mail" permitted on the consent
-  page. Other services (POP3, Sieve, ...) are refused, and so are passwords and access tokens from that address. The
-  result carries `allow_real_nets`, so Dovecot's auth cache cannot let a login in from any other address either.
+  `mailcowauth.php` accepts such a login only on the two MCP ports (below), only for the mailbox it was issued
+  for, and only while the mailbox still holds a valid token of the same agent (the mailbox and domain active, IMAP
+  access). SMTP also needs SMTP access and "send mail" permitted on the consent page. On the MCP ports, passwords
+  and access tokens are refused. On every other port and service (IMAP 993, submission, POP3, Sieve, ...) a mail
+  login is not accepted: it is no password. Dovecot's auth cache keys logins by port as well, so a login verified
+  on the MCP port is not reused on another.
 - Token checks, the exchange, audit log entries and `get_my_account` go through an internal endpoint of mailcow,
-  the authorization server that issued the token (nginx port 9083, PHP in `data/conf/phpfpm/mcp-internal`, refused
-  from the mailcow network). Every call carries the caller's token and mailcow looks everything up from it, never
-  from a user name mcp-mailcow sends.
+  the authorization server that issued the token (nginx port 9083, PHP in `data/conf/phpfpm/mcp-internal`, not
+  published). Every call carries the caller's token and mailcow looks everything up from it, never from a user name
+  mcp-mailcow sends. There is no address check: whoever holds a token can already use it at the public `/mcp`.
 - mcp-mailcow is not on the mailcow network, where several services trust every container (FastCGI of php-fpm,
   dockerapi, SOGo's login header, Postfix relaying for `mynetworks`, LMTP). It sits alone with nginx-mailcow on an
   internal network (`mcp-network`, no route anywhere else) and reaches nothing but nginx. There it finds:
   - the web server everyone reaches from the internet (with the mailcow API), and the internal endpoint;
-  - two forwarded ports (a `stream` block in `nginx.conf.j2`, rendered only with `SKIP_MCP=n`): IMAPS to Dovecot
-    and port 592 to Postfix. Port 592 requires a login and trusts no network, so there is no relaying and no
-    delivery without a mail login, and the sender checks of Postfix apply.
+  - two forwarded ports (a `stream` block in `nginx.conf.j2`, rendered only with `SKIP_MCP=n`), the MCP ports of
+    Dovecot and Postfix: IMAPS port 11993 (`dovecot.conf`), and port 592 (`master.cf`). Postfix tells Dovecot that a
+    login came in on 592 by its SASL service name, `mcp-smtp`. Port 592 requires a login and trusts no network, so
+    there is no relaying and no delivery without a mail login, and the sender checks of Postfix apply.
 
-  Dovecot and Postfix see these connections from the fixed address of nginx (`IPV4_NETWORK.247`). Containers on the
-  mailcow network are refused on the forwarded ports and the internal endpoint, so they cannot borrow that address.
-  The other internal ports of nginx (8081, 9081 and 9082: Rspamd maps, quarantine, `mailcowauth.php`) listen on
-  `IPV4_NETWORK.247` only, which mcp-mailcow cannot reach: it has no route there and runs without capabilities.
+  The MCP path is told apart by the port a login comes in on, not by an address. Containers on the mailcow network
+  can reach these ports too, but they hold no mail login. Neither port is published. The other internal ports of
+  nginx (8081, 9081 and 9082: Rspamd maps, quarantine, `mailcowauth.php`) accept only the mailcow network, so
+  mcp-mailcow is refused there.
 
   One trust remains: nginx believes `X-Forwarded-For` from private networks, mcp-mailcow's included. mcp-mailcow
   needs this to pass on the agent's address, so that an API key's IP allow list applies to the agent. A compromised
@@ -107,10 +111,9 @@ A bug in mcp-mailcow, or a compromised container, can therefore reach only the m
 with live tokens, with what those users permitted, and not every mailbox on the server. Disconnecting an agent, or
 an admin deleting it, ends its access at once: mailcow also drops the mailbox from Dovecot's auth cache (as does
 connecting it again, so a changed permission applies at once). When the tokens only expire, a mail login Dovecot has
-already verified stays usable by mcp-mailcow until the cache entry expires (`auth_cache_ttl`, 5 minutes). The same
-cache honours a mailbox password that was verified from another address within those 5 minutes, which helps only
-someone who knows the password anyway. "Change mail" is enforced by mcp-mailcow: a mail login has the IMAP rights of
-the mailbox, so a compromised mcp-mailcow can change mail in the mailboxes it holds a login for.
+already verified stays usable by mcp-mailcow until the cache entry expires (`auth_cache_ttl`, 5 minutes). "Change
+mail" is enforced by mcp-mailcow: a mail login has the IMAP rights of the mailbox, so a compromised mcp-mailcow can
+change mail in the mailboxes it holds a login for.
 
 ## Tools
 
