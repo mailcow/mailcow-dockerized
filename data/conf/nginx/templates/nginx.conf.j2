@@ -10,7 +10,8 @@ events {
 }
 
 {# nginx images without SKIP_MCP in bootstrap.py render no MCP routes #}
-{% if SKIP_MCP is defined and not SKIP_MCP %}
+{% set MCP = SKIP_MCP is defined and not SKIP_MCP %}
+{% if MCP %}
 # mcp-mailcow is not on the mailcow network. It shares an internal network (mcp-network) with nginx only, and
 # nginx forwards these two ports for it, to the MCP doors of Dovecot and Postfix. mailcowauth.php accepts MCP mail
 # logins there and nowhere else, and no passwords there.
@@ -164,8 +165,9 @@ http {
     }
     {% endfor %}
 
-    # The three internal servers below are for the mailcow network only. mcp-mailcow, which shares its own network
-    # (mcp-network) with nginx, must not reach them: 9082 trusts the service, port and client address it is sent.
+    # With the MCP server on, the three internal servers below are for the mailcow network only. mcp-mailcow, which
+    # shares its own network (mcp-network, IPv4 only) with nginx, must not reach them: 9082 trusts the service, port
+    # and client address it is sent.
 
     # rspamd dynmaps:
     server {
@@ -173,11 +175,13 @@ http {
         {% if ENABLE_IPV6 %}
         listen [::]:8081;
         {%endif%}
+        {% if MCP %}
         allow {{ IPV4_NETWORK }}.0/24;
-        {% if ENABLE_IPV6 and IPV6_NETWORK %}
-        allow {{ IPV6_NETWORK }};
+        {% if ENABLE_IPV6 %}
+        allow ::/0;
         {% endif %}
         deny all;
+        {% endif %}
         index index.php index.html;
         server_name _;
         error_log  /var/log/nginx/error.log;
@@ -198,11 +202,10 @@ http {
     # rspamd meta_exporter:
     server {
         listen 9081;
+        {% if MCP %}
         allow {{ IPV4_NETWORK }}.0/24;
-        {% if ENABLE_IPV6 and IPV6_NETWORK %}
-        allow {{ IPV6_NETWORK }};
-        {% endif %}
         deny all;
+        {% endif %}
         index index.php index.html;
         server_name _;
         error_log  /var/log/nginx/error.log;
@@ -223,11 +226,10 @@ http {
 
     server {
         listen 9082 ssl http2;
+        {% if MCP %}
         allow {{ IPV4_NETWORK }}.0/24;
-        {% if ENABLE_IPV6 and IPV6_NETWORK %}
-        allow {{ IPV6_NETWORK }};
-        {% endif %}
         deny all;
+        {% endif %}
 
         ssl_certificate /etc/ssl/mail/cert.pem;
         ssl_certificate_key /etc/ssl/mail/key.pem;
@@ -249,6 +251,7 @@ http {
         }
     }
 
+    {% if MCP %}
     # Internal endpoint of mcp-mailcow (token checks, mail logins, audit log, account details). Not published; every
     # call needs a valid token.
     server {
@@ -270,6 +273,7 @@ http {
             return 404;
         }
     }
+    {% endif %}
 
     include /etc/nginx/conf.d/*.conf;
 

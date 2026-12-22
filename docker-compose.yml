@@ -1,5 +1,5 @@
 # Version of the database schema
-x-db-version: &db_version DB_VERSION=21122026_1200
+x-db-version: &db_version DB_VERSION=22122026_1200
 
 services:
 
@@ -455,7 +455,6 @@ services:
         - RSPAMDHOST=${RSPAMDHOST:-}
         - REDISHOST=${REDISHOST:-}
         - IPV4_NETWORK=${IPV4_NETWORK:-172.22.1}
-        - IPV6_NETWORK=${IPV6_NETWORK:-fd4d:6169:6c63:6f77::/64}
         - NGINX_USE_PROXY_PROTOCOL=${NGINX_USE_PROXY_PROTOCOL:-n}
         - TRUSTED_PROXIES=${TRUSTED_PROXIES:-}
         - NGINX_MAX_BODY_SIZE=${NGINX_MAX_BODY_SIZE:-128m}
@@ -675,12 +674,11 @@ services:
       # No credentials and no database access: for each tool call mcp-mailcow exchanges the caller's MCP access token
       # at mailcow (internal endpoint) for a short-lived mail login of that mailbox, and logs in to Dovecot and Postfix
       # as the user with it. It sits on its own internal network with nginx only, which forwards IMAPS and SMTP
-      # port 592 for it (stream block in nginx.conf.j2). Every other mailcow service is out of reach.
+      # port 592 for it (stream block in nginx.conf.j2). No other mailcow container is on that network.
       environment:
         - TZ=${TZ}
         - SKIP_MCP=${SKIP_MCP:-y}
         - MCP_BASE_URL=${MCP_BASE_URL:-}
-        - MCP_MAX_READ_MB=${MCP_MAX_READ_MB:-25}
         - MAILCOW_HOSTNAME=${MAILCOW_HOSTNAME}
         - HTTPS_PORT=${HTTPS_PORT:-443}
       read_only: true
@@ -727,7 +725,7 @@ networks:
       config:
         - subnet: ${IPV4_NETWORK:-172.22.1}.0/24
         - subnet: ${IPV6_NETWORK:-fd4d:6169:6c63:6f77::/64}
-  # mcp-mailcow and nginx-mailcow only, no route to the outside
+  # mcp-mailcow and nginx-mailcow only, no route to the internet or to other containers
   mcp-network:
     driver: bridge
     internal: true

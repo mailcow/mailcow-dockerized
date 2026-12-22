@@ -66,7 +66,6 @@ adapt_new_options() {
   "MCP_AUDIT_RETENTION_DAYS"
   "MCP_DENY_IMPERSONATED_CONSENT"
   "MCP_ALLOWED_REDIRECT_HOSTS"
-  "MCP_MAX_READ_MB"
   "MCP_BASE_URL"
   )
 
@@ -355,10 +354,6 @@ adapt_new_options() {
             echo '# Hosts AI agents may return to after login, comma separated (e.g. claude.ai,chatgpt.com; localhost covers' >> mailcow.conf
             echo '# local agents on any port). Empty: every agent may register.' >> mailcow.conf
             echo '#MCP_ALLOWED_REDIRECT_HOSTS=claude.ai' >> mailcow.conf
-            ;;
-        MCP_MAX_READ_MB)
-            echo '# Largest message (MB) read_email returns in full; larger ones show headers only' >> mailcow.conf
-            echo 'MCP_MAX_READ_MB=25' >> mailcow.conf
             ;;
         MCP_BASE_URL)
             echo '# Public base URL of mailcow for the MCP server and its OAuth metadata, when it differs from' >> mailcow.conf
