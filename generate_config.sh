@@ -202,7 +202,7 @@ REDISPASS=${MAILCOW_REDISPASS:-$(LC_ALL=C </dev/urandom tr -dc A-Za-z0-9 2> /dev
 # Might be important: This will also change the binding within the container.
 # If you use a proxy within Docker, point it to the ports you set below.
 # Do _not_ use IP:PORT in HTTP(S)_BIND or HTTP(S)_PORT
-# IMPORTANT: Do not use port 8081, 9081, 9082 or 65510!
+# IMPORTANT: Do not use port 8081, 9081, 9082, 9083, 11993 or 65510!
 # Example: HTTP_BIND=1.2.3.4
 # For IPv4 leave it as it is: HTTP_BIND= & HTTPS_PORT=
 # For IPv6 see https://docs.mailcow.email/post_installation/firststeps-ip_bindings/
@@ -354,9 +354,6 @@ MCP_DENY_IMPERSONATED_CONSENT=n
 # Hosts AI agents may return to after login, comma separated (e.g. claude.ai,chatgpt.com; localhost covers
 # local agents on any port). Empty: every agent may register.
 #MCP_ALLOWED_REDIRECT_HOSTS=claude.ai
-
-# Largest message (MB) read_email returns in full; larger ones show headers only
-MCP_MAX_READ_MB=25
 
 # Public base URL of mailcow for the MCP server and its OAuth metadata, when it differs from
 # https://MAILCOW_HOSTNAME[:HTTPS_PORT] (e.g. behind a reverse proxy). No trailing slash.

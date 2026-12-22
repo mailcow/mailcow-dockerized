@@ -67,7 +67,6 @@ def prepare_template_vars():
 
   template_vars = {
     'IPV4_NETWORK': ipv4_network,
-    'IPV6_NETWORK': os.getenv("IPV6_NETWORK", "fd4d:6169:6c63:6f77::/64").strip(),
     'TRUSTED_PROXIES': [item.strip() for item in trusted_proxies.split(",") if item.strip()],
     'SKIP_RSPAMD': os.getenv("SKIP_RSPAMD", "n").lower() in ("y", "yes"),
     'SKIP_SOGO': os.getenv("SKIP_SOGO", "n").lower() in ("y", "yes"),
@@ -81,7 +80,6 @@ def prepare_template_vars():
     'SOGOHOST': os.getenv("SOGOHOST", ipv4_network + ".248"),
     'RSPAMDHOST': os.getenv("RSPAMDHOST", "rspamd-mailcow"),
     'PHPFPMHOST': os.getenv("PHPFPMHOST", "php-fpm-mailcow"),
-    'MCPHOST': os.getenv("MCPHOST", "mcp-mailcow"),
     'ENABLE_IPV6': os.getenv("ENABLE_IPV6", "true").lower() != "false",
     'HTTP_REDIRECT': os.getenv("HTTP_REDIRECT", "n").lower() in ("y", "yes"),
     'NGINX_MAX_BODY_SIZE': max_body_size,
