@@ -71,6 +71,12 @@ class AgentService
             ' (redirect to ' . implode(', ', $client->redirectHosts()) . ')');
     }
 
+    /** Hook of the mailbox rename: agents stay with neither name, the user connects them again */
+    public function onMailboxRenamed(string $old, string $new): void
+    {
+        $this->clients->renameUser($old, $new);
+    }
+
     /**
      * Newest audit entries: mailbox users see their own, admins those of all mailboxes or of $username.
      *
