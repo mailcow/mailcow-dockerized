@@ -44,6 +44,9 @@ def decode(name: str) -> str:
         else:
             b64 = chunk.replace(",", "/")
             b64 += "=" * (-len(b64) % 4)
-            out.append(base64.b64decode(b64).decode("utf-16-be"))
+            try:
+                out.append(base64.b64decode(b64).decode("utf-16-be"))
+            except ValueError:
+                out.append(name[i:end + 1])
         i = end + 1
     return "".join(out)

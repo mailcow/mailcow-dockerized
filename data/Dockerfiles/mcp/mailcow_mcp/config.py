@@ -27,15 +27,14 @@ class Config:
     base_url: str
     # Everything goes through nginx, the only other container on mcp-mailcow's network: it forwards IMAPS to the MCP
     # port of Dovecot (11993) and port 592 to Postfix (SMTP AUTH only), and serves the internal endpoint.
-    # mcp-mailcow logs in to Dovecot and Postfix as the user with a short-lived mail login (no master
-    # login, no database). Both ports accept nothing else.
+    # Both ports accept only the short-lived mail logins of the user, no passwords.
     imap_host: str = "nginx"
     imap_port: int = 11993
     smtp_host: str = "nginx"
     smtp_port: int = 592
     internal_url: str = "https://nginx:9083/"
     max_body_chars: int = 50000
-    max_read_bytes: int = 25 * 1048576
+    max_read_bytes: int = 25 * 1048576  # larger messages are shown with headers only
     listen_port: int = 8000
     log_level: str = "INFO"
 
@@ -46,16 +45,8 @@ class Config:
     @staticmethod
     def from_env(env: dict[str, str] | None = None) -> "Config":
         env = dict(os.environ if env is None else env)
-
-        def as_int(name: str, default: int, minimum: int = 0) -> int:
-            try:
-                return max(minimum, int(env.get(name, default)))
-            except ValueError:
-                return default
-
         return Config(
             # SKIP_MCP unset means skipped: the MCP server is opt-in
             enabled=not _yes(env.get("SKIP_MCP", "y")),
             base_url=base_url_from_env(env),
-            max_read_bytes=as_int("MCP_MAX_READ_MB", 25, 1) * 1048576,
         )

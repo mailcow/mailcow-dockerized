@@ -222,7 +222,7 @@ class Mailbox:
 
     @contextlib.contextmanager
     def _full_message(self) -> Iterator[None]:
-        """A full message is parsed in memory: few at a time (and only up to MCP_MAX_READ_MB)"""
+        """A full message is parsed in memory: few at a time (and only up to Config.max_read_bytes)"""
         if not _FULL_FETCHES.acquire(timeout=60):
             raise MailboxError("The server is busy reading other messages, try again")
         try:
@@ -343,7 +343,7 @@ class Mailbox:
                     subject = header(original, "Subject")[:500]
                     if not re.match(r"(?i)^(re|aw|sv):", subject):
                         subject = "Re: " + subject
-            msg["Subject"] = subject
+            msg["Subject"] = re.sub(r"[\x00-\x1f\x7f]+", " ", subject)  # a header has no line breaks
             msg.set_content(body)
             result = self._deliver(conn, msg, sender, envelope)
             result["marked_answered"] = (reply_to_uid is not None and mark_answered
@@ -360,7 +360,7 @@ class Mailbox:
             if self._size_of(conn, uid) > self._config.max_read_bytes:
                 raise MailboxError(f"Messages above {self._config.max_read_bytes // 1048576} MB cannot be forwarded here")
             try:
-                original = parse(self._fetch_raw(conn, uid), whole=True)
+                original = parse(self._fetch_raw(conn, uid))
                 self._add_references(msg, original)
                 msg["Subject"] = forward_subject(original)
                 attachments = add_original(msg, original, message)
@@ -386,7 +386,7 @@ class Mailbox:
         """Submits the message and saves it to the Sent folder"""
         refused = self._submit(msg, sender, envelope)
         saved_to = None
-        with contextlib.suppress(MailboxError, imaplib.IMAP4.error):
+        with contextlib.suppress(MailboxError, imaplib.IMAP4.error, OSError):  # the mail is sent either way
             sent = self._special(conn, "\\Sent", ("Sent", "Sent Items", "Sent Messages", "Gesendet"))
             self._ok(conn.append(_quote(imap_utf7.encode(sent)), "(\\Seen)", imaplib.Time2Internaldate(dt.datetime.now().astimezone()),
                                  msg.as_bytes()), "Saving to the Sent folder")
@@ -430,5 +430,5 @@ class Mailbox:
             self._select(conn, folder, readonly=False)
             self._ok(conn.uid("STORE", str(uid), "+FLAGS.SILENT", f"({flag})"), "Flagging the original")
             return True
-        except (MailboxError, imaplib.IMAP4.error):
+        except (MailboxError, imaplib.IMAP4.error, OSError):
             return False
