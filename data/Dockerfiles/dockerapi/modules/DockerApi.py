@@ -298,6 +298,25 @@ class DockerApi:
     for container in self.sync_docker_client.containers.list(filters=filters):
       reload_return = container.exec_run(["/bin/sh", "-c", "/usr/sbin/nginx -s reload"])
       return self.exec_run_handler('generic', reload_return)
+  # api call: container_post - post_action: exec - cmd: pm - task: reload
+  def container_post__exec__pm__reload(self, request_json, **kwargs):
+    return self.exec_pm(['reload'], **kwargs)
+  # api call: container_post - post_action: exec - cmd: pm - task: run
+  def container_post__exec__pm__run(self, request_json, **kwargs):
+    job = str(request_json.get('job', ''))
+    if job and not re.fullmatch(r'[a-z0-9][a-z0-9-]*', job):
+      return Response(content=json.dumps({'ok': False, 'error': 'invalid job name'}, indent=4), media_type="application/json")
+    return self.exec_pm(['run'] + ([job] if job else []), **kwargs)
+  # api call: container_post - post_action: exec - cmd: pm - task: status
+  def container_post__exec__pm__status(self, request_json, **kwargs):
+    return self.exec_pm(['status'], **kwargs)
+  # api call: container_post - post_action: exec - cmd: pm - task: call
+  def container_post__exec__pm__call(self, request_json, **kwargs):
+    command = str(request_json.get('command', ''))
+    args = request_json.get('args', {})
+    if not re.fullmatch(r'[a-z0-9][a-z0-9-]*', command) or not isinstance(args, dict):
+      return Response(content=json.dumps({'ok': False, 'error': 'invalid command'}, indent=4), media_type="application/json")
+    return self.exec_pm(['call', command, json.dumps(args)], **kwargs)
   # api call: container_post - post_action: exec - cmd: sieve - task: list
   def container_post__exec__sieve__list(self, request_json, **kwargs):
     if 'container_id' in kwargs:
@@ -714,6 +733,21 @@ class DockerApi:
       self.logger.error("error - exec_cmd_container: %s" % str(e))
       traceback.print_exc(file=sys.stdout)
 
+  # mailcow-pm in the container answers with one JSON object, anything else becomes an error
+  def exec_pm(self, args, **kwargs):
+    if 'container_id' in kwargs:
+      filters = {"id": kwargs['container_id']}
+    elif 'container_name' in kwargs:
+      filters = {"name": kwargs['container_name']}
+
+    for container in self.sync_docker_client.containers.list(filters=filters):
+      output = container.exec_run(['mailcow-pm'] + args).output.decode('utf-8', errors='replace')
+      try:
+        answer = json.loads(output)
+      except ValueError:
+        answer = {'ok': False, 'error': output.strip()}
+      return Response(content=json.dumps(answer), media_type="application/json")
+    return Response(content=json.dumps({'ok': False, 'error': 'container not found'}), media_type="application/json")
   def exec_run_handler(self, type, output):
     if type == 'generic':
       if output.exit_code == 0:

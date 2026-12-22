@@ -490,8 +490,7 @@
         "dns_records_data": "Date corecte",
         "dns_records_name": "Nume",
         "dns_records_status": "Stare curentă",
-        "dns_records_type": "Tip",
-        "optional": "Această înregistrare este opțională."
+        "dns_records_type": "Tip"
     },
     "edit": {
         "acl": "ACL (Permisiune)",

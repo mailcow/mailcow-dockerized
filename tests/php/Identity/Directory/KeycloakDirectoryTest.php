@@ -58,6 +58,36 @@ class KeycloakDirectoryTest extends TestCase
         $this->assertSame('Other', $listing->groups['g4']->name);
     }
 
+    public function testUsersWithoutTemplateGetTheValuesOfTheirGroups(): void
+    {
+        $client = new FakeKeycloakClient([
+            '/users' => [
+                ['id' => 'u1', 'email' => 'own@example.org', 'enabled' => true, 'attributes' => ['mailcow_template' => ['staff']]],
+                ['id' => 'u2', 'email' => 'team@example.org', 'enabled' => true],
+                ['id' => 'u3', 'email' => 'both@example.org', 'enabled' => true, 'attributes' => ['mailcow_template' => []]],
+                ['id' => 'u4', 'email' => 'none@example.org', 'enabled' => true],
+            ],
+            '/groups' => [
+                ['id' => 'g1', 'name' => 'Company', 'path' => '/Company', 'attributes' => ['mailcow_template' => ['sales']], 'subGroupCount' => 1, 'subGroups' => []],
+                ['id' => 'g4', 'name' => 'Old', 'path' => '/Old', 'subGroups' => [
+                    ['id' => 'g5', 'name' => 'Support', 'path' => '/Old/Support', 'attributes' => ['mailcow_template' => ['support']]],
+                ]],
+            ],
+            '/groups/g1/children' => [['id' => 'g2', 'name' => 'Team', 'path' => '/Company/Team', 'subGroupCount' => 0]],
+            '/groups/g1/members' => [],
+            '/groups/g2/members' => [['id' => 'u1'], ['id' => 'u2'], ['id' => 'u3']],
+            '/groups/g5/members' => [['id' => 'u3'], ['id' => 'not-listed']],
+        ]);
+
+        $users = (new KeycloakDirectory($client, Settings::fromArray([])))->listAll(false)->users;
+
+        $this->assertSame(['staff'], $users['u1']->templateValues);
+        $this->assertSame(['sales'], $users['u2']->templateValues);
+        $this->assertSame(['sales', 'support'], $users['u3']->templateValues);
+        $this->assertSame([], $users['u4']->templateValues);
+        $this->assertNotContains('/groups/g4/members?briefRepresentation=true&first=0&max=100', $client->paths());
+    }
+
     public function testRejectedTokenIsRenewedOnce(): void
     {
         $client = new FakeKeycloakClient(['/users' => []], 1);

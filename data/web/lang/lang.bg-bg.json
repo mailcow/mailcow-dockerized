@@ -599,8 +599,7 @@
         "dns_records_docs": "Моля, вижте и <a target=\"_blank\" href=\"https://docs.mailcow.email/getstarted/prerequisite-dns\">документацията</a>.",
         "dns_records_name": "Име",
         "dns_records_status": "Текущо състояние",
-        "dns_records_type": "Тип",
-        "optional": "Този запис е опционален."
+        "dns_records_type": "Тип"
     },
     "edit": {
         "acl": "ACL (Разрешение)",
@@ -1157,8 +1156,6 @@
         "tfa": "Двуфакторно удостоверяване",
         "tfa_token_invalid": "Невалиден токен за TFA",
         "totp": "Временен OTP (Google Authenticator, Authy и др.)",
-        "u2f_deprecated": "Изглежда, че вашият ключ е регистриран с депрекирания метод U2F. Ще деактивираме двуфакторното удостоверяване за вас и ще изтрием вашия ключ.",
-        "u2f_deprecated_important": "Моля, регистрирайте вашия ключ в административния панел с новия метод WebAuthn.",
         "webauthn": "Удостоверяване с WebAuthn",
         "waiting_usb_auth": "<i>Изчакване на USB устройство...</i><br><br>Моля, докоснете бутона на вашето USB устройство сега.",
         "waiting_usb_register": "<i>Изчакване на USB устройство...</i><br><br>Моля, въведете паролата си по-горе и потвърдете регистрацията си, като докоснете бутона на вашето USB устройство.",

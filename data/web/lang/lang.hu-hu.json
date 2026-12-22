@@ -1055,8 +1055,7 @@
         "dns_records_docs": "Kérjük, konzultáljon a <a target=\"_blank\" href=\"https://docs.mailcow.email/getstarted/prerequisite-dns\">dokumentációval</a> is.",
         "dns_records_name": "Név",
         "dns_records_status": "Jelenlegi állapot",
-        "dns_records_type": "Típus",
-        "optional": "Ez a rekord opcionális."
+        "dns_records_type": "Típus"
     },
     "add": {
         "username": "Felhasználónév",

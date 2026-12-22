@@ -614,8 +614,7 @@
         "dns_records_docs": "Vui lòng tham khảo thêm <a target=\"_blank\" href=\"https://docs.mailcow.email/getstarted/prerequisite-dns\">tài liệu hướng dẫn</a>.",
         "dns_records_name": "Tên",
         "dns_records_status": "Trạng thái hiện tại",
-        "dns_records_type": "Loại",
-        "optional": "Bản ghi này là tùy chọn."
+        "dns_records_type": "Loại"
     },
     "edit": {
         "acl": "ACL (Quyền hạn)",

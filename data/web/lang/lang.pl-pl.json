@@ -991,9 +991,7 @@
         "init_webauthn": "Inicjalizacja, proszę czekać...",
         "reload_retry": "- (przeładuj przeglądarkę, jeśli błąd nadal występuje)",
         "start_webauthn_validation": "Rozpocznij walidację",
-        "tfa_token_invalid": "Token TFA nieprawidłowy",
-        "u2f_deprecated": "Wygląda na to, że Twój klucz został zarejestrowany przy użyciu przestarzałej metody U2F. Dezaktywujemy dla Ciebie uwierzytelnianie dwuskładnikowe i usuniemy Twój klucz.",
-        "u2f_deprecated_important": "Zarejestruj swój klucz w panelu administracyjnym za pomocą nowej metody WebAuthn."
+        "tfa_token_invalid": "Token TFA nieprawidłowy"
     },
     "syncjobs": {
         "sync_jobs": "Zadania synchronizacji",
@@ -1271,8 +1269,7 @@
         "dns_records_docs": "Proszę skonsultuj również <a target=\"_blank\" href=\"https://docs.mailcow.email/getstarted/prerequisite-dns\">dokumnetację</a>.",
         "dns_records_name": "Nazwa",
         "dns_records_status": "Aktualny stan",
-        "dns_records_type": "Typ",
-        "optional": "Ten rekord jest opcjonalny."
+        "dns_records_type": "Typ"
     },
     "fido2": {
         "confirm": "Potwierdź",

@@ -30,8 +30,10 @@ fi
 RAND_PASS=$(openssl rand -base64 16 | tr -dc _A-Z-a-z-0-9)
 
 # Generate plist header with timezone data
-mkdir -p /var/lib/sogo/GNUstep/Defaults/
-cat <<EOF > /var/lib/sogo/GNUstep/Defaults/sogod.plist
+# Build into a private staging file; root must not write into the sogo-owned Defaults directory
+gosu sogo mkdir -p /var/lib/sogo/GNUstep/Defaults/
+SOGOD_PLIST_TMP="$(mktemp)"
+cat <<EOF > "${SOGOD_PLIST_TMP}"
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//GNUstep//DTD plist 0.9//EN" "http://www.gnustep.org/plist-0_9.xml">
 <plist version="0.9">
@@ -108,22 +110,26 @@ while read -r line gal
                     <string>YES</string>
                     <key>viewURL</key>
                     <string>mysql://${DBUSER}:${DBPASS}@%2Fvar%2Frun%2Fmysqld%2Fmysqld.sock/${DBNAME}/_sogo_static_view</string>
-                </dict>" >> /var/lib/sogo/GNUstep/Defaults/sogod.plist
+                </dict>" >> "${SOGOD_PLIST_TMP}"
   # Generate alternative LDAP authentication dict, when SQL authentication fails
   # This will nevertheless read attributes from LDAP
-  /etc/sogo/plist_ldap.sh ${line} ${gal} >> /var/lib/sogo/GNUstep/Defaults/sogod.plist
+  /etc/sogo/plist_ldap.sh "${line}" "${gal}" >> "${SOGOD_PLIST_TMP}"
   echo "            </array>
-        </dict>" >> /var/lib/sogo/GNUstep/Defaults/sogod.plist
+        </dict>" >> "${SOGOD_PLIST_TMP}"
 done < <(mariadb --skip-ssl --socket=/var/run/mysqld/mysqld.sock -u ${DBUSER} -p${DBPASS} ${DBNAME} -e "SELECT domain, CASE gal WHEN '1' THEN 'YES' ELSE 'NO' END AS gal FROM domain;" -B -N)
 
 # Generate footer
 echo '    </dict>
 </dict>
-</plist>' >> /var/lib/sogo/GNUstep/Defaults/sogod.plist
+</plist>' >> "${SOGOD_PLIST_TMP}"
+
+# Install the generated config as the sogo user so root never writes into the sogo-owned directory, then clean up
+chown sogo:sogo "${SOGOD_PLIST_TMP}"
+gosu sogo install -m 600 "${SOGOD_PLIST_TMP}" /var/lib/sogo/GNUstep/Defaults/sogod.plist
+rm -f "${SOGOD_PLIST_TMP}"
 
 # Fix permissions
 chown sogo:sogo -R /var/lib/sogo/
-chmod 600 /var/lib/sogo/GNUstep/Defaults/sogod.plist
 
 # Patch ACLs
 #if [[ ${ACL_ANYONE} == 'allow' ]]; then

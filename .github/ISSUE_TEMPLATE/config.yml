@@ -7,5 +7,5 @@ contact_links:
     url: https://www.servercow.de/mailcow?lang=en#support
     about: Buy a support subscription for any critical issues and get assisted by the mailcow Team. See conditions!
   - name: 🚨 Report a security vulnerability
-    url: "mailto:info@servercow.de?subject=mailcow: dockerized Security Vulnerability"
-    about: Please give us appropriate time to verify, respond and fix before disclosure.
+    url: https://github.com/mailcow/mailcow-dockerized/security/advisories/new
+    about: Report privately via GitHub, not as a public issue. See SECURITY.md for details.

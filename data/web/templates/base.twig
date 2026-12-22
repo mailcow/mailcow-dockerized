@@ -425,7 +425,7 @@ function recursiveBase64StrToArrayBuffer(obj) {
       }).then(JSON.stringify).then(function(credentialData) {
         // send the attestation to the JSON API, like the regular WebAuthn modal does,
         // so that the credential is parsed and stored correctly
-        return window.fetch('/api/v1/add/webauthn-tfa-registration', {method: 'POST', body: credentialData, cache: 'no-cache'});
+        return window.fetch('/api/v1/add/webauthn-tfa-registration', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: credentialData, cache: 'no-cache'});
       }).then(function(response) {
         return response.json();
       }).then(function(json) {
@@ -569,7 +569,7 @@ function recursiveBase64StrToArrayBuffer(obj) {
         attestationObject: cred.response.attestationObject ? arrayBufferToBase64(cred.response.attestationObject) : null
       };
     }).then(JSON.stringify).then(function(AuthenticatorAttestationResponse) {
-      return window.fetch("/api/v1/add/fido2-registration", {method:'POST', body: AuthenticatorAttestationResponse, cache:'no-cache'});
+      return window.fetch("/api/v1/add/fido2-registration", {method:'POST', headers: {'Content-Type': 'application/json'}, body: AuthenticatorAttestationResponse, cache:'no-cache'});
     }).then(function(response) {
       return response.json();
     }).then(function(json) {
@@ -637,7 +637,7 @@ function recursiveBase64StrToArrayBuffer(obj) {
                 };
             }).then(JSON.stringify).then(AuthenticatorAttestationResponse => {
                 // send request
-                return window.fetch("/api/v1/add/webauthn-tfa-registration", {method:'POST', body: AuthenticatorAttestationResponse, cache:'no-cache'});
+                return window.fetch("/api/v1/add/webauthn-tfa-registration", {method:'POST', headers: {'Content-Type': 'application/json'}, body: AuthenticatorAttestationResponse, cache:'no-cache'});
             }).then(response => {
                 return response.json();
             }).then(json => {
@@ -663,7 +663,9 @@ function recursiveBase64StrToArrayBuffer(obj) {
 
   {% if mailcow_cc_username %}
   // Reload after session timeout
-  var session_lifetime = {{ (session_lifetime * 1000) + 15000 }};
+  // setTimeout() delays are signed 32-bit integers: a longer delay (a session lifetime
+  // above ~24.8 days) overflows and fires at once, reloading the page in a loop.
+  var session_lifetime = Math.min({{ (session_lifetime * 1000) + 15000 }}, 2147483647);
   setTimeout(function() {
     location.reload();
   }, session_lifetime);

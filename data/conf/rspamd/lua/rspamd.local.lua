@@ -633,9 +633,7 @@ rspamd_config:register_symbol({
       if not bcc_dest then
         return -- stop
       end
-      -- dot stuff content before sending
       local email_content = tostring(task:get_content())
-      email_content = string.gsub(email_content, "\r\n%.", "\r\n..")
       -- send mail
       local from_smtp = task:get_from('smtp')
       local from_addr = (from_smtp and from_smtp[1] and from_smtp[1].addr) or 'mailer-daemon@localhost'
@@ -992,7 +990,14 @@ rspamd_config:register_symbol({
                 end
               end
             end
+            local ratelimit_cache = {}
+            for _,key in ipairs({'ratelimit_prefixes', 'ratelimit_bucket_touched'}) do
+              ratelimit_cache[key] = task:cache_get(key)
+            end
             task:set_message(out_parts)
+            for key,value in pairs(ratelimit_cache) do
+              task:cache_set(key, value)
+            end
           else
             rspamd_logger.infox(rspamd_config, "domain wide footer request for user %s returned invalid or empty data (\"%s\")", uname, data)
           end

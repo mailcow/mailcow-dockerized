@@ -384,8 +384,7 @@
         "dns_records_data": "Oikeat tiedot",
         "dns_records_name": "Nimi",
         "dns_records_status": "Nykyinen tila",
-        "dns_records_type": "Tyyppi",
-        "optional": "Tämä tietue on valinnainen."
+        "dns_records_type": "Tyyppi"
     },
     "edit": {
         "active": "Aktiivinen",

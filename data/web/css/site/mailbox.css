@@ -36,13 +36,110 @@
 .inputMissingAttr {
   border-color: #FF4136;
 }
-.dns-found {
-  max-width: 300px;
+#dnscheck .dns-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .5rem 1.25rem;
+  margin-bottom: .5rem;
+}
+#dnscheck .dns-group {
+  font-weight: 600;
+  margin: 1.25rem 0 .5rem;
+}
+#dnscheck .dns-item {
+  display: flex;
+  gap: .75rem;
+  padding: .6rem 1rem;
+  border-left: 3px solid var(--bs-success);
+}
+#dnscheck .dns-item.dns-missing,
+#dnscheck .dns-item.dns-nomatch {
+  border-left-color: var(--bs-danger);
+}
+#dnscheck .dns-item.dns-optional {
+  border-left-color: rgba(128, 128, 128, .35);
+}
+#dnscheck .dns-icon {
+  font-size: 1.1rem;
+  line-height: 1.3;
+}
+#dnscheck .dns-body {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+#dnscheck .dns-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: .15rem .6rem;
+}
+#dnscheck .dns-type {
+  min-width: 3.4rem;
+  font-family: var(--bs-font-monospace);
+  font-size: .75rem;
+  font-weight: 600;
+  opacity: .65;
+}
+#dnscheck .dns-name {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+#dnscheck .dns-state {
+  margin-left: auto;
+  font-weight: 600;
+  white-space: nowrap;
+}
+#dnscheck .dns-line,
+#dnscheck .dns-hint {
+  margin-left: 4rem;
+  font-size: .875rem;
+}
+#dnscheck .dns-line {
+  display: flex;
+  align-items: flex-start;
+  gap: .4rem;
+  min-width: 0;
+}
+#dnscheck .dns-hint {
+  font-size: .8125rem;
+}
+#dnscheck .dns-hint:not(.text-danger),
+#dnscheck .dns-label {
+  opacity: .7;
+}
+#dnscheck .dns-tag {
+  padding: 0 .5rem;
+  border: 1px solid currentColor;
+  border-radius: 1rem;
+  font-size: .75rem;
+  font-weight: 600;
+  opacity: .7;
+}
+#dnscheck .dns-tag-active {
+  color: var(--bs-success);
+  opacity: 1;
+}
+#dnscheck .dns-line a .bi {
+  font-size: .75em;
+}
+#dnscheck .dns-value {
+  min-width: 0;
+  font-family: var(--bs-font-monospace);
   word-break: break-all;
 }
-.dns-recommended {
-  max-width: 150px;
-  word-break: break-all;
+#dnscheck .dns-label {
+  flex: none;
+}
+#dnscheck .dns-copy {
+  flex: none;
+  line-height: 1;
+}
+@media (max-width: 575.98px) {
+  #dnscheck .dns-line,
+  #dnscheck .dns-hint {
+    margin-left: 0;
+  }
 }
 .table-lines {
   vertical-align: inherit;

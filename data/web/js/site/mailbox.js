@@ -78,6 +78,12 @@ $(document).ready(function() {
       }
     });
   });
+  // DNS check: copy a value
+  $(document).on('click', '#dnscheck .dns-copy', function(e) {
+    e.preventDefault();
+    navigator.clipboard.writeText($(this).attr('data-value'));
+    mailcow_alert_box($('#dnscheck').attr('data-copied'), 'success');
+  });
   // @Open Domain add modal
   $('#addDomainModal').on('show.bs.modal', function(e) {
     $.ajax({
@@ -2349,6 +2355,7 @@ jQuery(function($){
             } else {
               item.active = '<span id="inactive-script" class="badge fs-6 bg-warning">' + lang.inactive + '</span>';
             }
+            item.username = escapeHtml(item.username);
             item.script_desc = escapeHtml(item.script_desc);
             item.script_data = '<pre class="text-break" style="margin:0px">' + escapeHtml(item.script_data) + '</pre>'
             item.filter_type = '<div class="badge fs-6 bg-secondary">' + item.filter_type.charAt(0).toUpperCase() + item.filter_type.slice(1).toLowerCase() + '</div>'
