@@ -749,7 +749,7 @@ function init_db_schema()
           "username" => "VARCHAR(255) NOT NULL",
           "script_desc" => "VARCHAR(255) NOT NULL",
           "script_name" => "ENUM('active','inactive')",
-          "script_data" => "TEXT NOT NULL",
+          "script_data" => "MEDIUMTEXT NOT NULL",
           "filter_type" => "ENUM('postfilter','prefilter')",
           "created" => "DATETIME(0) NOT NULL DEFAULT NOW(0)",
           "modified" => "DATETIME ON UPDATE CURRENT_TIMESTAMP"

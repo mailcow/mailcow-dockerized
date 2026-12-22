@@ -1,5 +1,5 @@
 # Version of the database schema
-x-db-version: &db_version DB_VERSION=16122026_1435
+x-db-version: &db_version DB_VERSION=22122026_0300
 
 services:
 
