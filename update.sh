@@ -447,6 +447,15 @@ if [ ! "$DEV" ]; then
   git commit -am "Before update on ${DATE}" > /dev/null
   echo -e "\e[32mFetching updated code from remote...\e[0m"
   git fetch origin #${BRANCH}
+  # The global sieve filters are tracked but editable in the UI, keep the customized ones
+  BEFORE_MERGE=$(git rev-parse HEAD)
+  MERGE_BASE=$(git merge-base HEAD "origin/${BRANCH}")
+  CUSTOM_SIEVE_FILES=()
+  for SIEVE_FILE in data/conf/dovecot/global_sieve_before data/conf/dovecot/global_sieve_after; do
+    if [[ -f "${SIEVE_FILE}" ]] && ! git diff --quiet "${MERGE_BASE}" HEAD -- "${SIEVE_FILE}"; then
+      CUSTOM_SIEVE_FILES+=("${SIEVE_FILE}")
+    fi
+  done
   echo -e "\e[32mMerging local with remote code (recursive, strategy: \"${MERGE_STRATEGY:-theirs}\", options: \"patience\"...\e[0m"
   git config merge.defaultToUpstream true
   git merge -X"${MERGE_STRATEGY:-theirs}" -Xpatience -m "After update on ${DATE}"
@@ -467,6 +476,11 @@ if [ ! "$DEV" ]; then
     echo
     echo "Run $COMPOSE_COMMAND up -d to restart your stack without updates or try again after fixing the mentioned errors."
     exit 1
+  fi
+  if [[ ${#CUSTOM_SIEVE_FILES[@]} -gt 0 ]]; then
+    echo -e "\e[32mKeeping your customized global sieve filters...\e[0m"
+    git checkout "${BEFORE_MERGE}" -- "${CUSTOM_SIEVE_FILES[@]}"
+    git commit -m "After update on ${DATE}" -- "${CUSTOM_SIEVE_FILES[@]}" > /dev/null
   fi
 else
   echo -e "\e[33mDEVELOPER MODE: Not creating a git diff and commiting it to prevent development stuff within a backup diff...\e[0m"
