@@ -24,7 +24,6 @@ class McpClient
     public string $clientName = '';
     /** @var string[] */
     public array $redirectUris = [];
-    public ?string $clientUri = null;
     public string $tokenEndpointAuthMethod = self::AUTH_BASIC;
     /** An admin added it, or a mailbox connected it once: never deleted automatically (only set when storing it) */
     public bool $permanent = false;
@@ -34,7 +33,7 @@ class McpClient
     /** For the agents of one mailbox: first permit and last tool call (audit log) */
     public ?string $connectedAt = null;
     public ?string $lastUsed = null;
-    /** What the mailbox permitted the agent (set by McpClientRepository::connectedForUser) */
+    /** What the mailbox permitted the agent */
     public ?Grant $grant = null;
 
     /** Builds a client from a joined `mcp_clients`/`oauth_clients` row */
@@ -46,10 +45,12 @@ class McpClient
         $client->clientSecret = ($secret === null || $secret === '') ? null : (string)$secret;
         $client->clientName = (string)($row['client_name'] ?? '');
         $client->redirectUris = array_values(array_filter(explode(' ', (string)($row['redirect_uri'] ?? '')), 'strlen'));
-        $client->clientUri = isset($row['client_uri']) ? (string)$row['client_uri'] : null;
         $client->tokenEndpointAuthMethod = (string)($row['token_endpoint_auth_method'] ?? self::AUTH_BASIC);
         $client->created = isset($row['created']) ? (string)$row['created'] : null;
         $client->activeUsers = (int)($row['active_users'] ?? 0);
+        $client->connectedAt = isset($row['connected']) ? (string)$row['connected'] : null;
+        $client->lastUsed = isset($row['last_used']) ? (string)$row['last_used'] : null;
+        $client->grant = Grant::fromRow($row);
         return $client;
     }
 
@@ -93,7 +94,6 @@ class McpClient
             'client_id' => $this->clientId,
             'client_name' => $this->clientName,
             'redirect_uris' => $this->redirectUris,
-            'client_uri' => $this->clientUri,
             'token_endpoint_auth_method' => $this->tokenEndpointAuthMethod,
             'active_users' => $this->activeUsers,
             'created' => $this->created,
@@ -106,7 +106,6 @@ class McpClient
         return [
             'client_id' => $this->clientId,
             'client_name' => $this->clientName,
-            'client_uri' => $this->clientUri,
             'redirect_hosts' => $this->redirectHosts(),
             'connected' => $this->connectedAt,
             'last_used' => $this->lastUsed,
@@ -127,9 +126,6 @@ class McpClient
             'token_endpoint_auth_method' => $this->tokenEndpointAuthMethod,
             'scope' => 'profile',
         ];
-        if ($this->clientUri !== null) {
-            $response['client_uri'] = $this->clientUri;
-        }
         if (!$this->isPublic()) {
             $response['client_secret'] = $this->clientSecret;
             $response['client_secret_expires_at'] = 0;

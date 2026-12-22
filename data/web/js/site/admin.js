@@ -176,9 +176,6 @@ jQuery(function($){
           $.each(data, function (i, item) {
             item.chkbox = '<input type="checkbox" class="form-check-input" data-id="mcp_clients" name="multi_select" value="' + escapeHtml(item.client_id) + '" />';
             item.name = escapeHtml(item.client_name);
-            if (item.client_uri) {
-              item.name += '<br><small class="text-muted">' + escapeHtml(item.client_uri) + '</small>';
-            }
             item.id = '<code>' + escapeHtml(item.client_id) + '</code>';
             item.hosts = $.map(item.redirect_uris || [], function(uri) {
               var host = uri;

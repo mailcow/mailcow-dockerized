@@ -12,7 +12,6 @@ use Mailcow\Mcp\Model\AuditEntry;
 use Mailcow\Mcp\Model\Grant;
 use Mailcow\Mcp\Model\McpClient;
 use Mailcow\Mcp\Repository\AuditRepository;
-use Mailcow\Mcp\Repository\GrantRepository;
 use Mailcow\Mcp\Repository\McpClientRepository;
 use Mailcow\Mcp\Service\AgentService;
 use Mailcow\Tests\Support\FakeContext;
@@ -32,7 +31,7 @@ class AgentServiceTest extends TestCase
 
     private function service(Context $context): AgentService
     {
-        return new AgentService($this->clients, $this->audit, $context, '198.51.100.7');
+        return new AgentService($this->clients, $this->audit, $context, $this->createMock(DovecotService::class), '198.51.100.7');
     }
 
     private static function client(): McpClient
@@ -70,7 +69,7 @@ class AgentServiceTest extends TestCase
         $this->clients->method('find')->willReturn(self::client());
         $dovecot = $this->createMock(DovecotService::class);
         $dovecot->expects($this->once())->method('flushAuthCache')->with(['user@example.org']);
-        (new AgentService($this->clients, $this->audit, FakeContext::user(), null, null, $dovecot))->disconnect('mcp-abc');
+        (new AgentService($this->clients, $this->audit, FakeContext::user(), $dovecot))->disconnect('mcp-abc');
     }
 
     public function testRenamingAMailboxEndsItsAgents(): void
@@ -79,19 +78,12 @@ class AgentServiceTest extends TestCase
         $this->service(FakeContext::admin())->onMailboxRenamed('old@example.org', 'new@example.org');
     }
 
-    public function testAConnectedClientIsKept(): void
-    {
-        $this->clients->method('find')->willReturn(self::client());
-        $this->clients->expects($this->once())->method('keep')->with('mcp-abc');
-        $this->service(FakeContext::user())->recordConnect('mcp-abc');
-    }
-
     public function testConsentFlushesTheAuthCacheOfTheMailbox(): void
     {
         $this->clients->method('find')->willReturn(self::client());
         $dovecot = $this->createMock(DovecotService::class);
         $dovecot->expects($this->once())->method('flushAuthCache')->with(['user@example.org']);
-        (new AgentService($this->clients, $this->audit, FakeContext::user(), null, $this->createMock(GrantRepository::class), $dovecot))
+        (new AgentService($this->clients, $this->audit, FakeContext::user(), $dovecot))
             ->recordConnect('mcp-abc', new Grant(true, false));
     }
 
@@ -104,7 +96,7 @@ class AgentServiceTest extends TestCase
         $dovecot->method('flushAuthCache')->willThrowException(new \RuntimeException('dockerapi down'));
         $log = ini_set('error_log', '/dev/null');
         try {
-            $this->assertSame('Claude', (new AgentService($this->clients, $this->audit, FakeContext::user(), null, null, $dovecot))
+            $this->assertSame('Claude', (new AgentService($this->clients, $this->audit, FakeContext::user(), $dovecot))
                 ->disconnect('mcp-abc')->clientName);
         } finally {
             ini_set('error_log', (string)$log);
@@ -136,38 +128,27 @@ class AgentServiceTest extends TestCase
         $this->audit->expects($this->once())->method('add')->with($this->callback(fn(AuditEntry $e): bool =>
             $e->event === 'connect' && str_contains($e->summary, 'claude.ai')));
         $service = $this->service(FakeContext::user());
-        $service->recordConnect('other-app');
-        $service->recordConnect('mcp-abc');
+        $service->recordConnect('other-app', new Grant());
+        $service->recordConnect('mcp-abc', new Grant());
     }
 
     public function testRecordConnectStoresAndLogsThePermissions(): void
     {
-        $grants = $this->createMock(GrantRepository::class);
         $this->clients->method('find')->willReturnMap([['mcp-abc', self::client()], ['other-app', null]]);
-        $grants->expects($this->once())->method('save')->with('user@example.org', 'mcp-abc',
+        $this->clients->expects($this->once())->method('connect')->with('mcp-abc', 'user@example.org',
             $this->callback(fn(Grant $g): bool => !$g->modify && $g->send));
         $this->audit->expects($this->once())->method('add')->with($this->callback(fn(AuditEntry $e): bool =>
             str_contains($e->summary, 'read, send')));
-        $service = new AgentService($this->clients, $this->audit, FakeContext::user(), null, $grants);
+        $service = $this->service(FakeContext::user());
         $service->recordConnect('other-app', new Grant(true, true));
         $service->recordConnect('mcp-abc', new Grant(false, true));
     }
 
-    public function testRecordConnectWithoutChoiceIsReadOnly(): void
-    {
-        $grants = $this->createMock(GrantRepository::class);
-        $this->clients->method('find')->willReturn(self::client());
-        $grants->expects($this->once())->method('save')->with('user@example.org', 'mcp-abc',
-            $this->callback(fn(Grant $g): bool => !$g->modify && !$g->send));
-        (new AgentService($this->clients, $this->audit, FakeContext::user(), null, $grants))->recordConnect('mcp-abc');
-    }
-
     public function testAdminsRecordNoGrant(): void
     {
-        $grants = $this->createMock(GrantRepository::class);
         $this->clients->method('find')->willReturn(self::client());
-        $grants->expects($this->never())->method('save');
-        (new AgentService($this->clients, $this->audit, FakeContext::admin(), null, $grants))->recordConnect('mcp-abc', new Grant(true, true));
+        $this->clients->expects($this->never())->method('connect');
+        $this->service(FakeContext::admin())->recordConnect('mcp-abc', new Grant(true, true));
     }
 
     public function testUsersReadOnlyTheirOwnAuditLog(): void

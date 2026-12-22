@@ -404,8 +404,7 @@ jQuery(function($){
         dataSrc: function(data){
           if (!Array.isArray(data)) return [];
           $.each(data, function (i, item) {
-            var name = escapeHtml(item.client_name || item.client_id);
-            item.name = item.client_uri ? '<a href="' + escapeHtml(item.client_uri) + '" target="_blank" rel="noopener noreferrer">' + name + '</a>' : name;
+            item.name = escapeHtml(item.client_name || item.client_id);
             item.hosts = $.map(item.redirect_hosts || [], function(host) { return '<code>' + escapeHtml(host) + '</code>'; }).join(' ');
             item.connected = item.connected ? escapeHtml(item.connected) : '-';
             item.last_used = item.last_used ? escapeHtml(item.last_used) : '-';

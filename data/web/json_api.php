@@ -849,19 +849,15 @@ if (isset($_GET['query'])) {
           case "mcp-agent":
             switch ($object) {
               case "all":
-                process_get_return(\Mailcow\Mcp\McpModule::fromGlobals()->agentApi->getAgents());
+                process_get_return(\Mailcow\Mcp\McpModule::fromGlobals()->api->getAgents());
               break;
             }
           break;
 
           case "mcp-audit":
             switch ($object) {
-              case "all":
-                process_get_return(\Mailcow\Mcp\McpModule::fromGlobals()->agentApi->getAuditLog(null));
-              break;
-
               default:
-                process_get_return(\Mailcow\Mcp\McpModule::fromGlobals()->agentApi->getAuditLog($object));
+                process_get_return(\Mailcow\Mcp\McpModule::fromGlobals()->api->getAuditLog($object));
               break;
             }
           break;
@@ -870,10 +866,6 @@ if (isset($_GET['query'])) {
             switch ($object) {
               case "all":
                 process_get_return(\Mailcow\Mcp\McpModule::fromGlobals()->api->getClients());
-              break;
-
-              default:
-                process_get_return(\Mailcow\Mcp\McpModule::fromGlobals()->api->getClient($object));
               break;
             }
           break;
@@ -1819,7 +1811,7 @@ if (isset($_GET['query'])) {
           process_delete_return(\Mailcow\ApiKey\ApiKeyModule::fromGlobals()->api->deleteKeys($items));
         break;
         case "mcp-agent":
-          process_delete_return(\Mailcow\Mcp\McpModule::fromGlobals()->agentApi->disconnectAgents($items));
+          process_delete_return(\Mailcow\Mcp\McpModule::fromGlobals()->api->disconnectAgents($items));
         break;
         case "mcp-client":
           process_delete_return(\Mailcow\Mcp\McpModule::fromGlobals()->api->deleteClients($items));

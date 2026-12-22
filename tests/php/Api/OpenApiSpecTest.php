@@ -25,6 +25,9 @@ class OpenApiSpecTest extends ApiTestCase
         'edit/self' => 'own account',
         // renames a FIDO2 key of the logged-in account, the API account has none
         'edit/fido2-fn' => 'own account',
+        // the AI agents connected to the mailbox of a UI session
+        'get/mcp-agent/all' => 'own account',
+        'delete/mcp-agent' => 'own account',
     ];
 
     private static ?array $spec = null;

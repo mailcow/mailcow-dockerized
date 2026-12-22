@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace Mailcow\Tests\Mcp\Controller;
 
 use Mailcow\Mcp\Controller\McpAuthorizeController;
-use Mailcow\Mcp\Service\ClientRegistrationService;
+use Mailcow\Mcp\Repository\McpClientRepository;
 use OAuth2\Request;
 use OAuth2\Response;
 use OAuth2\Scope;
@@ -28,7 +28,7 @@ class McpAuthorizeControllerTest extends TestCase
         ], 'default_scope' => 'profile', 'supported_scopes' => ['profile']]);
         $server = new Server($storage);
         $server->setScopeUtil(new Scope($storage));
-        $mcp = $this->createMock(ClientRegistrationService::class);
+        $mcp = $this->createMock(McpClientRepository::class);
         $mcp->method('isMcpClient')->willReturnCallback(fn(string $id): bool => $id === 'mcp-abc');
         $this->controller = McpAuthorizeController::forMcpServer($server, $storage, $mcp);
     }

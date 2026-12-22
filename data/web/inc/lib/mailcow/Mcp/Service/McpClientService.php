@@ -18,8 +18,8 @@ use Mailcow\Mcp\Repository\McpClientRepository;
  */
 class McpClientService
 {
-    public function __construct(private McpClientRepository $repo, private Context $context, private ?DovecotService $dovecot = null,
-        private ?ClientRegistrationService $registration = null)
+    public function __construct(private McpClientRepository $repo, private Context $context, private DovecotService $dovecot,
+        private ClientRegistrationService $registration)
     {
     }
 
@@ -27,11 +27,6 @@ class McpClientService
     public function all(): array
     {
         return $this->context->hasAdminRights() ? $this->repo->all() : [];
-    }
-
-    public function get(string $clientId): ?McpClient
-    {
-        return $this->context->hasAdminRights() ? $this->repo->find($clientId) : null;
     }
 
     /** @throws AccessDenied unless an admin (login or read-write API key) */
@@ -66,7 +61,7 @@ class McpClientService
     {
         $this->requireAdmin();
         $client = $this->repo->find($clientId) ?? throw new UserError('mcp_client_unknown', [$clientId]);
-        $users = $this->dovecot !== null ? $this->repo->usersOf($clientId) : [];
+        $users = $this->repo->usersOf($clientId);
         $this->repo->delete($clientId);
         AgentService::flushAuthCache($this->dovecot, $users);
         return $client;

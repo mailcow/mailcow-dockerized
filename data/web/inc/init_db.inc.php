@@ -1651,10 +1651,8 @@ function init_db_schema()
         "cols" => array(
           "client_id" => "VARCHAR(80) NOT NULL",
           "client_name" => "VARCHAR(255) NOT NULL DEFAULT ''",
-          "client_uri" => "VARCHAR(2000) DEFAULT NULL",
           "token_endpoint_auth_method" => "VARCHAR(32) NOT NULL DEFAULT 'client_secret_basic'",
           "permanent" => "TINYINT(1) NOT NULL DEFAULT '0'",
-          "remote_net" => "VARCHAR(50) DEFAULT NULL",
           "remote_block" => "VARCHAR(50) DEFAULT NULL",
           "created" => "DATETIME(0) NOT NULL DEFAULT NOW(0)"
         ),
@@ -1663,7 +1661,6 @@ function init_db_schema()
             "" => array("client_id")
           ),
           "key" => array(
-            "remote_net" => array("remote_net", "created"),
             "remote_block" => array("remote_block", "created")
           ),
           "fkey" => array(

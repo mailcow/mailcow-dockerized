@@ -9,8 +9,8 @@ use Mailcow\Mcp\Model\AuditEntry;
 use PDO;
 
 /**
- * SQL for the MCP audit log (`mcp_audit_log`). mcp-mailcow writes the same table (tool calls)
- * and prunes it (MCP_AUDIT_RETENTION_DAYS).
+ * SQL for the MCP audit log (`mcp_audit_log`). The internal endpoint of mcp-mailcow
+ * prunes it (MCP_AUDIT_RETENTION_DAYS).
  */
 class AuditRepository extends Repository
 {

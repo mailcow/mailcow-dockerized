@@ -12,7 +12,6 @@ use Mailcow\Mcp\Model\AuditEntry;
 use Mailcow\Mcp\Model\Grant;
 use Mailcow\Mcp\Model\McpClient;
 use Mailcow\Mcp\Repository\AuditRepository;
-use Mailcow\Mcp\Repository\GrantRepository;
 use Mailcow\Mcp\Repository\McpClientRepository;
 
 /**
@@ -25,7 +24,7 @@ class AgentService
     public const AUDIT_LIMIT = 1000;
 
     public function __construct(private McpClientRepository $clients, private AuditRepository $audit, private Context $context,
-        private ?string $remoteIp = null, private ?GrantRepository $grants = null, private ?DovecotService $dovecot = null)
+        private DovecotService $dovecot, private ?string $remoteIp = null)
     {
     }
 
@@ -57,15 +56,13 @@ class AgentService
      * Does nothing for other OAuth2 apps. Like disconnect(), it drops the mailbox from Dovecot's auth cache, so that a
      * cached SMTP mail login ends when "send mail" is unticked.
      */
-    public function recordConnect(string $clientId, ?Grant $grant = null): void
+    public function recordConnect(string $clientId, Grant $grant): void
     {
         $client = $this->clients->find($clientId);
         if ($client === null || !$this->isMailboxUser()) {
             return;
         }
-        $this->clients->keep($clientId);
-        $grant ??= new Grant();
-        $this->grants?->save((string)$this->context->username, $clientId, $grant);
+        $this->clients->connect($clientId, (string)$this->context->username, $grant);
         self::flushAuthCache($this->dovecot, [(string)$this->context->username]);
         $this->log($client, AuditEntry::EVENT_CONNECT, 'Permitted on the consent page: ' . $grant->describe() .
             ' (redirect to ' . implode(', ', $client->redirectHosts()) . ')');
@@ -119,10 +116,10 @@ class AgentService
     }
 
     /** Best effort: the tokens are gone either way, a cached login then ends with auth_cache_ttl */
-    public static function flushAuthCache(?DovecotService $dovecot, array $usernames): void
+    public static function flushAuthCache(DovecotService $dovecot, array $usernames): void
     {
         try {
-            $dovecot?->flushAuthCache($usernames);
+            $dovecot->flushAuthCache($usernames);
         } catch (\Throwable $e) {
             error_log('MCP: could not flush the Dovecot auth cache: ' . $e->getMessage());
         }
