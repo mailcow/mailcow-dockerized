@@ -13,7 +13,7 @@ use PDO;
  */
 class TokenRepository extends Repository
 {
-    /** The token's mailbox (active, of an active domain), its protocol access and the grant of the mailbox */
+    /** The token's mailbox (active, of an active domain, not shared: nobody logs in to a shared mailbox), its protocol access and the grant of the mailbox */
     private const MAILBOX_TOKEN = "SELECT `t`.`user_id`, `t`.`client_id`, UNIX_TIMESTAMP(`t`.`expires`) AS `expires_ts`,
               `c`.`client_name`, `m`.`name`,
               COALESCE(JSON_VALUE(`m`.`attributes`, '$.imap_access'), '1') AS `imap_access`,
@@ -22,6 +22,7 @@ class TokenRepository extends Repository
             FROM `oauth_access_tokens` `t`
             JOIN `mcp_clients` `c` ON `c`.`client_id` = `t`.`client_id`
             JOIN `mailbox` `m` ON `m`.`username` = `t`.`user_id` AND `m`.`active` = '1'
+              AND COALESCE(JSON_VALUE(`m`.`attributes`, '$.shared'), '0') != '1'
             JOIN `domain` `d` ON `d`.`domain` = `m`.`domain` AND `d`.`active` = '1'
             LEFT JOIN `mcp_grants` `g` ON `g`.`username` = `t`.`user_id` AND `g`.`client_id` = `t`.`client_id`";
 

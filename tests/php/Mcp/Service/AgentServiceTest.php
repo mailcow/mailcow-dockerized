@@ -73,6 +73,12 @@ class AgentServiceTest extends TestCase
         (new AgentService($this->clients, $this->audit, FakeContext::user(), null, null, $dovecot))->disconnect('mcp-abc');
     }
 
+    public function testRenamingAMailboxEndsItsAgents(): void
+    {
+        $this->clients->expects($this->once())->method('renameUser')->with('old@example.org', 'new@example.org');
+        $this->service(FakeContext::admin())->onMailboxRenamed('old@example.org', 'new@example.org');
+    }
+
     public function testAConnectedClientIsKept(): void
     {
         $this->clients->method('find')->willReturn(self::client());

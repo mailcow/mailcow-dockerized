@@ -173,4 +173,15 @@ class McpClientRepository extends Repository
                 ['client_id' => $clientId, 'username' => $username]);
         });
     }
+
+    /** Ends the sessions of all agents of a renamed mailbox, its audit log moves to the new name */
+    public function renameUser(string $old, string $new): void
+    {
+        foreach (['oauth_access_tokens', 'oauth_refresh_tokens', 'oauth_authorization_codes'] as $table) {
+            $this->query("DELETE FROM `$table` WHERE `user_id` = :old AND `client_id` IN (SELECT `client_id` FROM `mcp_clients`)",
+                ['old' => $old]);
+        }
+        $this->query("DELETE FROM `mcp_grants` WHERE `username` = :old", ['old' => $old]);
+        $this->query("UPDATE `mcp_audit_log` SET `username` = :new WHERE `username` = :old", ['new' => $new, 'old' => $old]);
+    }
 }
