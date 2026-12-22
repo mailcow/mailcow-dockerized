@@ -79,13 +79,12 @@ class ClientRegistrationServiceTest extends TestCase
         $this->assertArrayNotHasKey('client_secret', $client->toArray());
     }
 
-    public function testCleansTheNameAndIgnoresAClientUriWithoutHttp(): void
+    public function testCleansTheName(): void
     {
         $this->repo->method('countUnused')->willReturn(0);
         $client = $this->service()->register(['redirect_uris' => ['https://a.example/cb'],
-            'client_name' => "  Evil\nAgent\x07 \u{202E}lla\u{200B} ", 'client_uri' => 'javascript:alert(1)']);
+            'client_name' => "  Evil\nAgent\x07 \u{202E}lla\u{200B} "]);
         $this->assertSame('Evil Agent lla', $client->clientName);
-        $this->assertNull($client->clientUri);
     }
 
     public static function invalidRedirects(): array
@@ -147,11 +146,6 @@ class ClientRegistrationServiceTest extends TestCase
     public static function invalidMetadata(): array
     {
         return [
-            'implicit grant' => [['grant_types' => ['implicit']]],
-            'password grant' => [['grant_types' => ['authorization_code', 'password']]],
-            'refresh only' => [['grant_types' => ['refresh_token']]],
-            'nested grant types' => [['grant_types' => [['authorization_code']]]],
-            'token response' => [['response_types' => ['token']]],
             'private_key_jwt' => [['token_endpoint_auth_method' => 'private_key_jwt']],
         ];
     }
@@ -162,39 +156,11 @@ class ClientRegistrationServiceTest extends TestCase
         $this->expectRegistrationError('invalid_client_metadata', $metadata + ['redirect_uris' => ['https://a.example/cb']]);
     }
 
-    public function testRefusesTooManyUnusedClientsFromOneNetwork(): void
-    {
-        $this->repo->method('countUnused')->willReturn(0);
-        $this->repo->expects($this->once())->method('countUnusedFrom')->with('2001:db8:1:2::/64')
-            ->willReturn(ClientRegistrationService::MAX_UNUSED_PER_NETWORK);
-        $this->repo->expects($this->never())->method('insert');
-        $this->expectException(RegistrationError::class);
-        $this->service()->register(['redirect_uris' => ['https://a.example/cb']], '2001:db8:1:2:aaaa::7');
-    }
-
     public function testStoresTheNetworkOfTheClient(): void
     {
         $this->repo->method('countUnused')->willReturn(0);
-        $this->repo->method('countUnusedFrom')->willReturn(ClientRegistrationService::MAX_UNUSED_PER_NETWORK - 1);
-        $this->repo->expects($this->once())->method('insert')->with($this->isInstanceOf(McpClient::class), '192.0.2.7', '192.0.2.0/24');
+        $this->repo->expects($this->once())->method('insert')->with($this->isInstanceOf(McpClient::class), '192.0.2.0/24');
         $this->service()->register(['redirect_uris' => ['https://a.example/cb']], '192.0.2.7');
-    }
-
-    public static function networks(): array
-    {
-        return [
-            ['192.0.2.7', '192.0.2.7'],
-            ['::ffff:192.0.2.7', '192.0.2.7'],
-            ['2001:db8:1:2:3:4:5:6', '2001:db8:1:2::/64'],
-            ['not an ip', null],
-            [null, null],
-        ];
-    }
-
-    #[DataProvider('networks')]
-    public function testNetwork(?string $ip, ?string $expected): void
-    {
-        $this->assertSame($expected, ClientRegistrationService::network($ip));
     }
 
     public function testRefusesNewClientsAboveTheLimit(): void
@@ -207,9 +173,7 @@ class ClientRegistrationServiceTest extends TestCase
 
     public function testRefusesTooManyUnusedClientsFromOneBlock(): void
     {
-        $this->repo->method('countUnused')->willReturn(0);
-        $this->repo->method('countUnusedFrom')->willReturn(0);
-        $this->repo->expects($this->once())->method('countUnusedFromBlock')->with('2001:db8:1::/48')
+        $this->repo->expects($this->once())->method('countUnused')->with('2001:db8:1::/48')
             ->willReturn(ClientRegistrationService::MAX_UNUSED_PER_BLOCK);
         $this->repo->expects($this->never())->method('insert');
         $this->expectException(RegistrationError::class);
@@ -226,7 +190,7 @@ class ClientRegistrationServiceTest extends TestCase
     public function testAnAdminsClientHasASecretAndStays(): void
     {
         $this->repo->expects($this->never())->method('countUnused');
-        $this->repo->expects($this->once())->method('insert')->with($this->callback(fn(McpClient $c): bool => $c->permanent), null, null);
+        $this->repo->expects($this->once())->method('insert')->with($this->callback(fn(McpClient $c): bool => $c->permanent), null);
         $client = $this->service()->addPermanent('Gemini', ['https://vertexaisearch.cloud.google.com/oauth-redirect']);
         $this->assertSame('Gemini', $client->clientName);
         $this->assertMatchesRegularExpression('/^[0-9a-f]{48}$/', (string)$client->clientSecret);

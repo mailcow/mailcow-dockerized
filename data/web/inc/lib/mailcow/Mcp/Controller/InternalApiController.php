@@ -31,7 +31,6 @@ class InternalApiController
             return [400, ['error' => 'invalid_request']];
         }
         $token = is_string($body['token'] ?? null) ? $body['token'] : '';
-        $clientIp = (is_string($body['client_ip'] ?? null) && filter_var($body['client_ip'], FILTER_VALIDATE_IP) !== false) ? $body['client_ip'] : null;
         $text = fn(string $key): string => is_scalar($body[$key] ?? null) ? (string)$body[$key] : '';
 
         switch ($body['action'] ?? null) {
@@ -39,7 +38,7 @@ class InternalApiController
                 $info = $this->tokens->introspect($token);
                 return [200, $info === null ? ['active' => false] : ['active' => true] + $info];
             case 'audit':
-                $ok = $this->tokens->audit($token, $text('tool'), $text('summary'), $text('status'), $clientIp);
+                $ok = $this->tokens->audit($token, $text('tool'), $text('summary'), $text('status'), $text('client_ip'));
                 return [$ok ? 200 : 403, $ok ? ['ok' => true] : ['error' => 'invalid_token']];
             case 'exchange':
                 $login = $this->tokens->exchange($token);

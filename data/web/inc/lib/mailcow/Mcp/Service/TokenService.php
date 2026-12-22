@@ -36,7 +36,7 @@ class TokenService
     /** Most contacts of one search */
     public const MAX_CONTACTS = 50;
 
-    public function __construct(private TokenRepository $tokens, private AuditRepository $audit, private ?MailLoginStore $logins = null)
+    public function __construct(private TokenRepository $tokens, private AuditRepository $audit, private MailLoginStore $logins)
     {
     }
 
@@ -49,7 +49,7 @@ class TokenService
     public function exchange(string $token): ?array
     {
         $info = $this->introspect($token);
-        if ($info === null || $this->logins === null) {
+        if ($info === null) {
             return null;
         }
         $secret = bin2hex(random_bytes(32));
@@ -65,7 +65,7 @@ class TokenService
      */
     public function mailLogin(string $username, string $login, string $service): bool
     {
-        if (preg_match(self::MAIL_LOGIN, $login) !== 1 || $this->logins === null) {
+        if (preg_match(self::MAIL_LOGIN, $login) !== 1) {
             return false;
         }
         $entry = $this->logins->get($login);
@@ -100,7 +100,6 @@ class TokenService
             'client_name' => (string)($row['client_name'] ?: $row['client_id']),
             'name' => (string)($row['name'] ?? ''),
             'expires' => isset($row['expires_ts']) ? (int)$row['expires_ts'] : null,
-            'imap_access' => true,
             'smtp_access' => (string)$row['smtp_access'] === '1',
             'permissions' => Grant::fromRow($row)->toArray(),
         ];
@@ -110,7 +109,7 @@ class TokenService
      * Writes a tool call to the audit log, for the mailbox of $token: mcp-mailcow cannot write entries
      * into the log of a mailbox it holds no token for. Returns false if the token is not valid.
      */
-    public function audit(string $token, string $tool, string $summary, string $status, ?string $remoteIp): bool
+    public function audit(string $token, string $tool, string $summary, string $status, string $remoteIp): bool
     {
         $info = $this->introspect($token);
         if ($info === null) {
@@ -122,10 +121,10 @@ class TokenService
         $entry->clientName = $info['client_name'];
         $entry->event = AuditEntry::EVENT_TOOL_CALL;
         $entry->tool = mb_substr($tool, 0, 100);
-        $entry->summary = mb_substr($summary, 0, 16000);
+        $entry->summary = $summary;
         $entry->status = in_array($status, [AuditEntry::STATUS_SUCCESS, AuditEntry::STATUS_ERROR, AuditEntry::STATUS_DENIED], true)
             ? $status : AuditEntry::STATUS_ERROR;
-        $entry->remoteIp = ($remoteIp !== null && filter_var($remoteIp, FILTER_VALIDATE_IP) !== false) ? $remoteIp : null;
+        $entry->remoteIp = filter_var($remoteIp, FILTER_VALIDATE_IP) ?: null;
         $this->audit->add($entry);
         return true;
     }

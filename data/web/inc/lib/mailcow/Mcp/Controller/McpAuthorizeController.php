@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace Mailcow\Mcp\Controller;
 
 use Mailcow\Auth\Controller\PkceAuthorizeController;
-use Mailcow\Mcp\Service\ClientRegistrationService;
+use Mailcow\Mcp\Repository\McpClientRepository;
 use OAuth2\ScopeInterface;
 use OAuth2\Server;
 use OAuth2\Storage\AuthorizationCodeInterface;
@@ -18,13 +18,13 @@ use OAuth2\Storage\ClientInterface;
 class McpAuthorizeController extends PkceAuthorizeController
 {
     public function __construct(ClientInterface $clientStorage, array $responseTypes, array $config, ScopeInterface $scopeUtil,
-        private ClientRegistrationService $mcpClients)
+        private McpClientRepository $mcpClients)
     {
         parent::__construct($clientStorage, $responseTypes, $config, $scopeUtil);
     }
 
     public static function forMcpServer(Server $server, AuthorizationCodeInterface&ClientInterface $storage,
-        ClientRegistrationService $mcpClients): self
+        McpClientRepository $mcpClients): self
     {
         return new self($storage, self::responseTypesOf($server, $storage), self::configOf($server), $server->getScopeUtil(), $mcpClients);
     }

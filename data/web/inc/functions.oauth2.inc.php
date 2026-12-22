@@ -156,6 +156,13 @@ function oauth2($_action, $_type, $_data = null) {
               );
               continue;
             }
+            // A client of the MCP server: the mail logins of its agents end with it
+            $stmt = $pdo->prepare("SELECT `client_id` FROM `mcp_clients` JOIN `oauth_clients` USING (`client_id`) WHERE `id` = :id");
+            $stmt->execute(array(':id' => $id));
+            if ($mcp_client = $stmt->fetchColumn()) {
+              \Mailcow\Mcp\McpModule::fromGlobals()->clients->delete($mcp_client);
+              continue;
+            }
             $stmt = $pdo->prepare("DELETE FROM `oauth_clients`
               WHERE `id` = :id");
             $stmt->execute(array(

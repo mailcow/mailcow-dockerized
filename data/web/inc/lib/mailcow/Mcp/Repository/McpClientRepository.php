@@ -15,7 +15,7 @@ use PDO;
  */
 class McpClientRepository extends Repository
 {
-    private const SELECT = "SELECT `m`.`client_id`, `m`.`client_name`, `m`.`client_uri`, `m`.`token_endpoint_auth_method`,
+    private const SELECT = "SELECT `m`.`client_id`, `m`.`client_name`, `m`.`token_endpoint_auth_method`,
           `m`.`created`, `o`.`client_secret`, `o`.`redirect_uri`,
           (SELECT COUNT(DISTINCT `t`.`user_id`) FROM `oauth_refresh_tokens` `t`
             WHERE `t`.`client_id` = `m`.`client_id` AND `t`.`expires` > NOW()) AS `active_users`
@@ -39,70 +39,52 @@ class McpClientRepository extends Repository
         return $this->query("SELECT 1 FROM `mcp_clients` WHERE `client_id` = :client_id", ['client_id' => $clientId])->fetchColumn() !== false;
     }
 
-    /** Not permanent, and nobody holds a token of it */
-    private const UNUSED = "`m`.`permanent` = 0
-              AND NOT EXISTS (SELECT 1 FROM `oauth_access_tokens` `a` WHERE `a`.`client_id` = `m`.`client_id`)
-              AND NOT EXISTS (SELECT 1 FROM `oauth_refresh_tokens` `r` WHERE `r`.`client_id` = `m`.`client_id`)";
-
-    /** Clients nobody connected yet (see deleteUnused) */
-    public function countUnused(): int
+    /** Clients nobody connected yet (see deleteUnused), of all or registered from $remoteBlock (IPv4 /24 or IPv6 /48) */
+    public function countUnused(?string $remoteBlock = null): int
     {
-        return (int)$this->query("SELECT COUNT(*) FROM `mcp_clients` `m` WHERE " . self::UNUSED)->fetchColumn();
-    }
-
-    /** Clients registered from $remoteNet (an IPv4 address or IPv6 /64) that nobody connected yet */
-    public function countUnusedFrom(string $remoteNet): int
-    {
-        return (int)$this->query("SELECT COUNT(*) FROM `mcp_clients` `m` WHERE `m`.`remote_net` = :remote_net AND " . self::UNUSED,
-            ['remote_net' => $remoteNet])->fetchColumn();
-    }
-
-    /** Clients registered from $remoteBlock (an IPv4 /24 or IPv6 /48) that nobody connected yet */
-    public function countUnusedFromBlock(string $remoteBlock): int
-    {
-        return (int)$this->query("SELECT COUNT(*) FROM `mcp_clients` `m` WHERE `m`.`remote_block` = :remote_block AND " . self::UNUSED,
-            ['remote_block' => $remoteBlock])->fetchColumn();
+        return (int)$this->query("SELECT COUNT(*) FROM `mcp_clients` WHERE `permanent` = 0" . ($remoteBlock === null ? '' : " AND `remote_block` = :remote_block"),
+            $remoteBlock === null ? [] : ['remote_block' => $remoteBlock])->fetchColumn();
     }
 
     /** Stores the OAuth2 client (authorization code and refresh token grants, scope profile) and its MCP data */
-    public function insert(McpClient $client, ?string $remoteNet = null, ?string $remoteBlock = null): void
+    public function insert(McpClient $client, ?string $remoteBlock = null): void
     {
-        $this->transaction(function () use ($client, $remoteNet, $remoteBlock): void {
+        $this->transaction(function () use ($client, $remoteBlock): void {
             $this->query("INSERT INTO `oauth_clients` (`client_id`, `client_secret`, `redirect_uri`, `grant_types`, `scope`)
                 VALUES (:client_id, :client_secret, :redirect_uri, 'authorization_code refresh_token', 'profile')", [
                 'client_id' => $client->clientId,
                 'client_secret' => $client->clientSecret,
                 'redirect_uri' => implode(' ', $client->redirectUris),
             ]);
-            $this->query("INSERT INTO `mcp_clients` (`client_id`, `client_name`, `client_uri`, `token_endpoint_auth_method`, `permanent`, `remote_net`, `remote_block`)
-                VALUES (:client_id, :client_name, :client_uri, :method, :permanent, :remote_net, :remote_block)", [
+            $this->query("INSERT INTO `mcp_clients` (`client_id`, `client_name`, `token_endpoint_auth_method`, `permanent`, `remote_block`)
+                VALUES (:client_id, :client_name, :method, :permanent, :remote_block)", [
                 'client_id' => $client->clientId,
                 'client_name' => $client->clientName,
-                'client_uri' => $client->clientUri,
                 'method' => $client->tokenEndpointAuthMethod,
                 'permanent' => (int)$client->permanent,
-                'remote_net' => $remoteNet,
                 'remote_block' => $remoteBlock,
             ]);
         });
     }
 
     /**
-     * A mailbox connected the client: it stays until an admin deletes it. One client can serve a whole company
-     * (ChatGPT, Gemini), which cannot register it again when its last user disconnects or all tokens expire.
+     * A mailbox connected the client: stores what it permitted, and keeps the client until an admin deletes it. One
+     * client can serve a whole company (ChatGPT, Gemini), which cannot register it again when its last user disconnects.
      */
-    public function keep(string $clientId): void
+    public function connect(string $clientId, string $username, Grant $grant): void
     {
-        $this->query("UPDATE `mcp_clients` SET `permanent` = 1 WHERE `client_id` = :client_id", ['client_id' => $clientId]);
+        $this->transaction(function () use ($clientId, $username, $grant): void {
+            $this->query("UPDATE `mcp_clients` SET `permanent` = 1 WHERE `client_id` = :client_id", ['client_id' => $clientId]);
+            $this->query("REPLACE INTO `mcp_grants` (`username`, `client_id`, `can_modify`, `can_send`) VALUES (:username, :client_id, :modify, :send)",
+                ['username' => $username, 'client_id' => $clientId, 'modify' => (int)$grant->modify, 'send' => (int)$grant->send]);
+        });
     }
 
-    /** @return string[] the mailboxes that hold a code or token of the client */
+    /** @return string[] the mailboxes that hold an access token of the client */
     public function usersOf(string $clientId): array
     {
-        return $this->query("SELECT `user_id` FROM `oauth_access_tokens` WHERE `client_id` = :a
-            UNION SELECT `user_id` FROM `oauth_refresh_tokens` WHERE `client_id` = :r
-            UNION SELECT `user_id` FROM `oauth_authorization_codes` WHERE `client_id` = :c",
-            ['a' => $clientId, 'r' => $clientId, 'c' => $clientId])->fetchAll(PDO::FETCH_COLUMN);
+        return $this->query("SELECT DISTINCT `user_id` FROM `oauth_access_tokens` WHERE `client_id` = :client_id",
+            ['client_id' => $clientId])->fetchAll(PDO::FETCH_COLUMN);
     }
 
     /** Deletes the client with all its codes and tokens: every session of the client ends at once */
@@ -117,18 +99,12 @@ class McpClientRepository extends Repository
 
     /**
      * Deletes clients that registered themselves more than $hours hours ago and that nobody connected (abandoned or
-     * bogus registrations, the registration endpoint is public). Returns the number of deleted clients.
+     * bogus registrations, the registration endpoint is public). Consent makes a client permanent (connect()).
      */
-    public function deleteUnused(int $hours): int
+    public function deleteUnused(int $hours): void
     {
-        $ids = $this->query("SELECT `m`.`client_id` FROM `mcp_clients` `m`
-            WHERE `m`.`created` < NOW() - INTERVAL :hours HOUR AND " . self::UNUSED . "
-              AND NOT EXISTS (SELECT 1 FROM `oauth_authorization_codes` `c` WHERE `c`.`client_id` = `m`.`client_id`)",
-            ['hours' => $hours])->fetchAll(PDO::FETCH_COLUMN);
-        foreach ($ids as $id) {
-            $this->delete((string)$id);
-        }
-        return count($ids);
+        $this->query("DELETE FROM `oauth_clients` WHERE `client_id` IN (SELECT `client_id` FROM `mcp_clients`
+            WHERE `permanent` = 0 AND `created` < NOW() - INTERVAL :hours HOUR)", ['hours' => $hours]);
     }
 
     /**
@@ -139,26 +115,14 @@ class McpClientRepository extends Repository
      */
     public function connectedForUser(string $username): array
     {
-        $rows = $this->query(self::SELECT . "
-            WHERE (EXISTS (SELECT 1 FROM `oauth_refresh_tokens` `r` WHERE `r`.`client_id` = `m`.`client_id` AND `r`.`user_id` = :u1 AND `r`.`expires` > NOW())
-                OR EXISTS (SELECT 1 FROM `oauth_access_tokens` `a` WHERE `a`.`client_id` = `m`.`client_id` AND `a`.`user_id` = :u2 AND `a`.`expires` > NOW()))
-            ORDER BY `m`.`client_name`, `m`.`client_id`", ['u1' => $username, 'u2' => $username])->fetchAll(PDO::FETCH_ASSOC);
-        $clients = [];
-        foreach ($rows as $row) {
-            $times = $this->query("SELECT
-                  MIN(CASE WHEN `event` = 'connect' THEN `created` END) AS `connected`,
-                  MAX(CASE WHEN `event` = 'tool_call' THEN `created` END) AS `last_used`
-                FROM `mcp_audit_log` WHERE `username` = :username AND `client_id` = :client_id",
-                ['username' => $username, 'client_id' => $row['client_id']])->fetch(PDO::FETCH_ASSOC) ?: [];
-            $grant = $this->query("SELECT `can_modify`, `can_send` FROM `mcp_grants` WHERE `username` = :username AND `client_id` = :client_id",
-                ['username' => $username, 'client_id' => $row['client_id']])->fetch(PDO::FETCH_ASSOC);
-            $client = McpClient::fromRow($row);
-            $client->grant = $grant ? Grant::fromRow($grant) : new Grant();
-            $client->connectedAt = isset($times['connected']) ? (string)$times['connected'] : null;
-            $client->lastUsed = isset($times['last_used']) ? (string)$times['last_used'] : null;
-            $clients[] = $client;
-        }
-        return $clients;
+        $log = "(SELECT %s(`created`) FROM `mcp_audit_log` `l` WHERE `l`.`username` = :%s AND `l`.`client_id` = `c`.`client_id` AND `l`.`event` = '%s')";
+        $rows = $this->query("SELECT `c`.*, `g`.`can_modify`, `g`.`can_send`,
+                " . sprintf($log, 'MIN', 'u1', 'connect') . " AS `connected`, " . sprintf($log, 'MAX', 'u2', 'tool_call') . " AS `last_used`
+            FROM (" . self::SELECT . ") `c` LEFT JOIN `mcp_grants` `g` ON `g`.`client_id` = `c`.`client_id` AND `g`.`username` = :u3
+            WHERE `c`.`client_id` IN (SELECT `client_id` FROM `oauth_refresh_tokens` WHERE `user_id` = :u4 AND `expires` > NOW()
+                UNION SELECT `client_id` FROM `oauth_access_tokens` WHERE `user_id` = :u5 AND `expires` > NOW())
+            ORDER BY `c`.`client_name`, `c`.`client_id`", array_fill_keys(['u1', 'u2', 'u3', 'u4', 'u5'], $username))->fetchAll(PDO::FETCH_ASSOC);
+        return array_map([McpClient::class, 'fromRow'], $rows);
     }
 
     /** Revokes the codes, tokens and permissions one mailbox holds for one client: the mailbox disconnects the agent */

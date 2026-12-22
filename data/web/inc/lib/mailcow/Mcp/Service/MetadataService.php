@@ -18,11 +18,6 @@ class MetadataService
     {
     }
 
-    public function issuer(): string
-    {
-        return $this->issuer;
-    }
-
     /**
      * Public base URL from the container environment: MCP_BASE_URL, else https://MAILCOW_HOSTNAME with
      * HTTPS_PORT unless it is 443.

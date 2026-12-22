@@ -36,7 +36,6 @@ if (!isset($_POST['authorized'])) {
   $template_data = [
     'mcp_client' => ($mcp_client === null) ? null : [
       'name' => $mcp_client->clientName,
-      'uri' => $mcp_client->clientUri,
       'redirect_hosts' => $mcp_client->redirectHosts(),
       'name_non_ascii' => $mcp_client->nameHasNonAscii(),
     ],

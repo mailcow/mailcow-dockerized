@@ -11,12 +11,6 @@
     {% if mcp_client.name_non_ascii %}
     <p class="text-danger">{{ lang.oauth2.mcp_name_non_ascii }}</p>
     {% endif %}
-    <dl class="dl-horizontal">
-      <dt>{{ lang.oauth2.mcp_mailbox }}</dt>
-      <dd>{{ lang.oauth2.mcp_mailbox_desc }}</dd>
-      <dt>{{ lang.oauth2.mcp_redirect }}</dt>
-      <dd>{% for host in mcp_client.redirect_hosts %}<code>{{ host }}</code>{% if not loop.last %}, {% endif %}{% endfor %}</dd>
-    </dl>
     <p class="text-muted">{{ lang.oauth2.mcp_hint }}</p>
     {% else %}
     <p>{{ lang.oauth2.scope_ask_permission }}:</p>
