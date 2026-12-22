@@ -246,13 +246,19 @@ jQuery(function($){
       }).observe(element_object);
     });
   }
-  // MTA-STS: warn that saving will require updating the DNS records
-  // (whitespace is stripped like the server does for mx)
+  // MTA-STS: warn that saving will require updating the DNS records.
+  // Only compare the fields that make the server rotate the policy ID,
+  // normalized like the server does (integer max_age, whitespace-free mx).
   var $mtaStsWarning = $('#mta-sts-dns-change-warning');
   if ($mtaStsWarning.length) {
     var $mtaStsForm = $("form[data-id='dommtasts']");
     var mtaStsSnapshot = function() {
-      return $mtaStsForm.serialize().replace(/\+|%0[9AD]/gi, '');
+      return JSON.stringify([
+        $mtaStsForm.find('[name=version]').val(),
+        $mtaStsForm.find('[name=mode]').val(),
+        parseInt($mtaStsForm.find('[name=max_age]').val(), 10) || 0,
+        String($mtaStsForm.find('[name=mx]').val() || '').replace(/\s+/g, '')
+      ]);
     };
     var mtaStsInitial = mtaStsSnapshot();
     $mtaStsForm.on('input change', function() {
