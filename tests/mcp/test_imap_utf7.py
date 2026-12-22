@@ -13,3 +13,7 @@ from mailcow_mcp import imap_utf7
 def test_roundtrip(name, encoded):
     assert imap_utf7.encode(name) == encoded
     assert imap_utf7.decode(encoded) == name
+
+
+def test_a_malformed_name_is_kept():
+    assert imap_utf7.decode("a&A-b&") == "a&A-b&"

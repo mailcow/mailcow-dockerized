@@ -14,7 +14,7 @@ from email.message import EmailMessage, Message
 from email.policy import compat32
 
 from .html_text import CONTROL, html_to_text_details
-from .message import MailboxError, body_part, filename_of, header, leaves, text_of
+from .message import MailboxError, contents, filename_of, header, is_html, text_of
 
 log = logging.getLogger(__name__)
 
@@ -35,63 +35,47 @@ def forward_subject(original: Message) -> str:
 def add_original(msg: EmailMessage, original: Message, note: str) -> list[str]:
     """Sets the content of msg: the note, the main headers and the text of the original, and all its attachments.
     Returns their names."""
-    parts = leaves(original, whole=True)
-    body = body_part(parts)
-    if body is not None and len(body.get_payload() or "") > _MAX_TEXT:
+    texts, attached = contents(original)
+    if sum(len(part.get_payload() or "") for part in texts) > _MAX_TEXT:
         raise MailboxError(f"Messages with more than {_MAX_TEXT // 1048576} MB of text cannot be forwarded here")
-    markup = text_of(body) if body is not None and body.get_content_subtype() == "html" else None
     note = note.strip()
     fields = [(name, value) for name in _HEADERS if (value := header(original, name))]
 
     intro = f"{note}\n\n" if note else ""
     intro += "---------- Forwarded message ----------\n" + "".join(f"{name}: {value}\n" for name, value in fields) + "\n"
-    if markup is not None:
-        plain = _plain(markup)
-    else:
-        plain = CONTROL.sub("", text_of(body)) if body is not None else ""
-    msg.set_content(intro + plain)
-    done = {id(body)}
-    if markup is not None:
-        done |= {id(part) for part in _plain_alternatives(original, body)}
+    msg.set_content(intro + "\n\n".join(_plain(part) for part in texts))
+    embedded = set()
+    if any(map(is_html, texts)):
         # In front of the whole original document, not inside it: no markup of the original can hide or change it.
         # Mail clients read on after the <html> and <body> tags that follow.
         quoted = (f"<div>{_html(note)}</div><br>" if note else "") + "<div>---------- Forwarded message ----------<br>" + "".join(
             f"<b>{name}:</b> {_html(value)}<br>" for name, value in fields) + "</div><br>\n"
+        markup = "<br>\n".join(text_of(part) if is_html(part) else f"<div>{_html(text_of(part))}</div>" for part in texts)
         msg.add_alternative(quoted + markup, subtype="html", cte="base64")
         related = msg.get_payload()[1]
         links = {urllib.parse.unquote(link) for link in _CID_LINK.findall(markup)}
-        for part in parts:
+        for part in attached:
             cid = _CONTENT_ID.fullmatch(str(part.get("Content-ID", "")))
-            if id(part) not in done and cid and cid.group(1) in links and part.get_content_maintype() == "image":
-                done.add(id(part))
+            if cid and cid.group(1) in links and part.get_content_maintype() == "image":
+                embedded.add(id(part))
                 maintype, subtype = _content_type(part)
                 related.add_related(part.get_payload(decode=True) or b"", maintype, subtype, cid=f"<{cid.group(1)}>",
                                     disposition="inline", filename=_name(part) or None)
-    names = []
-    for part in parts:
-        if id(part) not in done:
-            names.append(_attach(msg, part, len(names) + 1))
-    return names
+    return [_attach(msg, part, number) for number, part in enumerate((p for p in attached if id(p) not in embedded), 1)]
 
 
 def _html(text: str) -> str:
     return html.escape(text).replace("\n", "<br>\n")
 
 
-def _plain(markup: str) -> str:
+def _plain(part: Message) -> str:
+    if not is_html(part):
+        return CONTROL.sub("", text_of(part))
     try:
-        return html_to_text_details(markup)[0]
+        return html_to_text_details(text_of(part))[0]
     except Exception:  # noqa: BLE001 - untrusted markup
         log.exception("The HTML of a forwarded message could not be converted")
         return "(This message is only readable as HTML)"
-
-
-def _plain_alternatives(original: Message, body: Message) -> list[Message]:
-    """The plain text versions of the HTML part: replaced by the text made from it, not attachments"""
-    for container in original.walk():
-        if container.get_content_type() == "multipart/alternative" and any(part is body for part in container.walk()):
-            return [part for part in container.get_payload() if part.get_content_type() == "text/plain"]
-    return []
 
 
 def _content_type(part: Message) -> tuple[str, str]:

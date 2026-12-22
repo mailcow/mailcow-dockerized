@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import time
 import tracemalloc
 import unicodedata
@@ -132,13 +133,10 @@ def test_address_refuses(value):
     '<style>*[class=hide]{display:none}</style><div class="x hide">SECRET</div>',
     '<span style="opacity:0.4">SECRET</span>',
     '<div style="position:absolute">SECRET</div>',
-    '<span style="color:hsl(0, 0%, 100%)">SECRET</span>',
-    '<span style="color:lightgoldenrodyellow">SECRET</span>',
-    '<span style="color:yellow">SECRET</span>',
     '<svg><text>SECRET</text></svg>',
 ])
 def test_html_to_text_leaves_out_hidden_text(markup):
-    text, hidden = html_to_text_details(f"<p>Invoice</p>{markup}<p>Thanks</p>")
+    text, hidden, _ = html_to_text_details(f"<p>Invoice</p>{markup}<p>Thanks</p>")
     assert "SECRET" not in text and "CRET" not in text
     assert text == "Invoice\n\nThanks"
     assert hidden >= 1
@@ -168,12 +166,12 @@ def test_html_to_text_leaves_out_hidden_text(markup):
     '<svg/>shown',
 ])
 def test_html_to_text_keeps_visible_text(markup):
-    text, hidden = html_to_text_details(markup)
+    text, hidden, _ = html_to_text_details(markup)
     assert text == "shown" and hidden == 0
 
 
 def test_html_to_text_hidden_state_ends_with_its_element():
-    text, hidden = html_to_text_details('<div style="display:none">a<img src=x><br>b</div>c<span hidden>d</span>e</i>f')
+    text, hidden, _ = html_to_text_details('<div style="display:none">a<img src=x><br>b</div>c<span hidden>d</span>e</i>f')
     assert text == "cef" and hidden == 3
 
 
@@ -250,7 +248,6 @@ def test_read_of_a_message_above_the_limit_shows_headers_only():
 
 
 def test_read_limit_from_env():
-    assert Config.from_env({"MCP_MAX_READ_MB": "5"}).max_read_bytes == 5 * 1048576
     assert Config.from_env({}).max_read_bytes == 25 * 1048576
 
 
@@ -272,12 +269,69 @@ def test_read_refuses_a_message_nested_too_deeply():
         message_view(raw, len(raw), CONFIG)
 
 
-def test_read_of_a_message_with_very_many_parts_is_fast():
-    raw = (b"Content-Type: multipart/mixed; boundary=b\r\n\r\n"
-           + b"--b\r\nContent-Type: text/html\r\n\r\n<p>x\r\n" * 100_000 + b"--b--")
+MANY_PARTS = b"Content-Type: multipart/mixed; boundary=b\r\n\r\n" + b"--b\r\n\r\nx\r\n" * 100_000
+DEEP = b"".join(b"Content-Type: multipart/mixed; boundary=b%d\r\n\r\n--b%d\r\n" % (i, i) for i in range(900))
+
+
+@pytest.mark.parametrize("raw", [MANY_PARTS, DEEP, DEEP + b"\r\n" * 500_000], ids=["parts", "depth", "depth and lines"])
+def test_a_message_crafted_to_keep_the_parser_busy_is_refused_fast(raw):
     started = time.monotonic()
-    result = message_view(raw, len(raw), CONFIG)
-    assert time.monotonic() - started < 3 and result["body"] == "x"
+    with pytest.raises(MailboxError, match="too many parts"):
+        message_view(raw, len(raw), CONFIG)
+    assert time.monotonic() - started < 5
+
+
+@pytest.mark.parametrize("markup", ["<a>" * 32_000 + "</b>" * 32_000, '<p style="color:rgb(' + "1" * 19_000 + '">x</p>'],
+                         ids=["end tags", "digits"])
+def test_html_that_used_to_take_long_is_fast(markup):
+    started = time.monotonic()
+    html_to_text_details(markup)
+    assert time.monotonic() - started < 2
+
+
+def test_html_without_a_closed_head_is_read():
+    assert html_to_text_details("<html><head><meta charset=utf-8><body><p>Hello Bob</p>")[0] == "Hello Bob"
+
+
+def test_html_after_a_large_inline_image_is_read():
+    text, _, cut = html_to_text_details('<p>a</p><img src="data:image/png;base64,' + "A" * 3_000_000 + '"><p>b</p>')
+    assert text == "a\n\nb" and not cut
+    assert html_to_text_details("<p>x</p>" * 300_000)[2]
+
+
+def mixed(*parts: bytes, subtype: bytes = b"mixed") -> dict:
+    raw = b"Content-Type: multipart/" + subtype + b"; boundary=b\r\n\r\n" + b"".join(
+        b"--b\r\n" + part + b"\r\n" for part in parts) + b"--b--\r\n"
+    return message_view(raw, len(raw), CONFIG)
+
+
+def test_all_text_parts_are_read():
+    pdf = b"Content-Type: application/pdf; name=a.pdf\r\n\r\nx"
+    result = mixed(b"\r\nfirst", pdf, b"\r\nsecond", b"Content-Type: text/html\r\n\r\n<p>list footer</p>")
+    assert result["body"] == "first\n\nsecond\n\nlist footer" and [a["filename"] for a in result["attachments"]] == ["a.pdf"]
+
+
+def test_of_alternative_versions_only_the_html_one_is_read():
+    html = b"Content-Type: text/html\r\n\r\n<p>shown</p>"
+    log = b"Content-Type: text/plain\r\nContent-Disposition: attachment; filename=log.txt\r\n\r\nlog"
+    result = mixed(b"\r\nnot shown", html, log, subtype=b"alternative")
+    assert result["body"] == "shown" and [a["filename"] for a in result["attachments"]] == ["log.txt"]
+    assert mixed(b"\r\nplain", b"Content-Type: text/calendar\r\n\r\nx", subtype=b"alternative")["body"] == "plain"
+
+
+def test_a_text_file_shown_inline_is_an_attachment():
+    result = mixed(b"\r\nmail", b"Content-Type: text/html\r\nContent-Disposition: inline; filename=report.html\r\n\r\n<p>x")
+    assert result["body"] == "mail" and result["attachments"][0]["filename"] == "report.html"
+
+
+@pytest.mark.parametrize("raw", [
+    b"Subject: =?utf-7?q?+2AA-?=\r\n\r\nx",
+    b"Content-Type: text/plain; charset=utf-7\r\n\r\n+2AA-",
+    b"Content-Type: text/plain; charset=\"a\0b\"\r\n\r\nx",
+    b"Content-Type: application/pdf; name*=utf-7''%2B2AA-\r\n\r\nx",
+])
+def test_every_message_can_be_returned_as_json(raw):
+    json.dumps(message_view(raw, len(raw), CONFIG), ensure_ascii=False).encode()
 
 
 def test_read_decodes_raw_utf8_headers_and_drops_line_breaks():

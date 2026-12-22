@@ -109,6 +109,34 @@ def test_forward_of_a_message_without_text(monkeypatch):
     assert [p.get_content() for p in sent.iter_attachments()] == [b"%PDF-"] and result["attachments"] == ["attachment-1"]
 
 
+def test_every_text_part_and_every_attachment_is_forwarded(monkeypatch):
+    raw = (b"Content-Type: multipart/mixed; boundary=a\r\n\r\n--a\r\n\r\nfirst <b>\r\n--a\r\n"
+           b"Content-Type: multipart/alternative; boundary=b\r\n\r\n--b\r\n\r\nold plain\r\n"
+           b"--b\r\nContent-Type: text/html\r\n\r\n<p>second</p>\r\n"
+           b"--b\r\nContent-Type: text/plain\r\nContent-Disposition: attachment; filename=log.txt\r\n\r\nlog\r\n--b--\r\n--a--")
+    result, sent, _ = forward(monkeypatch, raw)
+    markup, plain = (sent.get_body((kind,)).get_content() for kind in ("html", "plain"))
+    assert "first &lt;b&gt;" in markup and "<p>second</p>" in markup and "old plain" not in markup
+    assert "first <b>\n\nsecond" in plain.replace("\r", "") and result["attachments"] == ["log.txt"]
+
+
+def test_mail_that_left_is_never_reported_as_failed(monkeypatch):
+    def timeout(*_):
+        raise TimeoutError
+    monkeypatch.setattr(FakeImap, "append", timeout)
+    result, _, _ = forward(monkeypatch, b"Subject: x\r\n\r\nx")
+    assert result["accepted"] == ["bob@example.net"] and result["saved_to"] is None
+
+
+def test_line_breaks_in_a_subject_become_spaces(monkeypatch):
+    sent = []
+    mailbox = Mailbox(CONFIG, "alice@example.org", "a" * 64)
+    monkeypatch.setattr(mailbox, "imap", lambda: FakeImap(b""))
+    monkeypatch.setattr(mailbox, "_submit", lambda msg, sender, envelope: sent.append(msg) or {})
+    mailbox.send(["bob@example.net"], "a\r\nBcc: x@evil.example", "text")
+    assert sent[0]["Subject"] == "a Bcc: x@evil.example" and sent[0]["Bcc"] is None
+
+
 def test_an_attached_message_with_8bit_text_is_kept(monkeypatch):
     raw = ("Content-Type: multipart/mixed; boundary=b\r\n\r\n--b\r\nContent-Type: message/rfc822\r\n\r\n"
            "Subject: x\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Transfer-Encoding: 8bit\r\n\r\nGrüße\r\n--b--").encode()
@@ -177,7 +205,7 @@ def test_memory_of_a_large_message():
     raw = msg.as_bytes()
     del msg
     tracemalloc.start()
-    copy, message = EmailMessage(), parse(raw, whole=True)
+    copy, message = EmailMessage(), parse(raw)
     add_original(copy, message, "")
     peak = tracemalloc.get_traced_memory()[1]
     tracemalloc.stop()
