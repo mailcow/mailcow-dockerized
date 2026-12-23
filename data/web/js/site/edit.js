@@ -246,6 +246,25 @@ jQuery(function($){
       }).observe(element_object);
     });
   }
+  // MTA-STS: warn that saving will require updating the DNS records.
+  // Only compare the fields that make the server rotate the policy ID,
+  // normalized like the server does (integer max_age, whitespace-free mx).
+  var $mtaStsWarning = $('#mta-sts-dns-change-warning');
+  if ($mtaStsWarning.length) {
+    var $mtaStsForm = $("form[data-id='dommtasts']");
+    var mtaStsSnapshot = function() {
+      return JSON.stringify([
+        $mtaStsForm.find('[name=version]').val(),
+        $mtaStsForm.find('[name=mode]').val(),
+        parseInt($mtaStsForm.find('[name=max_age]').val(), 10) || 0,
+        String($mtaStsForm.find('[name=mx]').val() || '').replace(/\s+/g, '')
+      ]);
+    };
+    var mtaStsInitial = mtaStsSnapshot();
+    $mtaStsForm.on('input change', function() {
+      $mtaStsWarning.toggleClass('d-none', mtaStsSnapshot() === mtaStsInitial);
+    });
+  }
   // Draw Table if tab is active
   onVisible("[id^=wl_policy_domain_table]", () => draw_wl_policy_domain_table());
   onVisible("[id^=bl_policy_domain_table]", () => draw_bl_policy_domain_table());
