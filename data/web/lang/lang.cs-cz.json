@@ -1232,7 +1232,6 @@
         "domain_footer_modified": "Změny patičky domény %s byly uloženy",
         "recovery_email_sent": "E-mail k obnovení byl odeslán na adresu %s",
         "custom_login_modified": "Úpravy přihlašování úspěšně uloženy",
-        "domain_add_dkim_available": "Klíč DKIM už existoval",
         "f2b_banlist_refreshed": "Seznam zákazů úspěšně obnoven.",
         "iam_test_connection": "Spojení úspěšně navázano",
         "ip_check_opt_in_modified": "Kontrola IP adresy úspěšně uložena",
@@ -1579,6 +1578,7 @@
     },
     "warning": {
         "cannot_delete_self": "Nelze smazat právě přihlášeného uživatele",
+        "domain_add_dkim_available": "Klíč DKIM už existoval",
         "domain_added_sogo_failed": "Doména přidána, ale selhal restart SOGo kontejneru, prosím zkontrolujte logy serveru.",
         "dovecot_restart_failed": "Restart Dovecot neproběhl korektně, zkontrolujte záznamy",
         "fuzzy_learn_error": "Chyba při učení Fuzzy hash: %s",

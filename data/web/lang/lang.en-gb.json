@@ -1442,7 +1442,6 @@
         "deleted_syncjob": "Deleted syncjob ID %s",
         "deleted_syncjobs": "Deleted syncjobs: %s",
         "dkim_added": "DKIM key %s has been saved",
-        "domain_add_dkim_available": "A DKIM key did already exist",
         "dkim_duplicated": "DKIM key for domain %s has been copied to %s",
         "dkim_removed": "DKIM key %s has been removed",
         "domain_added": "Added domain %s",
@@ -1847,6 +1846,7 @@
     },
     "warning": {
         "cannot_delete_self": "Cannot delete logged in user",
+        "domain_add_dkim_available": "The existing DKIM key of %s is used, no new key was created. Manage it under System > Configuration > Options > ARC/DKIM keys.",
         "domain_added_sogo_failed": "Added domain but failed to restart SOGo, please check your server logs.",
         "dovecot_restart_failed": "Dovecot failed to restart, please check the logs",
         "fuzzy_learn_error": "Fuzzy hash learn error: %s",

@@ -1260,7 +1260,6 @@
         "eas_reset": "Naprave ActiveSync za uporabnika %s so bile ponastavljene",
         "alias_added": "Dodan je bil vzdevek %s (%d)",
         "app_passwd_added": "Dodano novo geslo za aplikacijo",
-        "domain_add_dkim_available": "Ključ DKIM je že obstajal",
         "custom_login_modified": "Prilagoditev prijave je bila uspešno shranjena",
         "rl_saved": "Omejitev hitrosti za objekt %s je shranjena",
         "domain_admin_modified": "Spremembe skrbnika domene %s so bile shranjene",
@@ -1700,6 +1699,7 @@
     },
     "warning": {
         "cannot_delete_self": "Prijavljenega uporabnika ni mogoče izbrisati",
+        "domain_add_dkim_available": "Ključ DKIM je že obstajal",
         "domain_added_sogo_failed": "Domena je bila dodana, vendar ponovni zagon SOGo ni uspel. Preverite dnevnike strežnika.",
         "dovecot_restart_failed": "Dovecota ni uspelo znova zagnati, preverite dnevnike",
         "fuzzy_learn_error": "Napaka učenja mehkega zgoščevanja: %s",

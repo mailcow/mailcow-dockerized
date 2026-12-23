@@ -476,9 +476,9 @@ function mailbox($_action, $_type, $_data = null, $_extra = null) {
           if (!empty($_data['key_size']) && !empty($_data['dkim_selector'])) {
             if (!empty($redis->hGet('DKIM_SELECTORS', $domain))) {
               $_SESSION['return'][] = array(
-                'type' => 'success',
+                'type' => 'warning',
                 'log' => array(__FUNCTION__, $_action, $_type, $_data_log, $_attr),
-                'msg' => 'domain_add_dkim_available'
+                'msg' => array('domain_add_dkim_available', htmlspecialchars($domain))
               );
             }
             else {
@@ -844,9 +844,9 @@ function mailbox($_action, $_type, $_data = null, $_extra = null) {
             if (!empty($_data['key_size']) && !empty($_data['dkim_selector'])) {
               if (!empty($redis->hGet('DKIM_SELECTORS', $alias_domain))) {
                 $_SESSION['return'][] = array(
-                  'type' => 'success',
+                  'type' => 'warning',
                   'log' => array(__FUNCTION__, $_action, $_type, $_data_log, $_attr),
-                  'msg' => 'domain_add_dkim_available'
+                  'msg' => array('domain_add_dkim_available', htmlspecialchars($alias_domain))
                 );
               }
               else {
@@ -5423,6 +5423,7 @@ function mailbox($_action, $_type, $_data = null, $_extra = null) {
             $stmt = $pdo->query("DELETE FROM `admin` WHERE `superadmin` = 0 AND `username` NOT IN (SELECT `username`FROM `domain_admins`);");
             $stmt = $pdo->query("DELETE FROM `da_acl` WHERE `username` NOT IN (SELECT `username`FROM `domain_admins`);");
             try {
+              $dkim_removed = dkim_delete_key($domain);
               $redis->hDel('DOMAIN_MAP', $domain);
               $redis->hDel('RL_VALUE', $domain);
             }
@@ -5439,6 +5440,13 @@ function mailbox($_action, $_type, $_data = null, $_extra = null) {
               'log' => array(__FUNCTION__, $_action, $_type, $_data_log, $_attr),
               'msg' => array('domain_removed', htmlspecialchars($domain))
             );
+            if ($dkim_removed) {
+              $_SESSION['return'][] = array(
+                'type' => 'success',
+                'log' => array(__FUNCTION__, $_action, $_type, $_data_log, $_attr),
+                'msg' => array('dkim_removed', htmlspecialchars($domain))
+              );
+            }
           }
         break;
         case 'domain_templates':
@@ -5578,6 +5586,7 @@ function mailbox($_action, $_type, $_data = null, $_extra = null) {
               ':alias_domain' => $alias_domain,
             ));
             try {
+              $dkim_removed = dkim_delete_key($alias_domain);
               $redis->hDel('DOMAIN_MAP', $alias_domain);
               $redis->hDel('RL_VALUE', $domain);
             }
@@ -5594,6 +5603,13 @@ function mailbox($_action, $_type, $_data = null, $_extra = null) {
               'log' => array(__FUNCTION__, $_action, $_type, $_data_log, $_attr),
               'msg' => array('alias_domain_removed', htmlspecialchars($alias_domain))
             );
+            if ($dkim_removed) {
+              $_SESSION['return'][] = array(
+                'type' => 'success',
+                'log' => array(__FUNCTION__, $_action, $_type, $_data_log, $_attr),
+                'msg' => array('dkim_removed', htmlspecialchars($alias_domain))
+              );
+            }
           }
         break;
         case 'mailbox':
