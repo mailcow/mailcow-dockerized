@@ -3,11 +3,19 @@
 PATH=${PATH}:/opt/bin
 DATE=$(date +%Y-%m-%d_%H_%M_%S)
 LOCAL_ARCH=$(uname -m)
+SSH_HOST_KEY_HINT=n
+if [[ -z "${REMOTE_SSH_STRICT_HOST_KEY_CHECKING}" ]]; then
+  REMOTE_SSH_STRICT_HOST_KEY_CHECKING=no
+  SSH_HOST_KEY_HINT=y
+fi
 export LC_ALL=C
 
 echo
 echo "If this script is run automatically by cron or a timer AND you are using block-level snapshots on your backup destination, make sure both do not run at the same time."
 echo "The snapshots of your backup destination should run AFTER the cold standby script finished to ensure consistent snapshots."
+if [[ ${SSH_HOST_KEY_HINT} == "y" ]]; then
+  echo -e "\e[33mThe SSH host key of the destination is not checked. To check it, export REMOTE_SSH_STRICT_HOST_KEY_CHECKING=accept-new in create_cold_standby.sh.\e[0m"
+fi
 echo
 
 function preflight_local_checks() {
@@ -38,6 +46,11 @@ function preflight_local_checks() {
     exit 1
   fi
 
+  if [[ ! "${REMOTE_SSH_STRICT_HOST_KEY_CHECKING}" =~ ^(yes|no|accept-new)$ ]]; then
+    >&2 echo -e "\e[31mREMOTE_SSH_STRICT_HOST_KEY_CHECKING must be yes, no or accept-new\e[0m"
+    exit 1
+  fi
+
   for bin in rsync docker grep cut; do
     if [[ -z $(which ${bin}) ]]; then
       >&2 echo -e "\e[31mCannot find ${bin} in local PATH, exiting...\e[0m"
@@ -53,7 +66,7 @@ function preflight_local_checks() {
 
 function preflight_remote_checks() {
 
-  if ! ssh -o StrictHostKeyChecking=no \
+  if ! ssh -o StrictHostKeyChecking=${REMOTE_SSH_STRICT_HOST_KEY_CHECKING} \
     -i "${REMOTE_SSH_KEY}" \
     ${REMOTE_SSH_HOST} \
     -p ${REMOTE_SSH_PORT} \
@@ -63,7 +76,7 @@ function preflight_remote_checks() {
       exit 1
   fi
 
-  if ssh -o StrictHostKeyChecking=no \
+  if ssh -o StrictHostKeyChecking=${REMOTE_SSH_STRICT_HOST_KEY_CHECKING} \
     -i "${REMOTE_SSH_KEY}" \
     ${REMOTE_SSH_HOST} \
     -p ${REMOTE_SSH_PORT} \
@@ -73,7 +86,7 @@ function preflight_remote_checks() {
   fi
 
   for bin in rsync docker; do
-    if ! ssh -o StrictHostKeyChecking=no \
+    if ! ssh -o StrictHostKeyChecking=${REMOTE_SSH_STRICT_HOST_KEY_CHECKING} \
       -i "${REMOTE_SSH_KEY}" \
       ${REMOTE_SSH_HOST} \
       -p ${REMOTE_SSH_PORT} \
@@ -83,7 +96,7 @@ function preflight_remote_checks() {
     fi
   done
 
-  ssh -o StrictHostKeyChecking=no \
+  ssh -o StrictHostKeyChecking=${REMOTE_SSH_STRICT_HOST_KEY_CHECKING} \
       -i "${REMOTE_SSH_KEY}" \
       ${REMOTE_SSH_HOST} \
       -p ${REMOTE_SSH_PORT} \
@@ -110,7 +123,7 @@ else
   exit 1
 fi
 
- REMOTE_ARCH=$(ssh -o StrictHostKeyChecking=no -i "${REMOTE_SSH_KEY}" ${REMOTE_SSH_HOST} -p ${REMOTE_SSH_PORT} "uname -m")
+ REMOTE_ARCH=$(ssh -o StrictHostKeyChecking=${REMOTE_SSH_STRICT_HOST_KEY_CHECKING} -i "${REMOTE_SSH_KEY}" ${REMOTE_SSH_HOST} -p ${REMOTE_SSH_PORT} "uname -m")
 
 }
 
@@ -141,7 +154,7 @@ fi
 
 # Make sure destination exists, rsync can fail under some circumstances
 echo -e "\033[1mPreparing remote...\033[0m"
-if ! ssh -o StrictHostKeyChecking=no \
+if ! ssh -o StrictHostKeyChecking=${REMOTE_SSH_STRICT_HOST_KEY_CHECKING} \
   -i "${REMOTE_SSH_KEY}" \
   ${REMOTE_SSH_HOST} \
   -p ${REMOTE_SSH_PORT} \
@@ -152,7 +165,7 @@ fi
 
 # Syncing the mailcow base directory
 echo -e "\033[1mSynchronizing mailcow base directory...\033[0m"
-rsync --delete -aH -e "ssh -o StrictHostKeyChecking=no \
+rsync --delete -aH -e "ssh -o StrictHostKeyChecking=${REMOTE_SSH_STRICT_HOST_KEY_CHECKING} \
   -i \"${REMOTE_SSH_KEY}\" \
   -p ${REMOTE_SSH_PORT}" \
   "${SCRIPT_DIR}/../" root@${REMOTE_SSH_HOST}:"${SCRIPT_DIR}/../"
@@ -165,7 +178,7 @@ fi
 # Let the remote side create all network, volumes and containers to prevent need for external:true #
 echo -e "\e[33mCreating networks, volumes and containers on remote...\e[0m"
 
-if ! ssh -o StrictHostKeyChecking=no \
+if ! ssh -o StrictHostKeyChecking=${REMOTE_SSH_STRICT_HOST_KEY_CHECKING} \
   -i "${REMOTE_SSH_KEY}" \
   ${REMOTE_SSH_HOST} \
   -p ${REMOTE_SSH_PORT} \
@@ -185,7 +198,7 @@ for vol in $(docker volume ls -qf name="${CMPS_PRJ}"); do
 
   echo -e "\033[1mCreating remote mountpoint ${mountpoint} for ${vol}...\033[0m"
 
-  ssh -o StrictHostKeyChecking=no \
+  ssh -o StrictHostKeyChecking=${REMOTE_SSH_STRICT_HOST_KEY_CHECKING} \
     -i "${REMOTE_SSH_KEY}" \
     ${REMOTE_SSH_HOST} \
     -p ${REMOTE_SSH_PORT} \
@@ -222,7 +235,7 @@ for vol in $(docker volume ls -qf name="${CMPS_PRJ}"); do
     chown -R 999:999 "${SCRIPT_DIR}/../_tmp_mariabackup"
 
     echo -e "\033[1mSynchronizing MariaDB backup...\033[0m"
-    rsync --delete --info=progress2 -aH -e "ssh -o StrictHostKeyChecking=no \
+    rsync --delete --info=progress2 -aH -e "ssh -o StrictHostKeyChecking=${REMOTE_SSH_STRICT_HOST_KEY_CHECKING} \
       -i \"${REMOTE_SSH_KEY}\" \
       -p ${REMOTE_SSH_PORT}" \
       "${SCRIPT_DIR}/../_tmp_mariabackup/" root@${REMOTE_SSH_HOST}:"${mountpoint}"
@@ -239,7 +252,7 @@ for vol in $(docker volume ls -qf name="${CMPS_PRJ}"); do
     # Exclude rspamd-vol-1 if the Architectures are not the same on source and destination due to compatibility issues.
     if [[ $LOCAL_ARCH == $REMOTE_ARCH ]]; then
       echo -e "\033[1mSynchronizing ${vol} from local ${mountpoint}...\033[0m"
-      rsync --delete --info=progress2 -aH -e "ssh -o StrictHostKeyChecking=no \
+      rsync --delete --info=progress2 -aH -e "ssh -o StrictHostKeyChecking=${REMOTE_SSH_STRICT_HOST_KEY_CHECKING} \
         -i \"${REMOTE_SSH_KEY}\" \
         -p ${REMOTE_SSH_PORT}" \
         "${mountpoint}/" root@${REMOTE_SSH_HOST}:"${mountpoint}"
@@ -251,7 +264,7 @@ for vol in $(docker volume ls -qf name="${CMPS_PRJ}"); do
 
   else
     echo -e "\033[1mSynchronizing ${vol} from local ${mountpoint}...\033[0m"
-    rsync --delete --info=progress2 -aH -e "ssh -o StrictHostKeyChecking=no \
+    rsync --delete --info=progress2 -aH -e "ssh -o StrictHostKeyChecking=${REMOTE_SSH_STRICT_HOST_KEY_CHECKING} \
       -i \"${REMOTE_SSH_KEY}\" \
       -p ${REMOTE_SSH_PORT}" \
       "${mountpoint}/" root@${REMOTE_SSH_HOST}:"${mountpoint}"
@@ -268,7 +281,7 @@ done
 
 # Restart Dockerd on destination
 echo -ne "\033[1mRestarting Docker daemon on remote to detect new volumes... \033[0m"
-if ! ssh -o StrictHostKeyChecking=no \
+if ! ssh -o StrictHostKeyChecking=${REMOTE_SSH_STRICT_HOST_KEY_CHECKING} \
   -i "${REMOTE_SSH_KEY}" \
   ${REMOTE_SSH_HOST} \
   -p ${REMOTE_SSH_PORT} \
@@ -281,7 +294,7 @@ echo "OK"
   echo -e "\e[33mPulling images on remote...\e[0m"
   echo -e "\e[33mProcess is NOT stuck! Please wait...\e[0m"
 
-  if ! ssh -o StrictHostKeyChecking=no \
+  if ! ssh -o StrictHostKeyChecking=${REMOTE_SSH_STRICT_HOST_KEY_CHECKING} \
     -i "${REMOTE_SSH_KEY}" \
     ${REMOTE_SSH_HOST} \
     -p ${REMOTE_SSH_PORT} \
@@ -290,7 +303,7 @@ echo "OK"
   fi
 
 echo -e "\033[1mExecuting update script and forcing garbage cleanup on remote...\033[0m"
-if ! ssh -o StrictHostKeyChecking=no \
+if ! ssh -o StrictHostKeyChecking=${REMOTE_SSH_STRICT_HOST_KEY_CHECKING} \
   -i "${REMOTE_SSH_KEY}" \
   ${REMOTE_SSH_HOST} \
   -p ${REMOTE_SSH_PORT} \
