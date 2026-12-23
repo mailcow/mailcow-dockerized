@@ -4124,8 +4124,8 @@ paths:
         mailbox or one of its alias domains.
 
 
-        Messages: `mailbox_modified`; errors `domain_invalid`,
-        `validity_missing`.
+        Messages: `spam_alias_added` with the new alias address; errors
+        `domain_invalid`, `validity_missing`.
       requestBody:
         required: true
         content:
