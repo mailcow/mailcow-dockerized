@@ -918,6 +918,12 @@ components:
         shared:
           type: [integer, string]
           enum: [0, 1, "0", "1"]
+        sso_access:
+          type: [integer, string]
+          enum: [0, 1, "0", "1"]
+          description: >-
+            May sign in through the configured identity provider (SSO), in
+            addition to its local password; default 0
         tags:
           type: array
           items:
