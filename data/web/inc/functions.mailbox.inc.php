@@ -5412,10 +5412,7 @@ function mailbox($_action, $_type, $_data = null, $_extra = null) {
             $stmt->execute(array(
               ':domain' => $domain,
             ));
-            $stmt = $pdo->prepare("DELETE FROM `bcc_maps` WHERE `local_dest` = :domain");
-            $stmt->execute(array(
-              ':domain' => $domain,
-            ));
+            $stmt = $pdo->query("DELETE FROM `bcc_maps` WHERE `domain` NOT IN (SELECT `domain` FROM `domain`) AND `domain` NOT IN (SELECT `alias_domain` FROM `alias_domain`)");
             $stmt = $pdo->prepare("DELETE FROM `mta_sts` WHERE `domain` = :domain");
             $stmt->execute(array(
               ':domain' => $domain,
@@ -5573,7 +5570,7 @@ function mailbox($_action, $_type, $_data = null, $_extra = null) {
             $stmt->execute(array(
               ':domain' => '%@'.$alias_domain,
             ));
-            $stmt = $pdo->prepare("DELETE FROM `bcc_maps` WHERE `local_dest` = :alias_domain");
+            $stmt = $pdo->prepare("DELETE FROM `bcc_maps` WHERE `domain` = :alias_domain");
             $stmt->execute(array(
               ':alias_domain' => $alias_domain,
             ));
