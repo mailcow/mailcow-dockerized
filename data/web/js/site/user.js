@@ -169,7 +169,7 @@ jQuery(function($){
            "tr" +
            "<'row'<'col-sm-12 col-md-5'i><'col-sm-12 col-md-7'p>>",
       language: lang_datatables,
-      order: [[4, 'desc']],
+      order: [[5, 'desc']],
       ajax: {
         type: "GET",
         url: "/api/v1/get/time_limited_aliases",
@@ -234,7 +234,7 @@ jQuery(function($){
             switch (type) {
               case "sort":
                 if (data.permanent) {
-                  return 0;
+                  return Number.MAX_SAFE_INTEGER;
                 }
                 return date.getTime();
               default:
