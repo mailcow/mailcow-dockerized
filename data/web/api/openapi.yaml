@@ -7805,9 +7805,10 @@ paths:
       summary: Update time-limited aliases
       operationId: editTimeLimitedAlias
       description: >-
-        Sets a new expiry (`validity` hours from now) or makes the aliases
-        permanent. Needs the user ACL `spam_alias`. Without `validity` or a
-        true `permanent` nothing changes.
+        Sets a new expiry (`validity` hours from now), makes the aliases
+        permanent or changes their description. Needs the user ACL
+        `spam_alias`. Without `validity`, a true `permanent` or `description`
+        nothing changes.
       requestBody:
         required: true
         content:
@@ -7834,6 +7835,9 @@ paths:
                     permanent:
                       type: [boolean, integer, string]
                       description: true makes the alias permanent (wins over `validity`)
+                    description:
+                      type: string
+                      description: New description, an empty string removes it
             example:
               items:
                 - kahd.osuwe@example.org
