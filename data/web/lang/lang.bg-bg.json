@@ -1072,7 +1072,6 @@
         "dkim_added": "Добавен DKIM ключ %s",
         "dkim_duplicated": "DKIM ключът за домейн %s е копиран в %s",
         "dkim_removed": "DKIM ключът %s е премахнат",
-        "domain_add_dkim_available": "DKIM ключът вече съществува",
         "domain_added": "Добавен домейн %s",
         "domain_admin_added": "Добавен администратор на домейн %s",
         "domain_admin_modified": "Промените в администратора на домейн %s са запазени",
@@ -1354,6 +1353,7 @@
     },
     "warning": {
         "cannot_delete_self": "Не може да изтриете влезлия потребител",
+        "domain_add_dkim_available": "DKIM ключът вече съществува",
         "domain_added_sogo_failed": "Добавен домейн, но неуспешно рестартиране на SOGo, моля, проверете системните логове.",
         "dovecot_restart_failed": "Dovecot не успя да рестартира, моля, проверете логовете",
         "fuzzy_learn_error": "Грешка при обучение на размит хеш: %s",

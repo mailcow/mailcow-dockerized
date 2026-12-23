@@ -146,6 +146,12 @@ jQuery(function($){
     });
     $(td).html(date.toLocaleDateString(LOCALE, DATETIME_FORMAT));
   }
+  $('#tempAliasEditModal').on('show.bs.modal', function(e) {
+    var button = $(e.relatedTarget);
+    $('#temp_alias_edit_address').text(decodeURIComponent(button.attr('data-address')));
+    $('#temp_alias_edit_description').val(decodeURIComponent(button.attr('data-description')));
+    $('#temp_alias_edit_save').data('item', button.attr('data-address'));
+  });
   function draw_tla_table() {
     // just recalc width if instance already exists
     if ($.fn.DataTable.isDataTable('#tla_table') ) {
@@ -163,7 +169,7 @@ jQuery(function($){
            "tr" +
            "<'row'<'col-sm-12 col-md-5'i><'col-sm-12 col-md-7'p>>",
       language: lang_datatables,
-      order: [[4, 'desc']],
+      order: [[5, 'desc']],
       ajax: {
         type: "GET",
         url: "/api/v1/get/time_limited_aliases",
@@ -171,6 +177,7 @@ jQuery(function($){
           $.each(data, function (i, item) {
             if (acl_data.spam_alias === 1) {
               item.action = '<div class="btn-group">' +
+                '<a href="#" data-bs-toggle="modal" data-bs-target="#tempAliasEditModal" data-address="' + encodeURIComponent(item.address) + '" data-description="' + encodeURIComponent(item.description) + '" class="btn btn-xs btn-secondary"><i class="bi bi-pencil-fill"></i> ' + lang.edit + '</a>' +
                 '<a href="#" data-action="delete_selected" data-id="single-tla" data-api-url="delete/time_limited_alias" data-item="' + encodeURIComponent(item.address) + '" class="btn btn-xs btn-danger"><i class="bi bi-trash"></i> ' + lang.remove + '</a>' +
                 '</div>';
               item.chkbox = '<input type="checkbox" class="form-check-input" data-id="tla" name="multi_select" value="' + encodeURIComponent(item.address) + '" />';
@@ -227,7 +234,7 @@ jQuery(function($){
             switch (type) {
               case "sort":
                 if (data.permanent) {
-                  return 0;
+                  return Number.MAX_SAFE_INTEGER;
                 }
                 return date.getTime();
               default:

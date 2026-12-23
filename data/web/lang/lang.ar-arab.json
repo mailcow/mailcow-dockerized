@@ -87,6 +87,7 @@
     },
     "warning": {
         "cannot_delete_self": "لا يمكن حذف المستخدم المسجّل دخوله",
+        "domain_add_dkim_available": "كان مفتاح DKIM موجوداً مسبقاً",
         "domain_added_sogo_failed": "تمت إضافة النطاق لكن فشلت إعادة تشغيل SOGo، يرجى مراجعة سجلات الخادم.",
         "dovecot_restart_failed": "فشلت إعادة تشغيل Dovecot، يرجى مراجعة السجلات",
         "fuzzy_learn_error": "خطأ في تعلّم البصمة التقريبية (Fuzzy hash): %s",
@@ -543,7 +544,6 @@
         "deleted_syncjob": "تم حذف مهمة المزامنة بالمعرّف %s",
         "deleted_syncjobs": "تم حذف مهام المزامنة: %s",
         "dkim_added": "تم حفظ مفتاح DKIM %s",
-        "domain_add_dkim_available": "كان مفتاح DKIM موجوداً مسبقاً",
         "dkim_duplicated": "تم نسخ مفتاح DKIM للنطاق %s إلى %s",
         "dkim_removed": "تمت إزالة مفتاح DKIM %s",
         "domain_added": "تمت إضافة النطاق %s",

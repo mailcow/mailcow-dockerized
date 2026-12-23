@@ -500,7 +500,8 @@
         "syncjob_max_parallel_info": "Koliko opravil sinhronizacije lahko poteka hkrati (1–32).",
         "syncjob_max_kb_per_second": "Omejitev pasovne širine na proces (KB/s)",
         "syncjob_max_kb_per_second_info": "0 = neomejeno. Omejuje vsak postopek sinhronizacije (v KB/s); omejitev za posamezno opravilo (v bajtih/s) je navzgor omejena s to vrednostjo. Skupna vrednost ≈ ta vrednost × največje število vzporednih postopkov.",
-        "services": "Storitve"
+        "services": "Storitve",
+        "dkim_private_key_hidden": "Za prikaz zasebnih ključev DKIM nastavite $SHOW_DKIM_PRIV_KEYS = true; v datoteki data/web/inc/vars.local.inc.php."
     },
     "danger": {
         "alias_goto_identical": "Vzdevek in ciljni naslov se ne smeta ujemati",
@@ -700,7 +701,8 @@
         "service_setting_invalid": "Neveljavna vrednost za %s",
         "service_unknown": "Kontejner %s ni sporočil svojih nastavitev",
         "service_setting_unknown": "Neznana nastavitev %s",
-        "service_unreachable": "Do kontejnerja %s ni mogoče dostopati"
+        "service_unreachable": "Do kontejnerja %s ni mogoče dostopati",
+        "recovery_email_invalid": "E-poštno sporočilo za obnovitev gesla ni veljavno"
     },
     "debug": {
         "containers_info": "Informacije o zabojniku",
@@ -1260,7 +1262,6 @@
         "eas_reset": "Naprave ActiveSync za uporabnika %s so bile ponastavljene",
         "alias_added": "Dodan je bil vzdevek %s (%d)",
         "app_passwd_added": "Dodano novo geslo za aplikacijo",
-        "domain_add_dkim_available": "Ključ DKIM je že obstajal",
         "custom_login_modified": "Prilagoditev prijave je bila uspešno shranjena",
         "rl_saved": "Omejitev hitrosti za objekt %s je shranjena",
         "domain_admin_modified": "Spremembe skrbnika domene %s so bile shranjene",
@@ -1362,7 +1363,8 @@
         "imapsync_run_next_done": "%s opravilo(-a) za sinhronizacijo premaknjeno(-a) na začetek čakalne vrste",
         "service_job_started": "Opravila kontejnerja %s so se začela",
         "service_settings_reset": "Nastavitve so bile ponastavljene na mailcow.conf",
-        "service_settings_saved": "Nastavitve so shranjene"
+        "service_settings_saved": "Nastavitve so shranjene",
+        "spam_alias_added": "Vzdevek za neželeno pošto %s je bil dodan"
     },
     "start": {
         "imap_smtp_server_auth_info": "Prosimo, uporabite svoj celoten e-poštni naslov in mehanizem za preverjanje pristnosti PLAIN.<br>\nVaši podatki za prijavo bodo šifrirani z obveznim šifriranjem na strani strežnika.",
@@ -1700,6 +1702,7 @@
     },
     "warning": {
         "cannot_delete_self": "Prijavljenega uporabnika ni mogoče izbrisati",
+        "domain_add_dkim_available": "Uporabljen je obstoječi ključ DKIM za %s; nov ključ ni bil ustvarjen. Upravljate ga v razdelku Sistem > Konfiguracija > Možnosti > Ključi ARC/DKIM.",
         "domain_added_sogo_failed": "Domena je bila dodana, vendar ponovni zagon SOGo ni uspel. Preverite dnevnike strežnika.",
         "dovecot_restart_failed": "Dovecota ni uspelo znova zagnati, preverite dnevnike",
         "fuzzy_learn_error": "Napaka učenja mehkega zgoščevanja: %s",
