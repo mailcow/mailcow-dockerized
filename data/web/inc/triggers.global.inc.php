@@ -34,6 +34,20 @@ if (isset($_SESSION['mailcow_cc_role']) && (isset($_SESSION['acl']['login_as']) 
   }
 }
 
+if (isset($_GET['change_password']) && isset($_SESSION['mailcow_cc_role']) &&
+    empty($_SESSION['pending_tfa_setup']) && empty($_SESSION['pending_pw_update'])) {
+  if ($_SESSION['mailcow_cc_role'] == 'admin') {
+    header('Location: /edit/admin/' . rawurlencode($_SESSION['mailcow_cc_username']));
+  }
+  elseif ($_SESSION['mailcow_cc_role'] == 'domainadmin') {
+    header('Location: /domainadmin/user');
+  }
+  else {
+    header('Location: /user#tab-user-auth');
+  }
+  exit();
+}
+
 if (isset($_SESSION['mailcow_cc_role'])) {
 	if (isset($_POST["set_tfa"])) {
 		$had_pending_tfa_setup = !empty($_SESSION['pending_tfa_setup']);

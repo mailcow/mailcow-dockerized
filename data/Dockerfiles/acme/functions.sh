@@ -91,7 +91,7 @@ check_domain(){
           log_f "Confirmed AAAA record with IP $(expand ${AAAA_DOMAIN})"
           return 0
         else
-          log_f "Confirmed AAAA record with IP $(expand ${AAAA_DOMAIN}), but HTTP validation failed"
+          log_f "Confirmed AAAA record with IP $(expand ${AAAA_DOMAIN}), but HTTP validation failed (${VERIFY_ERROR})"
         fi
       else
         log_f "Cannot match your IP $(expand ${IPV6:-"0000:0000:0000:0000:0000:0000:0000:0000"}) against hostname ${DOMAIN} (DNS returned $(expand ${AAAA_DOMAIN}))"
@@ -103,7 +103,7 @@ check_domain(){
           log_f "Confirmed A record ${A_DOMAIN}"
           return 0
         else
-          log_f "Confirmed A record with IP ${A_DOMAIN}, but HTTP validation failed"
+          log_f "Confirmed A record with IP ${A_DOMAIN}, but HTTP validation failed (${VERIFY_ERROR})"
         fi
       else
         log_f "Cannot match your IP ${IPV4} against hostname ${DOMAIN} (DNS returned ${A_DOMAIN})"
@@ -119,16 +119,30 @@ verify_challenge_path(){
     echo '(skipping check, returning 0)'
     return 0
   fi
-  # verify_challenge_path URL 4|6
+  # verify_challenge_path URL 4|6, sets VERIFY_ERROR on failure
+  local RESPONSE CURL_RC
   RANDOM_N=${RANDOM}${RANDOM}${RANDOM}
   echo ${RANDOM_N} > /var/www/acme/${RANDOM_N}
-  if [[ "$(curl --insecure -${2} -L http://${1}/.well-known/acme-challenge/${RANDOM_N} --silent)" == "${RANDOM_N}"  ]]; then
-    rm /var/www/acme/${RANDOM_N}
-    return 0
-  else
-    rm /var/www/acme/${RANDOM_N}
+  RESPONSE=$(curl --insecure -${2} -L --max-time 30 --silent --write-out '\n%{http_code}' http://${1}/.well-known/acme-challenge/${RANDOM_N})
+  CURL_RC=$?
+  rm /var/www/acme/${RANDOM_N}
+  if [[ ${CURL_RC} -ne 0 ]]; then
+    case ${CURL_RC} in
+      1) VERIFY_ERROR="redirect to an address without https" ;;
+      6) VERIFY_ERROR="cannot resolve the name" ;;
+      7) VERIFY_ERROR="cannot connect" ;;
+      28) VERIFY_ERROR="timeout" ;;
+      *) VERIFY_ERROR="curl error ${CURL_RC}" ;;
+    esac
+    return 1
+  elif [[ ${RESPONSE##*$'\n'} != "200" ]]; then
+    VERIFY_ERROR="HTTP status ${RESPONSE##*$'\n'}"
+    return 1
+  elif [[ "$(printf '%s' "${RESPONSE%$'\n'*}")" != "${RANDOM_N}" ]]; then
+    VERIFY_ERROR="unexpected content"
     return 1
   fi
+  return 0
 }
 
 # Check if a domain is covered by a wildcard (*.example.com) in ADDITIONAL_SAN

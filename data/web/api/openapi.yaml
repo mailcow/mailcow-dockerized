@@ -618,7 +618,7 @@ components:
           description: Hash of the template the settings came from, cleared by manual changes
         recovery_email:
           type: string
-          description: Address for password reset mails (present after it was set)
+          description: Address for password reset mails, empty or missing if not set
         template:
           type: string
           description: Name of the template the mailbox was created from (if any)
@@ -755,6 +755,9 @@ components:
             - ldap
           default: mailcow
           description: Login source; an external one only if it is the configured identity provider, else mailcow
+        pw_recovery_email:
+          type: string
+          description: Address for password reset mails (authsource mailcow only)
         password:
           type: string
           format: password
@@ -4160,8 +4163,8 @@ paths:
         mailbox or one of its alias domains.
 
 
-        Messages: `mailbox_modified`; errors `domain_invalid`,
-        `validity_missing`.
+        Messages: `spam_alias_added` with the new alias address; errors
+        `domain_invalid`, `validity_missing`.
       requestBody:
         required: true
         content:
@@ -4462,7 +4465,8 @@ paths:
         (`restart_sogo`).
 
 
-        Messages: `domain_added`, `dkim_added`, `rl_saved`; errors
+        Messages: `domain_added`, `dkim_added`, `rl_saved`, warning
+        `domain_add_dkim_available` (an existing DKIM key is used); errors
         `domain_invalid`, `domain_exists`, `maxquota_empty`.
       operationId: addDomain
       tags:
@@ -4988,7 +4992,7 @@ paths:
 
         Messages: `mailbox_added`; errors `object_exists`, `domain_not_found`,
         `password_complexity`, `max_mailbox_exceeded`,
-        `mailbox_quota_exceeded`.
+        `mailbox_quota_exceeded`, `recovery_email_invalid`.
       requestBody:
         required: true
         content:
@@ -5653,10 +5657,11 @@ paths:
       description: >-
         Deletes domains without mailboxes or resources, with their aliases,
         alias domains and settings. Domain admins left without a domain are
-        deleted too. The DKIM key is kept.
+        deleted too, and so is the DKIM key (`dkim_removed`).
 
 
-        Messages: `domain_removed`; error `domain_not_empty`.
+        Messages: `alias_domain_removed` for each alias domain,
+        `domain_removed`; error `domain_not_empty`.
       operationId: deleteDomain
       tags:
         - Domains
@@ -6833,7 +6838,7 @@ paths:
 
         Messages: `mailbox_modified`; errors `mailbox_quota_exceeded`,
         `password_complexity`, `sender_acl_invalid`,
-        `extended_sender_acl_denied`.
+        `extended_sender_acl_denied`, `recovery_email_invalid`.
       requestBody:
         required: true
         content:
@@ -7852,9 +7857,10 @@ paths:
       summary: Update time-limited aliases
       operationId: editTimeLimitedAlias
       description: >-
-        Sets a new expiry (`validity` hours from now) or makes the aliases
-        permanent. Needs the user ACL `spam_alias`. Without `validity` or a
-        true `permanent` nothing changes.
+        Sets a new expiry (`validity` hours from now), makes the aliases
+        permanent or changes their description. Needs the user ACL
+        `spam_alias`. Without `validity`, a true `permanent` or `description`
+        nothing changes.
       requestBody:
         required: true
         content:
@@ -7881,6 +7887,9 @@ paths:
                     permanent:
                       type: [boolean, integer, string]
                       description: true makes the alias permanent (wins over `validity`)
+                    description:
+                      type: string
+                      description: New description, an empty string removes it
             example:
               items:
                 - kahd.osuwe@example.org
@@ -8915,7 +8924,8 @@ paths:
         invalid name ends the call without an answer.
 
 
-        Messages: `aliasd_added`; errors `alias_domain_invalid`,
+        Messages: `aliasd_added`, warning `domain_add_dkim_available` (an
+        existing DKIM key is used); errors `alias_domain_invalid`,
         `targetd_not_found`, `targetd_relay_domain`.
       operationId: addAliasDomain
       tags:
@@ -9030,11 +9040,12 @@ paths:
     post:
       summary: Delete alias domains
       description: >-
-        Deletes alias domains with their aliases, spam aliases and BCC maps.
-        The rate limit is kept.
+        Deletes alias domains with their aliases, spam aliases, BCC maps and
+        rate limit.
 
 
-        Messages: `alias_domain_removed`; error `domain_invalid`.
+        Messages: `alias_domain_removed`, `dkim_removed` when the alias domain
+        had a DKIM key; error `domain_invalid`.
       operationId: deleteAliasDomain
       tags:
         - Domains

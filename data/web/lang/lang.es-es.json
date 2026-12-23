@@ -704,7 +704,6 @@
         "dns_records_name": "Nombre",
         "dns_records_status": "Información actual",
         "dns_records_type": "Tipo",
-        "optional": "Este récord es opcional.",
         "dns_records_docs": "Consulte también <a target=\"_blank\" href=\"https://docs.mailcow.email/getstarted/prerequisite-dns\">la documentación</a>."
     },
     "edit": {
@@ -1191,7 +1190,6 @@
         "app_passwd_removed": "Se eliminó la contraseña de aplicación con ID %s",
         "cors_headers_edited": "Se guardó la configuración de CORS",
         "custom_login_modified": "La personalización del inicio de sesión se guardó correctamente",
-        "domain_add_dkim_available": "Ya existía una clave DKIM",
         "dkim_duplicated": "La clave DKIM del dominio %s se copió a %s",
         "domain_footer_modified": "Se guardaron los cambios en el pie de página del dominio %s",
         "dovecot_restart_success": "Dovecot se reinició correctamente",
@@ -1444,6 +1442,7 @@
         "tfa_info": "La autenticación de dos factores ayuda a proteger su cuenta. Si la activa, necesitará contraseñas de aplicación para iniciar sesión en aplicaciones o servicios que no admiten la autenticación de dos factores (p. ej., clientes de correo)."
     },
     "warning": {
+        "domain_add_dkim_available": "Ya existía una clave DKIM",
         "domain_added_sogo_failed": "Se agregó el dominio, pero no se pudo reiniciar SOGo; revise los registros del servidor.",
         "fuzzy_learn_error": "Error aprendiendo hash: %s",
         "ip_invalid": "IP inválida omitida: %s",
@@ -1500,5 +1499,35 @@
         "minute": "mensajes / minuto",
         "hour": "mensajes / hora",
         "day": "mensajes / día"
+    },
+    "acme": {
+        "skip_info": "<code>SKIP_LETS_ENCRYPT=y</code> está activado en mailcow.conf: el contenedor acme no pide ningún certificado.",
+        "no_certificates": "Aún sin certificados.",
+        "result_unvalidated": "Ningún nombre apunta a este servidor",
+        "challenge": "Validación",
+        "expires_in": "quedan %d días",
+        "expires_today": "expira hoy",
+        "last_run": "Última revisión",
+        "result_error": "con errores, ver el registro ACME",
+        "next_run": "Siguiente revisión",
+        "ca_custom": "Servicio ACME propio",
+        "directory_url": "URL de directorio",
+        "account_email_info": "Dirección de correo de la cuenta ACME. Necesitada para validación por DNS y por muchos servicios ACME.",
+        "challenge_dns_info": "La autoridad de certificados revisa un record TXT que acme.sh créa a travez del API de tu proveedor DNS. Tambien funciona para servidores que son inalcanzables por el puerto 80.",
+        "no_automatic_run": "Ninguno",
+        "running": "Revisión en ejecución",
+        "result_ok": "Exitoso",
+        "run_now": "Revisar ahora",
+        "ca": "autoridad de certificados",
+        "account_email": "correo de contacto",
+        "challenge_http": "HTTP",
+        "challenge_http_info": "La autoridad de certificados agarra un archivo de este servidor en el puerto 80. Cada nombre debe apuntar a este servidor.",
+        "dns_credentials_file": "En data/conf/acme/dns-01.conf",
+        "result_skip": "Nada por hacer",
+        "challenge_dns": "DNS",
+        "directory_url_info": "URL https del directorio ACME, por ejemplo de un servicio ACME en tu compañía.",
+        "dns_provider": "Proveedor DNS",
+        "settings_error": "El contenedor acme no puede leer estas configuraciones:",
+        "certificates": "Certificados"
     }
 }

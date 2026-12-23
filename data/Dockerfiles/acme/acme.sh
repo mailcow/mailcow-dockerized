@@ -204,7 +204,7 @@ obtain_certificate(){
   # keys of both types exist, so the TLSA records of both can be published before the type changes
   if [[ ! -s ${ACME_BASE}/acme/ecdsa-key.pem ]]; then
     log_f "Generating missing domain private ecdsa key..."
-    write_key ${ACME_BASE}/acme/ecdsa-key.pem openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256
+    write_key ${ACME_BASE}/acme/ecdsa-key.pem openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-384
   else
     log_f "Using existing domain ecdsa key ${ACME_BASE}/acme/ecdsa-key.pem"
   fi

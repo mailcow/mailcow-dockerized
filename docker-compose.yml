@@ -484,7 +484,7 @@ services:
           condition: service_started
         unbound-mailcow:
           condition: service_healthy
-      image: ghcr.io/mailcow/acme:2.00
+      image: ghcr.io/mailcow/acme:2.01
       dns:
         - ${IPV4_NETWORK:-172.22.1}.254
       environment:
@@ -528,7 +528,7 @@ services:
             - acme
 
     netfilter-mailcow:
-      image: ghcr.io/mailcow/netfilter:1.67
+      image: ghcr.io/mailcow/netfilter:1.68
       stop_grace_period: 30s
       restart: always
       privileged: true
@@ -548,7 +548,7 @@ services:
         - /lib/modules:/lib/modules:ro
 
     watchdog-mailcow:
-      image: ghcr.io/mailcow/watchdog:2.14
+      image: ghcr.io/mailcow/watchdog:2.15
       dns:
         - ${IPV4_NETWORK:-172.22.1}.254
       tmpfs:
@@ -584,6 +584,7 @@ services:
         - WATCHDOG_EXTERNAL_CHECKS=${WATCHDOG_EXTERNAL_CHECKS:-n}
         - WATCHDOG_MYSQL_REPLICATION_CHECKS=${WATCHDOG_MYSQL_REPLICATION_CHECKS:-n}
         - WATCHDOG_VERBOSE=${WATCHDOG_VERBOSE:-n}
+        - WATCHDOG_CERT_CHECK_PERCENT=${WATCHDOG_CERT_CHECK_PERCENT:-8}
         - MAILCOW_HOSTNAME=${MAILCOW_HOSTNAME}
         - COMPOSE_PROJECT_NAME=${COMPOSE_PROJECT_NAME:-mailcow-dockerized}
         - IPV4_NETWORK=${IPV4_NETWORK:-172.22.1}
