@@ -131,6 +131,7 @@ function prefetch_image() {
 prefetch_image
 
 function backup() {
+  local FAILED=() DELETE_DAYS=
   DATE=$(date +"%Y-%m-%d-%H-%M-%S")
   mkdir -p "${BACKUP_LOCATION}/mailcow-${DATE}"
   chmod 755 "${BACKUP_LOCATION}/mailcow-${DATE}"
@@ -149,12 +150,14 @@ function backup() {
         -v ${BACKUP_LOCATION}/mailcow-${DATE}:/backup:z \
         -v $(docker volume ls -qf name=^${CMPS_PRJ}_vmail-vol-1$):/vmail:ro,z \
         ${DEBIAN_DOCKER_IMAGE} /bin/tar --warning='no-file-ignored' --use-compress-program="zstd --rsyncable -T${THREADS}" -Pcvpf /backup/backup_vmail.tar.zst /vmail
+      [[ $? -gt 1 ]] && FAILED+=(vmail)
       ;;&
     crypt|all)
       docker run --name mailcow-backup --rm \
         -v ${BACKUP_LOCATION}/mailcow-${DATE}:/backup:z \
         -v $(docker volume ls -qf name=^${CMPS_PRJ}_crypt-vol-1$):/crypt:ro,z \
         ${DEBIAN_DOCKER_IMAGE} /bin/tar --warning='no-file-ignored' --use-compress-program="zstd --rsyncable -T${THREADS}" -Pcvpf /backup/backup_crypt.tar.zst /crypt
+      [[ $? -gt 1 ]] && FAILED+=(crypt)
       ;;&
     redis|all)
       REDISCLI_AUTH="${REDISPASS}" docker exec -e REDISCLI_AUTH $(docker ps -qf name=redis-mailcow) redis-cli save
@@ -162,23 +165,27 @@ function backup() {
         -v ${BACKUP_LOCATION}/mailcow-${DATE}:/backup:z \
         -v $(docker volume ls -qf name=^${CMPS_PRJ}_redis-vol-1$):/redis:ro,z \
         ${DEBIAN_DOCKER_IMAGE} /bin/tar --warning='no-file-ignored' --use-compress-program="zstd --rsyncable -T${THREADS}" -Pcvpf /backup/backup_redis.tar.zst /redis
+      [[ $? -gt 1 ]] && FAILED+=(redis)
       ;;&
     rspamd|all)
       docker run --name mailcow-backup --rm \
         -v ${BACKUP_LOCATION}/mailcow-${DATE}:/backup:z \
         -v $(docker volume ls -qf name=^${CMPS_PRJ}_rspamd-vol-1$):/rspamd:ro,z \
         ${DEBIAN_DOCKER_IMAGE} /bin/tar --warning='no-file-ignored' --use-compress-program="zstd --rsyncable -T${THREADS}" -Pcvpf /backup/backup_rspamd.tar.zst /rspamd
+      [[ $? -gt 1 ]] && FAILED+=(rspamd)
       ;;&
     postfix|all)
       docker run --name mailcow-backup --rm \
         -v ${BACKUP_LOCATION}/mailcow-${DATE}:/backup:z \
         -v $(docker volume ls -qf name=^${CMPS_PRJ}_postfix-vol-1$):/postfix:ro,z \
         ${DEBIAN_DOCKER_IMAGE} /bin/tar --warning='no-file-ignored' --use-compress-program="zstd --rsyncable -T${THREADS}" -Pcvpf /backup/backup_postfix.tar.zst /postfix
+      [[ $? -gt 1 ]] && FAILED+=(postfix)
       ;;&
     mysql|all)
       SQLIMAGE=$(grep -iEo '(mysql|mariadb)\:.+' ${COMPOSE_FILE})
       if [[ -z "${SQLIMAGE}" ]]; then
         echo "Could not determine SQL image version, skipping backup..."
+        FAILED+=(mysql)
         shift
         continue
       else
@@ -190,17 +197,18 @@ function backup() {
           --sysctl net.ipv6.conf.all.disable_ipv6=1 \
           -e DBROOT \
           -v ${BACKUP_LOCATION}/mailcow-${DATE}:/backup:z \
-          ${SQLIMAGE} /bin/sh -c "(umask 077 ; printf '[client]\npassword=%s\n' \"\${DBROOT}\" > /tmp/mariabackup.cnf) ; \
-          mariabackup --defaults-extra-file=/tmp/mariabackup.cnf --host mysql --user root --backup --rsync --target-dir=/backup_mariadb ; \
-          mariabackup --prepare --target-dir=/backup_mariadb ; \
-          chown -R 999:999 /backup_mariadb ; \
-          /bin/tar --warning='no-file-ignored' --use-compress-program='zstd --rsyncable' -Pcvpf /backup/backup_mariadb.tar.zst /backup_mariadb ;"
+          ${SQLIMAGE} /bin/sh -c "(umask 077 ; printf '[client]\npassword=%s\n' \"\${DBROOT}\" > /tmp/mariabackup.cnf) && \
+          mariabackup --defaults-extra-file=/tmp/mariabackup.cnf --host mysql --user root --backup --rsync --target-dir=/backup_mariadb && \
+          mariabackup --prepare --target-dir=/backup_mariadb && \
+          chown -R 999:999 /backup_mariadb && \
+          /bin/tar --warning='no-file-ignored' --use-compress-program='zstd --rsyncable' -Pcvpf /backup/backup_mariadb.tar.zst /backup_mariadb"
+        [[ $? -ne 0 ]] && FAILED+=(mysql)
       fi
       ;;&
     --delete-days)
       shift
       if [[ "${1}" =~ ^[0-9]+$ ]]; then
-        find ${BACKUP_LOCATION}/mailcow-* -maxdepth 0 -mmin +$((${1}*60*24)) -exec rm -rvf {} \;
+        DELETE_DAYS=${1}
       else
         echo "Parameter of --delete-days is not a number."
       fi
@@ -208,6 +216,13 @@ function backup() {
     esac
     shift
   done
+  if [[ ${#FAILED[@]} -gt 0 ]]; then
+    >&2 echo -e "\e[31mBackup failed: ${FAILED[*]}${DELETE_DAYS:+, old backups are kept}\e[0m"
+    return 1
+  fi
+  if [[ -n ${DELETE_DAYS} ]]; then
+    find ${BACKUP_LOCATION}/mailcow-* -maxdepth 0 -mmin +$((${DELETE_DAYS}*60*24)) ! -name "mailcow-${DATE}" -exec rm -rvf {} \;
+  fi
 }
 
 function get_archive_info() {
