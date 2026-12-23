@@ -579,6 +579,29 @@ dovecot_repl_checks() {
   return 1
 }
 
+# 0 if more than WATCHDOG_CERT_CHECK_PERCENT (default 8, 0 = off) of the lifetime is left (at most 7 days), 1 if not, 2 if unreadable
+# ${1} = name, ${2} = IP, ${3} = port, ${4} = STARTTLS protocol
+check_cert_expiry() {
+  local DATES START END WARN PERCENT=8 RE='notBefore=([0-9: -]+)Z notAfter=([0-9: -]+)Z'
+  [[ ${WATCHDOG_CERT_CHECK_PERCENT} =~ ^[0-9]{1,3}$ ]] && [[ $((10#${WATCHDOG_CERT_CHECK_PERCENT})) -le 100 ]] && PERCENT=$((10#${WATCHDOG_CERT_CHECK_PERCENT}))
+  [[ ${PERCENT} -eq 0 ]] && return 0
+  DATES=$(timeout 10s openssl s_client -connect "${2}:${3}" ${4:+-starttls ${4}} < /dev/null 2> /dev/null \
+    | openssl x509 -noout -startdate -enddate -dateopt iso_8601 2> /dev/null | tr '\n' ' ')
+  if [[ ! ${DATES} =~ ${RE} ]]; then
+    echo "$(date) - Cannot read the certificate of ${1} (port ${3})" >> /tmp/certcheck
+    return 2
+  fi
+  START=$(date -u -d "${BASH_REMATCH[1]}" +%s)
+  END=$(date -u -d "${BASH_REMATCH[2]}" +%s)
+  WARN=$(( (END - START) * PERCENT / 100 ))
+  [[ ${WARN} -gt 604800 ]] && WARN=604800
+  if [[ $(( END - $(date +%s) )) -le ${WARN} ]]; then
+    echo "$(date) - The certificate of ${1} (port ${3}) is valid until $(date -u -d @${END} '+%Y-%m-%d %H:%M UTC')" >> /tmp/certcheck
+    return 1
+  fi
+  return 0
+}
+
 cert_checks() {
   err_count=0
   diff_c=0
@@ -590,8 +613,8 @@ cert_checks() {
     host_ip_postfix=$(get_container_ip postfix)
     host_ip_dovecot=$(get_container_ip dovecot)
     err_c_cur=${err_count}
-    /usr/lib/nagios/plugins/check_smtp -H ${host_ip_postfix} -p 589 -4 -S -D 7 2>> /tmp/certcheck 1>&2; err_count=$(( ${err_count} + $? ))
-    /usr/lib/nagios/plugins/check_imap -H ${host_ip_dovecot} -p 993 -4 -S -D 7 2>> /tmp/certcheck 1>&2; err_count=$(( ${err_count} + $? ))
+    check_cert_expiry Postfix ${host_ip_postfix} 589 smtp; err_count=$(( ${err_count} + $? ))
+    check_cert_expiry Dovecot ${host_ip_dovecot} 993; err_count=$(( ${err_count} + $? ))
     [ ${err_c_cur} -eq ${err_count} ] && [ ! $((${err_count} - 1)) -lt 0 ] && err_count=$((${err_count} - 1)) diff_c=1
     [ ${err_c_cur} -ne ${err_count} ] && diff_c=$(( ${err_c_cur} - ${err_count} ))
     progress "Primary certificate expiry check" ${THRESHOLD} $(( ${THRESHOLD} - ${err_count} )) ${diff_c}
