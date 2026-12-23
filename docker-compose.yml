@@ -616,7 +616,7 @@ services:
             - watchdog
 
     dockerapi-mailcow:
-      image: ghcr.io/mailcow/dockerapi:2.17
+      image: ghcr.io/mailcow/dockerapi:2.18
       security_opt:
         - label=disable
       restart: always
