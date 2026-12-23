@@ -30,7 +30,7 @@ if ($iam_provider){
 }
 
 if (isset($_POST["pw_reset_request"]) && !empty($_POST['username'])) {
-  reset_password("issue", $_POST['username']);
+  reset_password("issue", idn_to_ascii_username($_POST['username']));
   header("Location: /");
   exit;
 }
@@ -134,7 +134,7 @@ if (isset($_GET["cancel_tfa_setup"])) {
 }
 
 if (isset($_POST["login_user"]) && isset($_POST["pass_user"])) {
-  $login_user = strtolower(trim($_POST["login_user"]));
+  $login_user = idn_to_ascii_username(strtolower(trim($_POST["login_user"])));
   $as = check_login($login_user, $_POST["pass_user"], array("role" => "user", "service" => "MAILCOWUI"));
 
   if ($as == "user") {
