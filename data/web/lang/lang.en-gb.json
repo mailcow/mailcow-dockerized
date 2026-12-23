@@ -351,6 +351,7 @@
         "dkim_keys": "ARC/DKIM keys",
         "dkim_overwrite_key": "Overwrite existing DKIM key",
         "dkim_private_key": "Private key",
+        "dkim_private_key_hidden": "To show DKIM private keys, set $SHOW_DKIM_PRIV_KEYS = true; in data/web/inc/vars.local.inc.php.",
         "dkim_to": "To",
         "dkim_to_title": "Target domain/s - will be overwritten",
         "domain": "Domain",
