@@ -20,7 +20,7 @@ services:
             - unbound
 
     mysql-mailcow:
-      image: mariadb:10.11
+      image: mariadb:10.11.20
       depends_on:
         - unbound-mailcow
         - netfilter-mailcow
@@ -413,7 +413,7 @@ services:
             - postfix-tlspol
 
     memcached-mailcow:
-      image: memcached:alpine
+      image: memcached:1.6.47-alpine
       restart: always
       environment:
         - TZ=${TZ}
@@ -655,7 +655,7 @@ services:
             - olefy
 
     ofelia-mailcow:
-      image: mcuadros/ofelia:latest
+      image: mcuadros/ofelia:0.3.23
       restart: always
       command: daemon --docker -f label=com.docker.compose.project=${COMPOSE_PROJECT_NAME}
       environment:

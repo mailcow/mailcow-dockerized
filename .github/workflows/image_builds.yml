@@ -1,8 +1,7 @@
 name: Build mailcow Docker Images
 
+# Full build of all images, by hand only. maintenance_ci.yml and staging_images.yml build and test changed images.
 on:
-  push:
-    branches: [ "master", "staging" ]
   workflow_dispatch:
 
 permissions:
@@ -18,9 +17,11 @@ jobs:
           - "dockerapi-mailcow"
           - "dovecot-mailcow"
           - "netfilter-mailcow"
+          - "nginx-mailcow"
           - "olefy-mailcow"
           - "php-fpm-mailcow"
           - "postfix-mailcow"
+          - "postfix-tlspol-mailcow"
           - "rspamd-mailcow"
           - "sogo-mailcow"
           - "unbound-mailcow"
@@ -28,15 +29,13 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - name: Setup Docker
-        run: |
-          curl -sSL https://get.docker.com/ | CHANNEL=stable sudo sh
-          sudo service docker start
+        with:
+          persist-credentials: false
       - name: Prepair Image Builds
         run: |
           cp helper-scripts/docker-compose.override.yml.d/BUILD_FLAGS/docker-compose.override.yml docker-compose.override.yml
       - name: Build Docker Images
         run: |
-          docker compose build ${image}
+          docker compose build "${image}"
         env:
           image: ${{ matrix.images }}

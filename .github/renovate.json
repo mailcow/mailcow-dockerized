@@ -1,25 +1,158 @@
 {
   "enabled": true,
   "timezone": "Europe/Berlin",
-  "dependencyDashboard": true,
-  "dependencyDashboardTitle": "Renovate Dashboard",
+  "dependencyDashboard": {
+    "enabled": true,
+    "title": "Renovate Dashboard"
+  },
   "commitBody": "Signed-off-by: milkmaker <milkmaker@mailcow.de>",
   "rebaseWhen": "auto",
   "labels": ["renovate"],
   "assignees": [
     "@magiccc"
   ],
-  "baseBranches": ["staging"],
-  "enabledManagers": ["github-actions", "regex", "docker-compose"],
+  "baseBranchPatterns": ["staging"],
+  "enabledManagers": ["github-actions", "custom.regex", "docker-compose"],
   "ignorePaths": [
     "data\/web\/inc\/lib\/vendor\/**"
   ],
-  "regexManagers": [
+  "customManagers": [
     {
-      "fileMatch": ["(^|/)Dockerfile[^/]*$"],
+      "customType": "regex",
+      "managerFilePatterns": ["/(^|/)Dockerfile[^/]*$/"],
       "matchStrings": [
         "#\\srenovate:\\sdatasource=(?<datasource>.*?) depName=(?<depName>.*?)( versioning=(?<versioning>.*?))?( extractVersion=(?<extractVersion>.*?))?\\s(ENV|ARG) .*?_VERSION=(?<currentValue>.*)\\s"
-       ]
+      ]
+    },
+    {
+      "customType": "regex",
+      "description": "nginx: base image and tag of ghcr.io/mailcow/nginx",
+      "managerFilePatterns": ["/^data/Dockerfiles/nginx/Dockerfile$/"],
+      "matchStrings": ["FROM nginx:(?<currentValue>\\d+\\.\\d+\\.\\d+)-alpine"],
+      "datasourceTemplate": "docker",
+      "depNameTemplate": "nginx",
+      "versioningTemplate": "docker"
+    },
+    {
+      "customType": "regex",
+      "managerFilePatterns": ["/^docker-compose\\.yml$/"],
+      "matchStrings": ["image: ghcr\\.io/mailcow/nginx:(?<currentValue>\\d+\\.\\d+\\.\\d+)-\\d+"],
+      "datasourceTemplate": "docker",
+      "depNameTemplate": "nginx",
+      "versioningTemplate": "docker",
+      "autoReplaceStringTemplate": "image: ghcr.io/mailcow/nginx:{{{newValue}}}-1"
+    },
+    {
+      "customType": "regex",
+      "description": "ClamAV: source version and tag of ghcr.io/mailcow/clamd",
+      "managerFilePatterns": ["/^data/Dockerfiles/clamd/Dockerfile$/"],
+      "matchStrings": ["ENV CLAMD_VERSION=(?<currentValue>\\d+\\.\\d+\\.\\d+)"],
+      "datasourceTemplate": "github-releases",
+      "depNameTemplate": "Cisco-Talos/clamav",
+      "extractVersionTemplate": "^clamav-(?<version>\\d+\\.\\d+\\.\\d+)$",
+      "versioningTemplate": "semver"
+    },
+    {
+      "customType": "regex",
+      "managerFilePatterns": ["/^docker-compose\\.yml$/"],
+      "matchStrings": ["image: ghcr\\.io/mailcow/clamd:(?<currentValue>\\d+\\.\\d+\\.\\d+)-\\d+"],
+      "datasourceTemplate": "github-releases",
+      "depNameTemplate": "Cisco-Talos/clamav",
+      "extractVersionTemplate": "^clamav-(?<version>\\d+\\.\\d+\\.\\d+)$",
+      "versioningTemplate": "semver",
+      "autoReplaceStringTemplate": "image: ghcr.io/mailcow/clamd:{{{newValue}}}-1"
+    },
+    {
+      "customType": "regex",
+      "description": "SOGo and SOPE: source versions and tag of ghcr.io/mailcow/sogo",
+      "managerFilePatterns": ["/^data/Dockerfiles/sogo/Dockerfile$/"],
+      "matchStrings": ["ARG SOGO_VERSION=SOGo-(?<currentValue>\\d+\\.\\d+\\.\\d+)"],
+      "datasourceTemplate": "github-tags",
+      "depNameTemplate": "Alinto/sogo",
+      "extractVersionTemplate": "^SOGo-(?<version>\\d+\\.\\d+\\.\\d+)$",
+      "versioningTemplate": "semver"
+    },
+    {
+      "customType": "regex",
+      "managerFilePatterns": ["/^data/Dockerfiles/sogo/Dockerfile$/"],
+      "matchStrings": ["ARG SOPE_VERSION=SOPE-(?<currentValue>\\d+\\.\\d+\\.\\d+)"],
+      "datasourceTemplate": "github-tags",
+      "depNameTemplate": "Alinto/sope",
+      "extractVersionTemplate": "^SOPE-(?<version>\\d+\\.\\d+\\.\\d+)$",
+      "versioningTemplate": "semver"
+    },
+    {
+      "customType": "regex",
+      "managerFilePatterns": ["/^docker-compose\\.yml$/"],
+      "matchStrings": ["image: ghcr\\.io/mailcow/sogo:(?<currentValue>\\d+\\.\\d+\\.\\d+)-\\d+"],
+      "datasourceTemplate": "github-tags",
+      "depNameTemplate": "Alinto/sogo",
+      "extractVersionTemplate": "^SOGo-(?<version>\\d+\\.\\d+\\.\\d+)$",
+      "versioningTemplate": "semver",
+      "autoReplaceStringTemplate": "image: ghcr.io/mailcow/sogo:{{{newValue}}}-1"
+    },
+    {
+      "customType": "regex",
+      "description": "postfix-tlspol: source version and tag of ghcr.io/mailcow/postfix-tlspol",
+      "managerFilePatterns": ["/^data/Dockerfiles/postfix-tlspol/Dockerfile$/"],
+      "matchStrings": ["\\sVERSION=(?<currentValue>\\d+\\.\\d+\\.\\d+)"],
+      "datasourceTemplate": "github-releases",
+      "depNameTemplate": "Zuplu/postfix-tlspol",
+      "extractVersionTemplate": "^v(?<version>\\d+\\.\\d+\\.\\d+)$",
+      "versioningTemplate": "semver"
+    },
+    {
+      "customType": "regex",
+      "managerFilePatterns": ["/^docker-compose\\.yml$/"],
+      "matchStrings": ["image: ghcr\\.io/mailcow/postfix-tlspol:(?<currentValue>\\d+\\.\\d+\\.\\d+)(-\\d+)?"],
+      "datasourceTemplate": "github-releases",
+      "depNameTemplate": "Zuplu/postfix-tlspol",
+      "extractVersionTemplate": "^v(?<version>\\d+\\.\\d+\\.\\d+)$",
+      "versioningTemplate": "semver",
+      "autoReplaceStringTemplate": "image: ghcr.io/mailcow/postfix-tlspol:{{{newValue}}}-1"
+    },
+    {
+      "customType": "regex",
+      "description": "Trivy for the maintenance workflows",
+      "managerFilePatterns": ["/^helper-scripts/ci/trivy\\.sh$/"],
+      "matchStrings": ["TRIVY_IMAGE=\"aquasec/trivy:(?<currentValue>\\d+\\.\\d+\\.\\d+)\""],
+      "datasourceTemplate": "docker",
+      "depNameTemplate": "aquasec/trivy",
+      "versioningTemplate": "docker"
+    }
+  ],
+  "packageRules": [
+    {
+      "description": "The tags of the mailcow images change with their sources, see the managers above",
+      "matchManagers": ["docker-compose"],
+      "matchPackageNames": ["ghcr.io/mailcow/**"],
+      "enabled": false
+    },
+    {
+      "description": "Source version and image tag of a component change in one pull request",
+      "matchDepNames": ["nginx"],
+      "groupName": "nginx",
+      "allowedVersions": "/^1\\.\\d*[02468]\\.\\d+$/"
+    },
+    {
+      "matchDepNames": ["Cisco-Talos/clamav"],
+      "groupName": "ClamAV"
+    },
+    {
+      "matchDepNames": ["Alinto/sogo", "Alinto/sope"],
+      "groupName": "SOGo",
+      "allowedVersions": "<6.0.0"
+    },
+    {
+      "matchDepNames": ["Zuplu/postfix-tlspol"],
+      "groupName": "postfix-tlspol"
+    },
+    {
+      "description": "Patch updates of these come from the update bot on master and reach staging with the back-merge, see .github/MAINTENANCE.md",
+      "matchDepNames": ["nginx", "Cisco-Talos/clamav", "Alinto/sogo", "Alinto/sope", "Zuplu/postfix-tlspol",
+        "redis", "mariadb", "memcached", "mcuadros/ofelia"],
+      "matchUpdateTypes": ["patch"],
+      "enabled": false
     }
   ]
 }
