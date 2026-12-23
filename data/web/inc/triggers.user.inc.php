@@ -83,6 +83,10 @@ if (isset($_POST["verify_tfa_login"])) {
           header("Location: /");
           die();
         }
+        if (isset($_GET['change_password'])) {
+          header("Location: /user#tab-user-auth");
+          die();
+        }
         if (intval($user_details['attributes']['sogo_access']) == 1 &&
             intval($user_details['attributes']['force_pw_update']) != 1 &&
             getenv('SKIP_SOGO') != "y" &&
@@ -158,6 +162,10 @@ if (isset($_POST["login_user"]) && isset($_POST["pass_user"])) {
     // If pending actions exist, redirect to / to show modal
     if (!empty($_SESSION['pending_tfa_setup']) || !empty($_SESSION['pending_pw_update'])) {
       header("Location: /");
+      die();
+    }
+    if (isset($_GET['change_password'])) {
+      header("Location: /user#tab-user-auth");
       die();
     }
     if (intval($user_details['attributes']['sogo_access']) == 1 &&
