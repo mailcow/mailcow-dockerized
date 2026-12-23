@@ -73,7 +73,9 @@
             </label>
             <div class="col-sm-10">
               <input type="text" class="form-control" name="quota" min="0" max="" id="addInputQuota" disabled value="{{ lang.add.select_domain }}" required>
+              {% if acl.unlimited_quota == 1 %}
               <small class="text-muted">0 = ∞</small>
+              {% endif %}
               <div class="badge fs-5 bg-warning addInputQuotaExhausted" style="display:none;">{{ lang.warning.quota_exceeded_scope }}</div>
             </div>
           </div>
@@ -1350,9 +1352,9 @@
         <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
       </div>
       <div class="modal-body">
-        <p>{{ lang.diagnostics.dns_records_24hours }}</p>
+        <p class="text-muted">{{ lang.diagnostics.dns_records_24hours }}</p>
         <div class="dns-modal-body"></div>
-        <p>{{ lang.diagnostics.dns_records_docs|raw }}</p>
+        <p class="small text-muted mt-3 mb-0">{{ lang.diagnostics.dns_records_docs|raw }}</p>
       </div>
     </div>
   </div>

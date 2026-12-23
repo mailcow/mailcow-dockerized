@@ -526,8 +526,7 @@
         "dns_records_docs": "請同時另外查看 <a target=\"_blank\" href=\"https://docs.mailcow.email/getstarted/prerequisite-dns\">文件</a>.",
         "dns_records_name": "名稱",
         "dns_records_status": "目前狀態",
-        "dns_records_type": "類型",
-        "optional": "此項紀錄可不填。"
+        "dns_records_type": "類型"
     },
     "edit": {
         "acl": "ACL (權限)",
@@ -971,7 +970,6 @@
         "deleted_syncjob": "同步任務 ID %s 已刪除",
         "deleted_syncjobs": "同步任務 %s 已刪除",
         "dkim_added": "DKIM 金鑰 %s 已儲存",
-        "domain_add_dkim_available": "DKIM 金鑰已存在",
         "dkim_duplicated": "域名的 DKIM 金鑰 %s 已複製到 %s",
         "dkim_removed": " DKIM 金鑰 %s 已刪除",
         "domain_added": "域名 %s 已新增",
@@ -1055,8 +1053,6 @@
         "tfa": "兩步驟驗證 (2FA)",
         "tfa_token_invalid": "無效的 TFA 權杖",
         "totp": "TOTP 認證 (Google Authenticator、Authy 等)",
-        "u2f_deprecated": "這把金鑰似乎是使用已失效的舊 U2F 流程所註冊。我們會取消二步驟驗證並刪除這把金鑰。",
-        "u2f_deprecated_important": "請在管理員介面使用新的 WebAuthn 流程註冊金鑰。",
         "webauthn": "WebAuthn 認證",
         "waiting_usb_auth": "<i>等待 USB 裝置...</i><br><br>請觸碰 USB 裝置上的按鈕。",
         "waiting_usb_register": "<i>等待 USB 裝置...</i><br><br>請輸入密碼並觸碰 USB 裝置上的按鈕來確認註冊。",
@@ -1252,6 +1248,7 @@
     },
     "warning": {
         "cannot_delete_self": "不能刪除已登入的使用者",
+        "domain_add_dkim_available": "DKIM 金鑰已存在",
         "domain_added_sogo_failed": "域名已新增但是 SOGo 重新啟動失敗，請檢查紀錄檔。",
         "dovecot_restart_failed": "Dovecot 重新啟動失敗，請檢查紀錄檔",
         "fuzzy_learn_error": "模糊雜湊學習失敗: %s",

@@ -1,6 +1,6 @@
 # SOGo built from source to enable security patch application
 # Repository: https://github.com/Alinto/sogo
-# Version: SOGo-5.12.13
+# Version: SOGo-5.12.14
 #
 # Applied security patches:
 # -
@@ -12,8 +12,8 @@ FROM debian:bookworm
 LABEL maintainer="The Infrastructure Company GmbH <info@servercow.de>"
 
 ARG DEBIAN_FRONTEND=noninteractive
-ARG SOGO_VERSION=SOGo-5.12.13
-ARG SOPE_VERSION=SOPE-5.12.13
+ARG SOGO_VERSION=SOGo-5.12.14
+ARG SOPE_VERSION=SOPE-5.12.14
 # Security patches to apply (space-separated commit hashes)
 ARG SOGO_SECURITY_PATCHES=""
 # renovate: datasource=github-releases depName=tianon/gosu versioning=semver-coerced extractVersion=^(?<version>.*)$
@@ -160,6 +160,23 @@ RUN ln -s /usr/local/sbin/sogod /usr/sbin/sogod \
   && ln -s /usr/local/sbin/sogo-tool /usr/sbin/sogo-tool \
   && ln -s /usr/local/sbin/sogo-ealarms-notify /usr/sbin/sogo-ealarms-notify \
   && ln -s /usr/local/sbin/sogo-slapd-sockd /usr/sbin/sogo-slapd-sockd
+
+# Add the Mozilla roots trusted only for S/MIME (ca-certificates ships TLS roots only)
+COPY smime-roots.py /tmp/smime-roots.py
+RUN sed -i 's/^Types: deb$/Types: deb deb-src/' /etc/apt/sources.list.d/debian.sources \
+  && apt-get update \
+  && apt-get install -y --no-install-recommends xz-utils \
+  && mkdir /tmp/ca-certificates \
+  && cd /tmp/ca-certificates \
+  && apt-get source --download-only ca-certificates \
+  && tar -xf ca-certificates_*.tar.xz --wildcards --strip-components=2 '*/mozilla/certdata.txt' \
+  && python3 -I /tmp/smime-roots.py certdata.txt /etc/ssl/certs \
+  && openssl rehash /etc/ssl/certs \
+  && cd / \
+  && apt-get purge -y --auto-remove xz-utils \
+  && sed -i 's/^Types: deb deb-src$/Types: deb/' /etc/apt/sources.list.d/debian.sources \
+  && apt-get clean \
+  && rm -rf /var/lib/apt/lists/* /tmp/ca-certificates /tmp/smime-roots.py
 
 # Copy configuration files and scripts
 COPY ./bootstrap-sogo.sh /bootstrap-sogo.sh

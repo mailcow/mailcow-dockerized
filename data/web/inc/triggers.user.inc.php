@@ -30,7 +30,7 @@ if ($iam_provider){
 }
 
 if (isset($_POST["pw_reset_request"]) && !empty($_POST['username'])) {
-  reset_password("issue", $_POST['username']);
+  reset_password("issue", idn_to_ascii_username($_POST['username']));
   header("Location: /");
   exit;
 }
@@ -81,6 +81,10 @@ if (isset($_POST["verify_tfa_login"])) {
         // If pending actions exist, redirect to / to show modal
         if (!empty($_SESSION['pending_tfa_setup']) || !empty($_SESSION['pending_pw_update'])) {
           header("Location: /");
+          die();
+        }
+        if (isset($_GET['change_password'])) {
+          header("Location: /user#tab-user-auth");
           die();
         }
         if (intval($user_details['attributes']['sogo_access']) == 1 &&
@@ -134,7 +138,7 @@ if (isset($_GET["cancel_tfa_setup"])) {
 }
 
 if (isset($_POST["login_user"]) && isset($_POST["pass_user"])) {
-  $login_user = strtolower(trim($_POST["login_user"]));
+  $login_user = idn_to_ascii_username(strtolower(trim($_POST["login_user"])));
   $as = check_login($login_user, $_POST["pass_user"], array("role" => "user", "service" => "MAILCOWUI"));
 
   if ($as == "user") {
@@ -142,11 +146,8 @@ if (isset($_POST["login_user"]) && isset($_POST["pass_user"])) {
     $http_parameters = explode('&', $_SESSION['index_query_string']);
     unset($_SESSION['index_query_string']);
     if (in_array('mobileconfig', $http_parameters)) {
-        if (in_array('only_email', $http_parameters)) {
-            header("Location: /mobileconfig.php?only_email");
-            die();
-        }
-        header("Location: /mobileconfig.php");
+        $mobileconfig_parameters = array_intersect(array('only_email', 'app_password'), $http_parameters);
+        header("Location: /mobileconfig.php" . (!empty($mobileconfig_parameters) ? '?' . implode('&', $mobileconfig_parameters) : ''));
         die();
     }
     if (isset($_SESSION['oauth2_request'])) {
@@ -161,6 +162,10 @@ if (isset($_POST["login_user"]) && isset($_POST["pass_user"])) {
     // If pending actions exist, redirect to / to show modal
     if (!empty($_SESSION['pending_tfa_setup']) || !empty($_SESSION['pending_pw_update'])) {
       header("Location: /");
+      die();
+    }
+    if (isset($_GET['change_password'])) {
+      header("Location: /user#tab-user-auth");
       die();
     }
     if (intval($user_details['attributes']['sogo_access']) == 1 &&

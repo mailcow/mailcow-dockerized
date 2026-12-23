@@ -616,8 +616,7 @@
         "dns_records_docs": "Iltimos, <a target=\"_blank\" href=\"https://docs.mailcow.email/getstarted/prerequisite-dns\">hujjatlarga</a> ham murojaat qiling.",
         "dns_records_name": "Nomi",
         "dns_records_status": "Joriy holat",
-        "dns_records_type": "Tur",
-        "optional": "Bu yozuv ixtiyoriy."
+        "dns_records_type": "Tur"
     },
     "edit": {
         "acl": "ACL (Ruxsat)",
@@ -1110,7 +1109,6 @@
         "deleted_syncjob": "Sinxronizatsiya vazifasi ID %s oʻchirildi",
         "deleted_syncjobs": "Sinxronizatsiya vazifalari oʻchirildi: %s",
         "dkim_added": "DKIM kaliti %s saqlandi",
-        "domain_add_dkim_available": "DKIM kaliti allaqachon mavjud edi",
         "dkim_duplicated": "%s domeni uchun DKIM kaliti %s ga nusxalandi",
         "dkim_removed": "DKIM kaliti %s olib tashlandi",
         "domain_added": "Domen %s qoʻshildi",
@@ -1201,8 +1199,6 @@
         "tfa": "Ikki faktorli autentifikatsiya",
         "tfa_token_invalid": "TFA tokeni noto'g'ri",
         "totp": "Vaqt asosidagi OTP (Google Authenticator, Authy va h.k.)",
-        "u2f_deprecated": "Sizning kalitingiz eskirgan U2F usulidan foydalanib roʻyxatdan oʻtkazilganga oʻxshaydi. Biz siz uchun ikki faktorli autentifikatsiyani oʻchirib qoʻyamiz va kalitingizni oʻchiramiz.",
-        "u2f_deprecated_important": "Iltimos, kalitingizni admin panelida yangi WebAuthn usuli bilan roʻyxatdan oʻtkazing.",
         "webauthn": "WebAuthn autentifikatsiya",
         "waiting_usb_auth": "<i>USB qurilmasi kutilmoqda...</i><br><br>Iltimos, hozir USB qurilmangizdagi tugmani bosing.",
         "waiting_usb_register": "<i>USB qurilmasi kutilmoqda...</i><br><br>Iltimos, yuqorida parolingizni kiriting va USB qurilmangizdagi tugmani bosib roʻyxatga olinishingizni tasdiqlang.",
@@ -1405,6 +1401,7 @@
     },
     "warning": {
         "cannot_delete_self": "Tizimga kirgan foydalanuvchini oʻchirib boʻlmaydi",
+        "domain_add_dkim_available": "DKIM kaliti allaqachon mavjud edi",
         "domain_added_sogo_failed": "Domen qoʻshildi, ammo SOGoni qayta ishga tushirib boʻlmadi, iltimos server jurnallaringizni tekshiring.",
         "dovecot_restart_failed": "Dovecot qayta ishga tushirib boʻlmadi, iltimos jurnallarni tekshiring",
         "fuzzy_learn_error": "Fuzzy hash oʻrgatish xatosi: %s",

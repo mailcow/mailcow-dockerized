@@ -616,8 +616,7 @@
         "dns_records_docs": "Consulte também <a target=\"_blank\" href=\"https://docs.mailcow.email/getstarted/prerequisite-dns\">a documentação</a>.",
         "dns_records_name": "Nome",
         "dns_records_status": "Estado atual",
-        "dns_records_type": "Tipo",
-        "optional": "Esse registro é opcional."
+        "dns_records_type": "Tipo"
     },
     "edit": {
         "acl": "ACL (permissão)",
@@ -1111,7 +1110,6 @@
         "deleted_syncjob": "ID de trabalho de sincronização excluída %s",
         "deleted_syncjobs": "Trabalhos de sincronização excluídos: %s",
         "dkim_added": "A chave DKIM %s foi salva",
-        "domain_add_dkim_available": "Já existia uma chave DKIM",
         "dkim_duplicated": "A chave DKIM para o domínio %s foi copiada para %s",
         "dkim_removed": "A chave DKIM %s foi removida",
         "domain_added": "Domínio adicionado %s",
@@ -1198,8 +1196,6 @@
         "tfa": "Autenticação de dois fatores",
         "tfa_token_invalid": "Token TFA inválido",
         "totp": "OTP baseado em tempo (Google Authenticator, Authy etc.)",
-        "u2f_deprecated": "Parece que sua chave foi registrada usando o método U2F obsoleto. Desativaremos a autenticação de dois fatores para você e excluiremos sua chave.",
-        "u2f_deprecated_important": "Registre sua chave no painel de administração com o novo método WebAuthn.",
         "webauthn": "Autenticação WebAuthn",
         "waiting_usb_auth": "<i>Aguardando o dispositivo USB...</i> <br><br>Toque no botão no seu dispositivo USB agora.",
         "waiting_usb_register": "<i>Aguardando o dispositivo USB...</i> <br><br>Digite sua senha acima e confirme seu registro tocando no botão no seu dispositivo USB.",
@@ -1407,6 +1403,7 @@
     },
     "warning": {
         "cannot_delete_self": "Não é possível excluir o usuário conectado",
+        "domain_add_dkim_available": "Já existia uma chave DKIM",
         "domain_added_sogo_failed": "Domínio adicionado, mas falha ao reiniciar o SoGo. Verifique os registros do servidor.",
         "dovecot_restart_failed": "Falha ao reiniciar o Dovecot, verifique os registros",
         "fuzzy_learn_error": "Erro de aprendizado de hash difuso: %s",

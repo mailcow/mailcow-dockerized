@@ -1,3 +1,4 @@
+import filecmp
 import os
 import re
 import subprocess
@@ -41,6 +42,19 @@ def nginx_conf(env, template_vars):
   with open(f"/etc/nginx/{config_name}", "w") as f:
     f.write(config)
 
+def acme_cert_dir(ssl_dir):
+  # the server certificate is a copy from a certificate folder of the ACME client; with an own certificate of the admin
+  # the folders are left out (SNI), the ACME client does not renew them anymore
+  for d in os.listdir(ssl_dir):
+    folder = os.path.join(ssl_dir, d)
+    try:
+      if os.path.isfile(os.path.join(folder, 'domains')) and \
+         filecmp.cmp(os.path.join(folder, 'cert.pem'), os.path.join(ssl_dir, 'cert.pem'), shallow=False):
+        return folder
+    except OSError:
+      continue
+  return None
+
 def prepare_template_vars():
   ipv4_network = os.getenv("IPV4_NETWORK", "172.22.1")
   additional_server_names = os.getenv("ADDITIONAL_SERVER_NAMES", "")
@@ -70,8 +84,9 @@ def prepare_template_vars():
   }
 
   ssl_dir = '/etc/ssl/mail/'
+  acme_dir = acme_cert_dir(ssl_dir)
   template_vars['valid_cert_dirs'] = []
-  for d in os.listdir(ssl_dir):
+  for d in os.listdir(ssl_dir) if acme_dir else []:
     full_path = os.path.join(ssl_dir, d)
     if not os.path.isdir(full_path):
       continue

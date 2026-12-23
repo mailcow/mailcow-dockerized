@@ -986,3 +986,673 @@ jQuery(function($){
       $(elem).parent().parent().parent().remove();
   }
 });
+
+// ACME: certificates and settings of the acme container through mailcow-pm
+jQuery(function($){
+  var service = 'acme';
+  var pane = $('#tab-services-acme');
+  if (!pane.length) {
+    return;
+  }
+  var NAMES = ['ONLY_MAILCOW_HOSTNAME', 'AUTODISCOVER_SAN', 'ADDITIONAL_SAN', 'ENABLE_SSL_SNI'];
+  var LE_STAGING_DIRECTORY = 'https://acme-staging-v02.api.letsencrypt.org/directory';
+  var data = null;
+  // after a click on Save with missing or invalid values, those fields are marked red like in 011-api.js
+  var attempted = false;
+
+  function post(url, items, attr) {
+    $.ajax({
+      type: 'POST',
+      dataType: 'json',
+      url: '/api/v1/' + url + '/' + service,
+      data: {
+        'items': JSON.stringify(items),
+        'attr': JSON.stringify(attr),
+        'csrf_token': csrf_token
+      },
+      complete: function() {
+        window.location = window.location.href.split('#')[0];
+      }
+    });
+  }
+
+  function fmt(text, value) {
+    return text.replace('%d', value);
+  }
+
+  function time(ts) {
+    return ts ? new Date(ts * 1000).toLocaleString([], {dateStyle: 'short', timeStyle: 'short'}) : '-';
+  }
+
+  function bool(value) {
+    return /^(y|yes)$/i.test(value || '') ? 'y' : 'n';
+  }
+
+  function issuer(text) {
+    var o = /(?:^|,\s*)O\s*=\s*([^,]+)/.exec(text || '');
+    var cn = /(?:^|,\s*)CN\s*=\s*([^,]+)/.exec(text || '');
+    if (o && cn) {
+      return o[1].trim() + ' (' + cn[1].trim() + ')';
+    }
+    return cn ? cn[1].trim() : (o ? o[1].trim() : '-');
+  }
+
+  function date(ts) {
+    return ts ? new Date(ts * 1000).toLocaleDateString() : '-';
+  }
+
+  function expiry(cert) {
+    var days = Math.floor((cert.not_after * 1000 - Date.now()) / 86400000);
+    var text = days < 0 ? lang_acme.expired : (days === 0 ? lang_acme.expires_today : fmt(lang_acme.expires_in, days));
+    var title = lang_acme.valid_until + ' ' + time(cert.not_after) + (cert.renew_at ? ', ' + lang_acme.renew_from + ' ' + time(cert.renew_at) : '');
+    return $('<span>').addClass(days < 7 ? 'text-danger' : (days < 21 ? 'text-warning' : 'text-success')).attr('title', title).text(text);
+  }
+
+  function setting(name) {
+    return (data && data.byName[name]) || {value: null, source: null, applied: null, type: ''};
+  }
+
+  // value the container uses now, bools as y or n
+  function original(name) {
+    var s = setting(name);
+    var value = s.value === null ? '' : String(s.value);
+    return s.type === 'bool' ? bool(value) : value;
+  }
+
+  function serviceStatus() {
+    return (data && data.status && data.status.service_status) || {};
+  }
+
+  // without ACME_KEY_TYPE in mailcow.conf the container keeps the type of the current certificate
+  function keyTypeOriginal() {
+    return original('ACME_KEY_TYPE') || serviceStatus().key_type || 'rsa';
+  }
+
+  // type of the server certificate the services present now
+  function servedKeyType() {
+    var server = $.grep(serviceStatus().certificates || [], function(folder) { return folder.server === true; })[0];
+    var cert = server && server.certificates && server.certificates[0];
+    return cert ? String(cert.type).toLowerCase() : null;
+  }
+
+  function current(name) {
+    var input = pane.find('[data-setting="' + name + '"]');
+    if (input.is(':checkbox')) {
+      return input.prop('checked') ? 'y' : 'n';
+    }
+    return $.trim(input.val() || '');
+  }
+
+  // provider whose directory the container uses now; LE_STAGING=y from mailcow.conf is the Let's Encrypt staging directory
+  function caOriginal() {
+    var directory = original('LE_STAGING') === 'y' ? LE_STAGING_DIRECTORY : original('DIRECTORY_URL');
+    var options = $('#acme_provider option');
+    if (!directory) {
+      return options.filter('[data-default="y"]').val();
+    }
+    var match = options.filter(function() { return $(this).data('directory') === directory; });
+    return match.length ? match.first().val() : 'custom';
+  }
+
+  function provider() {
+    return $('#acme_provider option:selected');
+  }
+
+  function dnsProvider() {
+    return $('#acme_dns_provider option:selected');
+  }
+
+  function dnsApi() {
+    return $('#acme_dns_provider').val() || '';
+  }
+
+  // a DNS API from mailcow.conf that the UI does not offer (local tools, own scripts): nothing is selected and the
+  // state line names it, its access data belongs in dns-01.conf
+  function dnsUnlisted() {
+    var api = original('ACME_DNS_PROVIDER');
+    return api && !dnsApi() ? api : '';
+  }
+
+  function dnsFields() {
+    var fields = dnsProvider().data('fields');
+    return $.isArray(fields) ? fields : [];
+  }
+
+  // fields of the selected DNS API as the list of the acme image names them: the variables of acme.sh with their type.
+  // Stored values are never shown.
+  function renderDnsFields() {
+    var stored = dnsApi() === original('ACME_DNS_PROVIDER') ? (setting('ACME_DNS_CREDENTIALS').keys || []) : [];
+    var box = $('#acme_dns_fields');
+    box.empty();
+    $.each(dnsFields(), function(i, field) {
+      var id = 'acme_dns_' + field.key;
+      box.append($('<div class="row mb-2">').append(
+        $('<div class="col-md-3 d-flex align-items-start justify-content-md-end pt-md-2">')
+          .append($('<label class="control-label">').attr('for', id).text(field.key + ':')),
+        $('<div class="col-12 col-md-9 col-lg-4">').append($('<input class="form-control" spellcheck="false">').attr({
+          type: field.type === 'secret' ? 'password' : 'text',
+          id: id,
+          autocomplete: field.type === 'secret' ? 'new-password' : 'off',
+          placeholder: $.inArray(field.key, stored) >= 0 ? lang_acme.secret_set : (field.type === 'url' ? 'https://' : ''),
+          'data-dns-key': field.key,
+          'data-dns-type': field.type
+        }))
+      ));
+    });
+  }
+
+  function dnsTyped() {
+    return $('#acme_dns_fields [data-dns-key]').filter(function() { return $.trim($(this).val()) !== ''; });
+  }
+
+  // access data stored in the UI that saving removes: new values replace all of it, another DNS API takes none of it
+  function dnsDropped(v) {
+    if (v.ACME_DNS_CREDENTIALS === '' && v.ACME_DNS_PROVIDER === original('ACME_DNS_PROVIDER')) {
+      return [];
+    }
+    var typed = $.map(v.ACME_DNS_CREDENTIALS.split(/\r?\n/), function(line) {
+      var match = /^\s*([A-Za-z_][A-Za-z0-9_]*)\s*=/.exec(line);
+      return match ? match[1] : null;
+    });
+    return $.grep(setting('ACME_DNS_CREDENTIALS').keys || [], function(key) { return $.inArray(key, typed) < 0; });
+  }
+
+  // bootstrap-select (013-mailcow.js) shows the value only when set through it
+  function setSelect(select, value) {
+    if (select.data('selectpicker')) {
+      select.selectpicker('val', value);
+    } else {
+      select.val(value);
+    }
+  }
+
+  function choice(name) {
+    return pane.find('input[name="' + name + '"]:checked').val() || '';
+  }
+
+  function values() {
+    var result = {};
+    pane.find('[data-setting]').each(function() {
+      result[$(this).data('setting')] = current($(this).data('setting'));
+    });
+    var selected = provider();
+    if (selected.val() === caOriginal()) {
+      result.LE_STAGING = original('LE_STAGING');
+      if (selected.val() !== 'custom') {
+        result.DIRECTORY_URL = original('DIRECTORY_URL');
+      } else if (original('LE_STAGING') === 'y') {
+        // LE_STAGING=y from mailcow.conf is shown as an own service with the staging directory
+        if (result.DIRECTORY_URL === LE_STAGING_DIRECTORY) {
+          result.DIRECTORY_URL = original('DIRECTORY_URL');
+        } else {
+          result.LE_STAGING = 'n';
+        }
+      }
+    } else {
+      result.LE_STAGING = 'n';
+      if (selected.val() !== 'custom') {
+        result.DIRECTORY_URL = selected.data('default') === 'y' ? '' : selected.data('directory');
+      }
+    }
+    result.ACME_DNS_CHALLENGE = choice('acme_challenge') === 'dns' ? 'y' : 'n';
+    var keyType = choice('acme_key_type');
+    result.ACME_KEY_TYPE = keyType === keyTypeOriginal() ? original('ACME_KEY_TYPE') : keyType;
+    result.ACME_DNS_PROVIDER = dnsApi() || original('ACME_DNS_PROVIDER');
+    result.ACME_DNS_CREDENTIALS = $.map(dnsTyped(), function(input) {
+      return $(input).data('dns-key') + '=' + $.trim($(input).val());
+    }).join('\n');
+    return result;
+  }
+
+  function changes() {
+    var attr = {};
+    var v = values();
+    $.each(v, function(name, value) {
+      if (data.byName[name] && value !== original(name)) {
+        attr[name] = value;
+      }
+    });
+    if ('ACME_DNS_PROVIDER' in attr && !('ACME_DNS_CREDENTIALS' in attr) && data.byName.ACME_DNS_CREDENTIALS && dnsDropped(v).length) {
+      attr.ACME_DNS_CREDENTIALS = '';
+    }
+    return attr;
+  }
+
+  // settings that need a value now: marked with * and checked when saving
+  function requiredSettings() {
+    var result = {};
+    var selected = provider();
+    if (selected.val() === 'custom') {
+      result.DIRECTORY_URL = true;
+    }
+    if (selected.data('eab') === 'required') {
+      result.ACME_EAB_KID = true;
+      if (!setting('ACME_EAB_HMAC_KEY').set) {
+        result.ACME_EAB_HMAC_KEY = true;
+      }
+    }
+    return result;
+  }
+
+  function invalid(v) {
+    var result = {};
+    if (provider().val() === 'custom' && !/^https:\/\/[^\s"'`\\]+$/i.test(v.DIRECTORY_URL)) {
+      result.DIRECTORY_URL = true;
+    }
+    if (provider().data('eab') === 'required') {
+      if (!v.ACME_EAB_KID) {
+        result.ACME_EAB_KID = true;
+      }
+      if (!v.ACME_EAB_HMAC_KEY && !setting('ACME_EAB_HMAC_KEY').set) {
+        result.ACME_EAB_HMAC_KEY = true;
+      }
+    }
+    if (v.ACME_ACCOUNT_EMAIL && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v.ACME_ACCOUNT_EMAIL)) {
+      result.ACME_ACCOUNT_EMAIL = true;
+    }
+    if (v.ACME_DNS_CHALLENGE === 'y' && !v.ACME_DNS_PROVIDER) {
+      result.ACME_DNS_PROVIDER = true;
+    }
+    // values without spaces, ' and \, a text field with names and IDs, a url field only with an https address
+    $('#acme_dns_fields [data-dns-key]').each(function() {
+      var value = $.trim($(this).val());
+      var type = $(this).data('dns-type');
+      if (/[\s'\\]/.test(value) || (type === 'text' && !/^([A-Za-z0-9_][A-Za-z0-9._~:+=@,-]*)?$/.test(value))
+        || (type === 'url' && value !== '' && !/^https:\/\/[^\s"'`\\<>]+$/i.test(value))) {
+        result['dns:' + $(this).data('dns-key')] = true;
+      }
+    });
+    if (!/^[a-z0-9.*,\s-]*$/i.test(v.ADDITIONAL_SAN)) {
+      result.ADDITIONAL_SAN = true;
+    }
+    if (v.ACME_EAB_KID && !/^[A-Za-z0-9._~:+\/=-]{1,256}$/.test(v.ACME_EAB_KID)) {
+      result.ACME_EAB_KID = true;
+    }
+    if (v.ACME_EAB_HMAC_KEY && !/^[A-Za-z0-9_+\/=-]{8,512}$/.test(v.ACME_EAB_HMAC_KEY)) {
+      result.ACME_EAB_HMAC_KEY = true;
+    }
+    if (v.ACME_CA_CERT && (v.ACME_CA_CERT.indexOf('-----BEGIN CERTIFICATE-----') < 0 || /PRIVATE KEY/.test(v.ACME_CA_CERT))) {
+      result.ACME_CA_CERT = true;
+    }
+    return result;
+  }
+
+  function update() {
+    if (!data) {
+      return;
+    }
+    var selected = provider();
+    var shown = {
+      ca: selected.val(),
+      challenge: choice('acme_challenge'),
+      eab: selected.data('eab') === 'none' ? 'n' : 'y',
+      eabrequired: selected.data('eab') === 'required' ? 'y' : 'n',
+      test: (selected.data('test') === 'y' || (selected.val() === 'custom' && current('DIRECTORY_URL') === LE_STAGING_DIRECTORY)) ? 'y' : 'n'
+    };
+    $('#acme_provider_website').attr('href', selected.data('website') || '#').toggleClass('d-none', !selected.data('website'));
+    pane.find('[data-show]').each(function() {
+      var condition = String($(this).data('show')).split('=');
+      var value = condition[0] in shown ? shown[condition[0]] : current(condition[0]);
+      $(this).toggleClass('d-none', value !== condition[1]);
+    });
+    var only = current('ONLY_MAILCOW_HOSTNAME') === 'y';
+    pane.find('[data-setting="AUTODISCOVER_SAN"], [data-setting="ADDITIONAL_SAN"]').prop('disabled', only);
+    // with TLSA records that do not cover the other key, senders with DANE stop delivering after the switch
+    var tlsa = serviceStatus().tlsa || {};
+    var keyType = choice('acme_key_type');
+    var served = servedKeyType();
+    var key = (tlsa.keys || {})[keyType];
+    var tlsaWarning = !!(keyType && served && keyType !== served && key && (tlsa.records || []).length && $.inArray(key, tlsa.records) < 0);
+    $('#acme_key_type_tlsa').toggleClass('d-none', !tlsaWarning)
+      .find('span').text(tlsaWarning ? lang_acme.key_type_tlsa.replace('%s', keyType.toUpperCase()) : '');
+
+    var attr = changes();
+    var errors = invalid(values());
+    if ($.isEmptyObject(errors)) {
+      attempted = false;
+    }
+    var required = requiredSettings();
+    pane.find('[data-setting]').each(function() {
+      var name = $(this).data('setting');
+      $(this).prop('required', required[name] === true).toggleClass('inputMissingAttr', attempted && errors[name] === true);
+      $('label[for="' + this.id + '"] .acme-required-mark').toggleClass('d-none', required[name] !== true);
+    });
+    $('label[for="acme_dns_provider"] .acme-required-mark').toggleClass('d-none', shown.challenge !== 'dns');
+    $('button[data-id="acme_dns_provider"]').toggleClass('inputMissingAttr', attempted && errors.ACME_DNS_PROVIDER === true);
+    $('#acme_dns_fields [data-dns-key]').each(function() {
+      $(this).toggleClass('inputMissingAttr', attempted && errors['dns:' + $(this).data('dns-key')] === true);
+    });
+    renderCredentials();
+    var count = Object.keys(attr).length;
+    var text = count === 0 ? lang_acme.no_changes : (count === 1 ? lang_acme.change_one : fmt(lang_acme.changes, count));
+    if (count) {
+      text += ' ' + lang_acme.changes_apply;
+      if (NAMES.some(function(name) { return name in attr; })) {
+        text += ' ' + lang_acme.changes_names;
+      }
+      if ('LE_STAGING' in attr || 'DIRECTORY_URL' in attr) {
+        text += ' ' + lang_acme.changes_ca;
+      }
+      if ('ACME_KEY_TYPE' in attr) {
+        text += ' ' + lang_acme.changes_key_type;
+      }
+    }
+    // another provider is an edit before its fields are filled, Save then marks them
+    var dirty = count > 0 || provider().val() !== caOriginal();
+    // one button: discard the edits, without edits reset the values of the UI to mailcow.conf
+    var state = overrides();
+    var revert = $('#acme_revert').prop('disabled', !dirty && !state.ui.length);
+    if (!dirty && state.ui.length) {
+      revert.data('mode', 'reset').empty().append($('<i class="bi bi-arrow-counterclockwise">'), ' ', document.createTextNode(lang_acme.reset_all));
+    } else {
+      revert.data('mode', 'discard').text(lang_acme.discard);
+    }
+    $('#acme_changes').text(count === 0 && state.text ? state.text : text);
+    $('#acme_save').prop('disabled', !dirty);
+  }
+
+  // setting => lang key of its label in the form
+  var LABELS = {
+    LE_STAGING: 'ca_choice', DIRECTORY_URL: 'ca_choice', ACME_ACCOUNT_EMAIL: 'account_email', ACME_DNS_CHALLENGE: 'challenge_choice',
+    ACME_DNS_PROVIDER: 'dns_provider', ACME_DNS_CREDENTIALS: 'dns_credentials', ACME_EAB_KID: 'eab_kid', ACME_EAB_HMAC_KEY: 'eab_hmac_key',
+    ACME_CA_CERT: 'ca_cert', ACME_KEY_TYPE: 'key_type'
+  };
+
+  function labels(names) {
+    var result = [];
+    $.each(names, function(i, name) {
+      var text = lang_acme[LABELS[name] || name.toLowerCase()] || name;
+      if ($.inArray(text, result) < 0) {
+        result.push(text);
+      }
+    });
+    return result.join(', ');
+  }
+
+  // values set in the UI (reset together) and values the container has not taken over yet
+  function overrides() {
+    var ui = [];
+    var global = [];
+    var pending = [];
+    $.each(data.settings || [], function(i, s) {
+      if (s.source === 'ui') {
+        ui.push(s.name);
+      } else if (s.source === 'global') {
+        global.push(s.name);
+      }
+      if (s.applied === false) {
+        pending.push(s.name);
+      }
+    });
+    var parts = [];
+    if (ui.length) {
+      parts.push(lang_acme.overrides_ui + ': ' + labels(ui) + '.');
+    }
+    if (global.length) {
+      parts.push(lang_acme.overrides_global + ': ' + labels(global) + '.');
+    }
+    if (pending.length) {
+      parts.push(lang_acme.pending_list + ': ' + labels(pending) + '.');
+    }
+    return {ui: ui, text: parts.join(' ')};
+  }
+
+  function fill() {
+    attempted = false;
+    pane.find('[data-setting]').each(function() {
+      var name = $(this).data('setting');
+      if ($(this).is(':checkbox')) {
+        $(this).prop('checked', original(name) === 'y');
+      } else {
+        $(this).val(original(name));
+      }
+    });
+    // secrets are never shown, a new value replaces the stored one
+    pane.find('[data-secret]').each(function() {
+      if ($(this).data('placeholder') === undefined) {
+        $(this).data('placeholder', $(this).attr('placeholder') || '');
+      }
+      $(this).attr('placeholder', setting($(this).data('setting')).set ? lang_acme.secret_set : $(this).data('placeholder'));
+    });
+    if (original('LE_STAGING') === 'y') {
+      $('#acme_DIRECTORY_URL').val(LE_STAGING_DIRECTORY);
+    }
+    setSelect($('#acme_provider'), caOriginal());
+    setSelect($('#acme_dns_provider'), $('#acme_dns_provider option').filter(function() {
+      return this.value === original('ACME_DNS_PROVIDER');
+    }).length ? original('ACME_DNS_PROVIDER') : '');
+    renderDnsFields();
+    pane.find('input[name="acme_challenge"][value="' + (original('ACME_DNS_CHALLENGE') === 'y' ? 'dns' : 'http') + '"]').prop('checked', true);
+    pane.find('input[name="acme_key_type"][value="' + keyTypeOriginal() + '"]').prop('checked', true);
+    update();
+  }
+
+  var certificatesTable = null;
+
+  // one row per certificate folder: the server first, the names for the child row
+  function certificateRows(status) {
+    var server = status.service_status && status.service_status.acme_server;
+    var folders = ((status.service_status && status.service_status.certificates) || []).slice();
+    folders.sort(function(a, b) {
+      return (b.server === true) - (a.server === true) || a.name.localeCompare(b.name, undefined, {numeric: true});
+    });
+    return $.map(folders, function(folder) {
+      var certs = folder.certificates || [];
+      var domains = $.isArray(folder.domains) ? folder.domains : [];
+      var earliest = null;
+      $.each(certs, function(i, cert) {
+        if (cert.not_after && (earliest === null || cert.not_after < earliest.not_after)) {
+          earliest = cert;
+        }
+      });
+      var issuerNames = $.map(certs, function(cert) { return issuer(cert.issuer); });
+      return {
+        name: folder.name,
+        count: domains.length,
+        type: $.map(certs, function(cert) { return cert.type; }).join(', '),
+        expires: earliest,
+        issuer: $.grep(issuerNames, function(name, i) { return $.inArray(name, issuerNames) === i; }).join(', '),
+        other: $.grep(certs, function(cert) { return cert.acme_server && server && cert.acme_server !== server; }).length > 0,
+        domains: domains
+      };
+    });
+  }
+
+  function renderCertificates(status) {
+    var rows = certificateRows(status);
+    if (certificatesTable) {
+      certificatesTable.clear().rows.add(rows).draw();
+      return;
+    }
+    certificatesTable = $('#acme_certificates').DataTable({
+      responsive: true,
+      stateSave: true,
+      pageLength: pagination_size,
+      order: [],
+      dom: "<'row'<'col-sm-12 col-md-6'f><'col-sm-12 col-md-6'l>>" +
+           "tr" +
+           "<'row'<'col-sm-12 col-md-5'i><'col-sm-12 col-md-7'p>>",
+      language: $.extend({}, lang_datatables, {emptyTable: lang_acme.no_certificates}),
+      data: rows,
+      columns: [
+        {
+          // placeholder for the toggle of the names
+          title: '',
+          data: null,
+          searchable: false,
+          orderable: false,
+          defaultContent: ''
+        },
+        {
+          title: lang_acme.col_certificate,
+          data: 'name',
+          render: $.fn.dataTable.render.text()
+        },
+        {
+          title: lang_acme.col_names,
+          data: 'count'
+        },
+        {
+          title: lang_acme.col_type,
+          data: 'type',
+          render: $.fn.dataTable.render.text()
+        },
+        {
+          title: lang_acme.col_expires,
+          data: 'expires',
+          render: function(cert, type) {
+            if (type !== 'display') {
+              return cert ? cert.not_after : 0;
+            }
+            return cert ? expiry(cert).prop('outerHTML') : '-';
+          }
+        },
+        {
+          title: lang_acme.col_issuer,
+          data: 'issuer',
+          render: function(issuers, type, row) {
+            if (type !== 'display') {
+              return issuers;
+            }
+            return escapeHtml(issuers) + (row.other ? '<div class="small text-warning">' + escapeHtml(lang_acme.other_ca) + '</div>' : '');
+          }
+        },
+        {
+          title: lang_acme.col_names,
+          data: 'domains',
+          className: 'none',
+          render: function(domains, type) {
+            if (type !== 'display') {
+              return domains.join(' ');
+            }
+            return '<ul class="list-unstyled mb-0" style="column-width: 16rem;">' + $.map(domains, function(domain) {
+              return '<li>' + escapeHtml(domain) + '</li>';
+            }).join('') + '</ul>';
+          }
+        }
+      ]
+    });
+  }
+
+  function renderJob(job) {
+    var parts = [];
+    if (job && job.state === 'running') {
+      parts.push(lang_acme.running);
+    } else if (job) {
+      if (job.last_end) {
+        var result = {0: lang_acme.result_ok, 3: lang_acme.result_unvalidated, 4: lang_acme.result_skip}[job.last_exit] || lang_acme.result_error;
+        parts.push(lang_acme.last_run + ': ' + time(job.last_end) + ' (' + result + ')');
+      }
+      parts.push(lang_acme.next_run + ': ' + (job.next_run ? time(job.next_run) : lang_acme.no_automatic_run));
+    }
+    $('#acme_job').text(parts.join(', '));
+  }
+
+  // keepForm: only the state, edits in the form stay (button "Refresh")
+  function render(result, keepForm) {
+    data = result;
+    data.byName = {};
+    $.each(result.settings || [], function(i, s) {
+      data.byName[s.name] = s;
+    });
+    var status = result.status || {};
+    var serviceStatus = status.service_status || {};
+    $('#acme_unreachable').toggleClass('d-none', result.reachable === true);
+    $('#acme_settings_error').toggleClass('d-none', !status.settings_error)
+      .text(status.settings_error ? lang_acme.settings_error + ' ' + status.settings_error : '');
+    $('#acme_skip').toggleClass('d-none', bool(serviceStatus.skip_lets_encrypt) !== 'y');
+    $('#acme_hostname').text(serviceStatus.mailcow_hostname || '-');
+    renderCertificates(status);
+    renderJob(status.jobs && status.jobs.acme);
+    var ca = serviceStatus.ca_certificates || [];
+    $('#acme_ca_in_use').text(ca.length ? lang_acme.ca_cert_in_use + ': ' + $.map(ca, function(c) {
+      return issuer(c.subject) + ' (' + lang_acme.valid_until + ' ' + date(c.not_after) + ')';
+    }).join(', ') + (ca[0].source === 'file' ? ' (data/conf/acme/ca.pem)' : '') : '');
+    // null when the container cannot tell which names data/conf/acme/dns-01.conf holds
+    data.dnsFileKeys = serviceStatus.dns_credentials ? (serviceStatus.dns_credentials.file || []) : null;
+    if (keepForm) {
+      update();
+    } else {
+      fill();
+    }
+  }
+
+  function renderCredentials() {
+    var v = values();
+    var ui = setting('ACME_DNS_CREDENTIALS').keys || [];
+    var file = data.dnsFileKeys || [];
+    var dropped = dnsDropped(v);
+    var parts = [];
+    if (ui.length) {
+      parts.push(lang_acme.dns_credentials_ui + ': ' + ui.join(', '));
+    }
+    if (file.length) {
+      parts.push((ui.length ? lang_acme.dns_credentials_file_unused : lang_acme.dns_credentials_file) + ': ' + file.join(', '));
+    }
+    if (dropped.length) {
+      parts.push(lang_acme.dns_removed + ' ' + dropped.join(', '));
+    }
+    var none = v.ACME_DNS_CREDENTIALS === '' && dropped.length === ui.length && !file.length;
+    if (none && v.ACME_DNS_PROVIDER) {
+      parts.push(lang_acme.dns_credentials_missing);
+    }
+    if (dnsUnlisted()) {
+      parts.push(lang_acme.dns_unlisted.replace('%s', dnsUnlisted()));
+    }
+    $('#acme_dns_credentials_state').toggleClass('text-warning', dropped.length > 0 || none)
+      .text($.map(parts, function(part) { return part.replace(/\.$/, ''); }).join('. ') + (parts.length ? '.' : ''));
+  }
+
+  function load(stateOnly) {
+    var keepForm = stateOnly === true && data !== null && !$.isEmptyObject(changes());
+    $('#acme_refresh').prop('disabled', true);
+    $.ajax({
+      url: '/api/v1/get/service_settings/' + service,
+      dataType: 'json',
+      cache: false,
+      success: function(result) {
+        render(result, keepForm);
+      },
+      complete: function() {
+        $('#acme_refresh').prop('disabled', false);
+      }
+    });
+  }
+
+  $(document).on('shown.bs.tab', '[data-bs-target="#tab-services-acme"]', load);
+  if (pane.hasClass('active')) {
+    load();
+  }
+
+  $('#acme_dns_provider').on('change', renderDnsFields);
+  pane.on('input change', 'input, textarea, select', update);
+  $('#acme_form').on('submit', function(e) {
+    e.preventDefault();
+    var attr = changes();
+    if (!$.isEmptyObject(invalid(values()))) {
+      attempted = true;
+      update();
+      pane.find('.inputMissingAttr:visible').first().trigger('focus');
+      return;
+    }
+    if (!$.isEmptyObject(attr)) {
+      post('edit/service_settings', [service], attr);
+    }
+  });
+  $('#acme_revert').on('click', function() {
+    if ($(this).data('mode') !== 'reset') {
+      fill();
+      return;
+    }
+    var names = overrides().ui;
+    if (names.length && confirm(lang_acme.reset_confirm)) {
+      post('delete/service_settings', names, {});
+    }
+  });
+  $('#acme_run').on('click', function() {
+    post('edit/service_job', [service], {});
+  });
+  $('#acme_refresh').on('click', function() {
+    load(true);
+  });
+});

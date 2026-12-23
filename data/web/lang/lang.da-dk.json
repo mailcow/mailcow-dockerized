@@ -445,8 +445,7 @@
         "dns_records_data": "Korrekte data",
         "dns_records_name": "Navn",
         "dns_records_status": "Nuværende tilstand",
-        "dns_records_type": "Type",
-        "optional": "Denne post er valgfri."
+        "dns_records_type": "Type"
     },
     "edit": {
         "active": "Active",

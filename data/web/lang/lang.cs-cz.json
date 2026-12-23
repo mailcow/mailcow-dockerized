@@ -671,8 +671,7 @@
         "dns_records_docs": "Přečtěte si prosím <a target=\"_blank\" href=\"https://docs.mailcow.email/getstarted/prerequisite-dns\">dokumentaci</a>.",
         "dns_records_name": "Název",
         "dns_records_status": "Současný stav",
-        "dns_records_type": "Typ",
-        "optional": "Tento záznam je volitelný."
+        "dns_records_type": "Typ"
     },
     "edit": {
         "acl": "ACL (Oprávnění)",
@@ -1233,7 +1232,6 @@
         "domain_footer_modified": "Změny patičky domény %s byly uloženy",
         "recovery_email_sent": "E-mail k obnovení byl odeslán na adresu %s",
         "custom_login_modified": "Úpravy přihlašování úspěšně uloženy",
-        "domain_add_dkim_available": "Klíč DKIM už existoval",
         "f2b_banlist_refreshed": "Seznam zákazů úspěšně obnoven.",
         "iam_test_connection": "Spojení úspěšně navázano",
         "ip_check_opt_in_modified": "Kontrola IP adresy úspěšně uložena",
@@ -1279,9 +1277,7 @@
         "waiting_usb_auth": "<i>Čeká se na USB zařízení...</i><br><br>Prosím stiskněte tlačítko na svém WebAuthn USB zařízení.",
         "waiting_usb_register": "<i>Čeká se na USB zařízení...</i><br><br>Prosím zadejte své heslo výše a potvrďte WebAuthn registraci stiskem tlačítka na svém WebAuthn USB zařízení.",
         "yubi_otp": "Yubico OTP ověření",
-        "u2f_deprecated": "Zdá se, že váš klíč byl registrován zastaralou metodou U2F. Dojde k deaktivaci dvoufaktorové autentifikace a smazání klíče.",
         "authenticators": "Autentifikátory",
-        "u2f_deprecated_important": "Registrujte svůj klíč novou metodou WebAuthn ve správě správců.",
         "force_tfa": "Vynutit nastavení TFA při přihlášení",
         "force_tfa_info": "Uživatel bude donucen nastavit si dvoufaktorové ověření při příštím přihlášení.",
         "setup_title": "Povinné dvoufaktorové ověření",
@@ -1582,6 +1578,7 @@
     },
     "warning": {
         "cannot_delete_self": "Nelze smazat právě přihlášeného uživatele",
+        "domain_add_dkim_available": "Klíč DKIM už existoval",
         "domain_added_sogo_failed": "Doména přidána, ale selhal restart SOGo kontejneru, prosím zkontrolujte logy serveru.",
         "dovecot_restart_failed": "Restart Dovecot neproběhl korektně, zkontrolujte záznamy",
         "fuzzy_learn_error": "Chyba při učení Fuzzy hash: %s",

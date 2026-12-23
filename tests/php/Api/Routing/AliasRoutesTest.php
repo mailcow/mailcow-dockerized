@@ -113,4 +113,15 @@ class AliasRoutesTest extends ApiTestCase
         $noAliases = $this->get('get/alias/all/example.org', ['script' => [self::answer('mailbox', ['get', 'aliases'], false)]]);
         $this->assertSame('{}', $noAliases->body);
     }
+
+    public function testGetAllOfAMailboxUserIsEmpty(): void
+    {
+        $result = $this->get('get/alias/all', ['session' => self::USER, 'script' => [
+            self::answer('mailbox', ['get', 'domains'], false),
+            self::answer('mailbox', ['get', 'alias_domains'], []),
+        ]]);
+
+        $this->assertSame('{}', $result->body);
+        $this->assertSame([['get', 'domains'], ['get', 'alias_domains']], $result->callsTo('mailbox'));
+    }
 }

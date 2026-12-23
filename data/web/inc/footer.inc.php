@@ -16,10 +16,9 @@ if (is_array($alertbox_log_parser)) {
     $message = strtr($message, ["\n" => '', "\r" => '', "\t" => '<br>']);
     $alerts[trim($log['type'], '"')][] = trim($message, '"');
   }
-  $alert = array_filter(array_unique($alerts));
-  foreach($alert as $alert_type => $alert_msg) {
+  foreach($alerts as $alert_type => $alert_msg) {
     // html breaks from mysql alerts, replace ` with '
-    $alerts[$alert_type] = implode('<hr class="alert-hr">', str_replace("`", "'", $alert_msg));
+    $alerts[$alert_type] = implode('<hr class="alert-hr">', str_replace("`", "'", array_unique($alert_msg)));
   }
   unset($_SESSION['return']);
 }
@@ -41,9 +40,6 @@ if (array_key_exists('pending_tfa_methods', $_SESSION)) {
       && !isset($pending_tfa_authmechs['yubi_otp'])
       && isset($pending_tfa_authmechs['totp'])) {
     $pending_tfa_authmechs['totp'] = true;
-  }
-  if (isset($pending_tfa_authmechs['u2f'])) {
-    $pending_tfa_authmechs['u2f'] = true;
   }
 }
 

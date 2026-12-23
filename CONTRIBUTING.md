@@ -1,5 +1,5 @@
 # Contribution Guidelines
-**_Last modified on 12th November 2025_**
+**_Last modified on 16th December 2026_**
 
 First of all, thank you for wanting to provide a bugfix or a new feature for the mailcow community, it's because of your help that the project can continue to grow!
 
@@ -32,12 +32,12 @@ However, please note the following regarding pull requests:
 ---
 
 ## Issue Reporting
-**_Last modified on 12th November 2025_**
+**_Last modified on 16th December 2026_**
 
 If you plan to report a issue within mailcow please read and understand the following rules:
 
 ### Security disclosures / Security-related fixes
-- Security vulnerabilities and security fixes must always be reported confidentially first to the contact address specified in SECURITY.md before they are integrated, published, or publicly disclosed in issues/PRs. Please wait for a response from the specified contact to ensure coordinated and responsible disclosure.
+- Security vulnerabilities and security fixes must always be reported confidentially first via GitHub's [private vulnerability reporting](https://github.com/mailcow/mailcow-dockerized/security/advisories/new) before they are integrated, published, or publicly disclosed in issues/PRs. Please wait for our response in the advisory to ensure coordinated disclosure. See [SECURITY.md](SECURITY.md) for details.
 
 ### Issue Reporting Guidelines
 

@@ -59,6 +59,17 @@ class DomainRatelimitTest extends ApiTestCase
         $this->assertNotCalled($noDomains, 'ratelimit');
     }
 
+    public function testAllOfAMailboxUserIsEmpty(): void
+    {
+        $result = $this->get('get/rl-domain/all', ['session' => self::USER, 'script' => [
+            self::answer('mailbox', ['get', 'domains'], false),
+            self::answer('mailbox', ['get', 'alias_domains'], []),
+        ]]);
+
+        $this->assertSame('{}', $result->body);
+        $this->assertNotCalled($result, 'ratelimit');
+    }
+
     public function testSetRatelimits(): void
     {
         $result = $this->post('edit/rl-domain', ['items' => ['example.org', 'example.net'], 'attr' => ['rl_value' => 100, 'rl_frame' => 'h']]);

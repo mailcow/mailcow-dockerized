@@ -28,6 +28,7 @@ foreach ($all_domains as $domain) {
 $mailboxes = array_filter($mailboxes);
 
 // DKIM domains
+$dkim_privkey_hidden = base64_encode($lang['admin']['dkim_private_key_hidden']);
 $dkim_domains = [];
 $dkim_domains_with_keys = [];
 foreach($domains as $domain) {
@@ -35,7 +36,7 @@ foreach($domains as $domain) {
   if (!empty($dkim = dkim('details', $domain))) {
     $dkim_domains_with_keys[] = $domain;
     if ($GLOBALS['SHOW_DKIM_PRIV_KEYS'] !== true) {
-      $dkim['privkey'] = base64_encode('Please set $SHOW_DKIM_PRIV_KEYS to true to show DKIM private keys.');
+      $dkim['privkey'] = $dkim_privkey_hidden;
     }
     $dkim_domains[$domain]['dkim'] = $dkim;
   }
@@ -46,7 +47,7 @@ foreach($domains as $domain) {
     if (!empty($dkim = dkim('details', $alias_domain))) {
       $dkim_domains_with_keys[] = $alias_domain;
       if ($GLOBALS['SHOW_DKIM_PRIV_KEYS'] !== true) {
-        $dkim['privkey'] = base64_encode('Please set $SHOW_DKIM_PRIV_KEYS to true to show DKIM private keys.');
+        $dkim['privkey'] = $dkim_privkey_hidden;
       }
       $dkim_domains[$domain]['alias_domains'][$alias_domain]['dkim'] = $dkim;
     }
@@ -58,7 +59,7 @@ foreach(dkim('blind') as $blind) {
   if (!empty($dkim = dkim('details', $blind))) {
     $dkim_domains_with_keys[] = $blind;
     if ($GLOBALS['SHOW_DKIM_PRIV_KEYS'] !== true) {
-      $dkim['privkey'] = base64_encode('Please set $SHOW_DKIM_PRIV_KEYS to true to show DKIM private keys.');
+      $dkim['privkey'] = $dkim_privkey_hidden;
     }
     $dkim_blind_domains[$blind]['dkim'] = $dkim;
   }
@@ -122,6 +123,9 @@ $template_data = [
   'iam_settings' => $iam_settings,
   'mbox_templates' => $mbox_templates,
   'lang_admin' => json_encode($lang['admin']),
+  'lang_acme' => json_encode($lang['acme']),
+  'acme_providers' => (new \Mailcow\ServiceSettings\AcmeProviders())->all(),
+  'dns_providers' => (new \Mailcow\ServiceSettings\DnsProviders())->all(\Mailcow\ServiceSettings\ServiceSettingsModule::fromGlobals()->settings->info('acme')),
   'lang_datatables' => json_encode($lang['datatables'])
 ];
 

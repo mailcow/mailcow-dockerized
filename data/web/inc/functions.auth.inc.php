@@ -457,6 +457,41 @@ function user_login($user, $pass, $extra = null, &$denied = false){
 
   return false;
 }
+function fido2_login_allowed($user, $role) {
+  global $pdo;
+
+  if ($role == 'admin' || $role == 'domainadmin') {
+    $stmt = $pdo->prepare("SELECT `attributes` FROM `admin`
+        WHERE `superadmin` = :superadmin
+        AND `active` = '1'
+        AND `username` = :user");
+    $stmt->execute(array(':superadmin' => ($role == 'admin') ? '1' : '0', ':user' => $user));
+  }
+  elseif ($role == 'user') {
+    $stmt = $pdo->prepare("SELECT `mailbox`.`attributes` FROM `mailbox`
+        INNER JOIN `domain` ON `mailbox`.`domain` = `domain`.`domain`
+        WHERE `kind` NOT REGEXP 'location|thing|group'
+        AND `mailbox`.`active` = '1'
+        AND `domain`.`active` = '1'
+        AND `username` = :user");
+    $stmt->execute(array(':user' => $user));
+  }
+  else {
+    return false;
+  }
+  $row = $stmt->fetch(PDO::FETCH_ASSOC);
+  if (empty($row)) {
+    return false;
+  }
+  $attributes = json_decode($row['attributes'] ?? '', true) ?? array();
+  if ($role == 'user' && ($attributes['shared'] ?? '0') == '1') {
+    return false;
+  }
+  if (intval($attributes['force_pw_update'] ?? 0) == 1) {
+    $_SESSION['pending_pw_update'] = true;
+  }
+  return true;
+}
 function apppass_login($user, $pass, $extra = null, &$denied = false){
   global $pdo;
 
@@ -831,4 +866,16 @@ function ldap_mbox_login($user, $pass, $extra = null){
   $idp_login->storeLink('ldap', $user, $external_id);
 
   return 'user';
+}
+
+function idn_to_ascii_username($username) {
+  $at = strrpos($username, '@');
+  if ($at === false || preg_match('/^[\x00-\x7f]*$/', $username) === 1) {
+    return $username;
+  }
+  $domain = idn_to_ascii(substr($username, $at + 1), 0, INTL_IDNA_VARIANT_UTS46);
+  if ($domain === false) {
+    return $username;
+  }
+  return substr($username, 0, $at + 1) . $domain;
 }

@@ -117,7 +117,7 @@ $(document).ready(function() {
         // remember which card of the tab was opened
         localStorage.setItem(key + ':collapse', $(this).attr('data-bs-target').substring(1));
       });
-      // open last tab
+      // open last tab, a tab named in the URL hash wins
       $('[role="tablist"]').each(function (idx, elem) {
         var id = $(elem).attr('id');
         var key = 'lastTag';
@@ -125,6 +125,11 @@ $(document).ready(function() {
           key += ':' + id;
         }
         var lastTab = localStorage.getItem(key);
+        $(elem).find('[data-bs-toggle="tab"]').each(function () {
+          if ($(this).attr('data-bs-target') === window.location.hash) {
+            lastTab = window.location.hash.substring(1);
+          }
+        });
         if (lastTab) {
           $('[data-bs-target="#' + lastTab + '"]').click();
           var dropdown = $('[data-bs-target="#' + lastTab + '"]').closest('.dropdown');

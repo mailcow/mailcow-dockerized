@@ -8,6 +8,10 @@
 
 source /srv/functions.sh
 
+# The first name can be a wildcard (*.example.org) and names the certificate folder: no pathname expansion,
+# it would match the folders of other certificates
+set -f
+
 CERT_DOMAINS=(${DOMAINS[@]})
 CERT_DOMAIN=${CERT_DOMAINS[0]}
 ACME_BASE=/var/lib/acme
@@ -21,9 +25,7 @@ if [[ -f /srv/load-dns-config.sh ]]; then
 fi
 
 TYPE=${1}
-PREFIX=""
-# only support rsa certificates for now
-if [[ "${TYPE}" != "rsa" ]]; then
+if [[ "${TYPE}" != "rsa" && "${TYPE}" != "ecdsa" ]]; then
   log_f "Unknown certificate type '${TYPE}' requested"
   exit 5
 fi
@@ -34,10 +36,10 @@ if [[ -z "${ACME_DNS_PROVIDER}" ]]; then
 fi
 
 DOMAINS_FILE=${ACME_BASE}/${CERT_DOMAIN}/domains
-CERT=${ACME_BASE}/${CERT_DOMAIN}/${PREFIX}cert.pem
-SHARED_KEY=${ACME_BASE}/acme/${PREFIX}key.pem  # must already exist
-KEY=${ACME_BASE}/${CERT_DOMAIN}/${PREFIX}key.pem
-CSR=${ACME_BASE}/${CERT_DOMAIN}/${PREFIX}acme.csr
+CERT=${ACME_BASE}/${CERT_DOMAIN}/cert.pem
+KEY=${ACME_BASE}/${CERT_DOMAIN}/key.pem
+TYPE_KEY=${ACME_BASE}/${CERT_DOMAIN}/${TYPE}-key.pem
+CSR=${ACME_BASE}/${CERT_DOMAIN}/acme.csr
 
 if [[ -z ${CERT_DOMAINS[*]} ]]; then
   log_f "Missing CERT_DOMAINS to obtain a certificate"
@@ -58,11 +60,19 @@ else
   ACME_SH_SERVER_ARGS=("--server" "letsencrypt")
 fi
 
+# the shared keys must already exist; keys acme.sh created for certificates from before are kept
+mkdir -p ${ACME_BASE}/${CERT_DOMAIN}
+prepare_cert_keys ${ACME_BASE}/${CERT_DOMAIN}
+
 if [[ -f ${DOMAINS_FILE} && "$(cat ${DOMAINS_FILE})" ==  "${CERT_DOMAINS[*]}" ]]; then
   if [[ ! -f ${CERT} || ! -f "${KEY}" || -f "${ACME_BASE}/force_renew" ]]; then
     log_f "Certificate ${CERT} doesn't exist yet or forced renewal - start obtaining"
-  elif ! openssl x509 -checkend 2592000 -noout -in ${CERT} > /dev/null; then
-    log_f "Certificate ${CERT} is due for renewal (< 30 days) - start renewing"
+  elif ! cmp -s ${KEY} ${TYPE_KEY}; then
+    log_f "Certificate ${CERT} does not use the ${TYPE} key - start obtaining"
+  elif ! from_acme_server ${ACME_BASE}/${CERT_DOMAIN}; then
+    log_f "Certificate ${CERT} comes from another ACME service - start obtaining"
+  elif ! openssl x509 -checkend $(renew_before ${CERT}) -noout -in ${CERT} > /dev/null; then
+    log_f "Certificate ${CERT} is due for renewal - start renewing"
   else
     log_f "Certificate ${CERT} validation done, neither changed nor due for renewal."
     exit 2
@@ -74,7 +84,7 @@ fi
 # Make backup
 if [[ -f ${CERT} ]]; then
   DATE=$(date +%Y-%m-%d_%H_%M_%S)
-  BACKUP_DIR=${ACME_BASE}/backups/${CERT_DOMAIN}/${PREFIX}${DATE}
+  BACKUP_DIR=${ACME_BASE}/backups/${CERT_DOMAIN}/${DATE}
   log_f "Creating backups in ${BACKUP_DIR} ..."
   mkdir -p ${BACKUP_DIR}/
   [[ -f ${DOMAINS_FILE} ]] && cp ${DOMAINS_FILE} ${BACKUP_DIR}/
@@ -83,18 +93,11 @@ if [[ -f ${CERT} ]]; then
   [[ -f ${CSR} ]] && cp ${CSR} ${BACKUP_DIR}/
 fi
 
-mkdir -p ${ACME_BASE}/${CERT_DOMAIN}
-if [[ ! -f ${KEY} ]]; then
-  log_f "Copying shared private key for this certificate..."
-  cp ${SHARED_KEY} ${KEY}
-  chmod 600 ${KEY}
-fi
-
-# Generating CSR to keep layout parity with HTTP challenge flow
+# acme.sh signs the CSR with the key of the folder, it does not create keys
 printf "[SAN]\nsubjectAltName=" > /tmp/_SAN
 printf "DNS:%s," "${CERT_DOMAINS[@]}" >> /tmp/_SAN
 sed -i '$s/,$//' /tmp/_SAN
-openssl req -new -sha256 -key ${KEY} -subj "/" -reqexts SAN -config <(cat "$(openssl version -d | sed 's/.*\"\(.*\)\"/\1/g')/openssl.cnf" /tmp/_SAN) > ${CSR}
+openssl req -new -sha256 -key ${TYPE_KEY} -subj "$(csr_subject "${CERT_DOMAIN}")" -reqexts SAN -config <(cat "$(openssl version -d | sed 's/.*\"\(.*\)\"/\1/g')/openssl.cnf" /tmp/_SAN) > ${CSR}
 
 log_f "Checking resolver..."
 until dig letsencrypt.org +time=3 +tries=1 @unbound > /dev/null; do
@@ -111,7 +114,9 @@ if [[ ! -x ${ACME_SH_BIN_PATH} ]]; then
   exit 7
 fi
 
-if [[ ! -f ${ACME_SH_WORK_HOME}/account.conf ]]; then
+if is_custom_acme_server; then
+  check_acme_server && acme_sh_register || exit 9
+elif [[ ! -f ${ACME_SH_WORK_HOME}/account.conf ]]; then
   if [[ -z "${ACME_ACCOUNT_EMAIL}" ]]; then
     log_f "ACME_ACCOUNT_EMAIL is required to register a new acme.sh account"
     exit 8
@@ -121,7 +126,8 @@ if [[ ! -f ${ACME_SH_WORK_HOME}/account.conf ]]; then
   REGISTER_CMD+=("${ACME_SH_SERVER_ARGS[@]}")
   REGISTER_RESPONSE=$("${REGISTER_CMD[@]}" 2>&1)
   if [[ $? -ne 0 ]]; then
-    log_f "Failed to register acme.sh account: ${REGISTER_RESPONSE}"
+    log_f "Failed to register acme.sh account, the log of the acme container shows why"
+    echo "${REGISTER_RESPONSE}"
     exit 9
   fi
 fi
@@ -129,12 +135,19 @@ fi
 TMP_CERT=$(mktemp /tmp/acme-cert.XXXXXX)
 TMP_FULLCHAIN=$(mktemp /tmp/acme-fullchain.XXXXXX)
 
-ACME_CMD=("${ACME_SH_BIN_PATH}" "--home" "${ACME_SH_WORK_HOME}" "--config-home" "${ACME_SH_WORK_HOME}" "--cert-home" "${ACME_SH_WORK_HOME}")
+# certificates of the CSRs in csr/ (acme_sh in functions.sh). With access data from the mailcow UI acme.sh gets an empty
+# account.conf and cert home per run: it reads no access data it saved before (they would go to an address set in the
+# UI) and keeps none.
+ACME_SH_CERT_HOME=${ACME_SH_WORK_HOME}/csr
+ACME_SH_ACCOUNT_CONF=()
+if [[ ${DNS_FROM_UI:-0} -gt 0 ]]; then
+  ACME_SH_CERT_HOME=$(mktemp -d /tmp/acme-dns.XXXXXX)
+  ACME_SH_ACCOUNT_CONF=("--accountconf" "${ACME_SH_CERT_HOME}/account.conf")
+  trap 'rm -rf "${ACME_SH_CERT_HOME}"' EXIT
+fi
+ACME_CMD=("${ACME_SH_BIN_PATH}" "--home" "${ACME_SH_WORK_HOME}" "--config-home" "${ACME_SH_WORK_HOME}" "--cert-home" "${ACME_SH_CERT_HOME}" "${ACME_SH_ACCOUNT_CONF[@]}")
 ACME_CMD+=("${ACME_SH_SERVER_ARGS[@]}")
-ACME_CMD+=("--issue" "--dns" "${ACME_DNS_PROVIDER}" "--key-file" "${KEY}" "--cert-file" "${TMP_CERT}" "--fullchain-file" "${TMP_FULLCHAIN}" "--force")
-for domain in "${CERT_DOMAINS[@]}"; do
-  ACME_CMD+=("-d" "${domain}")
-done
+ACME_CMD+=("--sign-csr" "--csr" "${CSR}" "--dns" "${ACME_DNS_PROVIDER}" "--cert-file" "${TMP_CERT}" "--fullchain-file" "${TMP_FULLCHAIN}" "--force")
 
 log_f "Using command ${ACME_CMD[*]}"
 if [[ -n "${ACME_DNS_PROVIDER}" ]]; then
@@ -144,22 +157,27 @@ if compgen -A variable | grep -Eq "^DNS_|^ACME_"; then
   LOG_KEYS=$(env | grep -E "^(DNS_|ACME_)" | cut -d= -f1 | tr '\n' ' ')
   log_f "Available DNS/ACME env keys: ${LOG_KEYS}" redis_only
 fi
-ACME_RESPONSE=$("${ACME_CMD[@]}" 2>&1 | tee /dev/fd/5; exit ${PIPESTATUS[0]})
-SUCCESS="$?"
-ACME_RESPONSE_B64=$(echo "${ACME_RESPONSE}" | openssl enc -e -A -base64)
-log_f "${ACME_RESPONSE_B64}" redis_only b64
+for TRY in 1 2; do
+  ACME_RESPONSE=$("${ACME_CMD[@]}" 2>&1 | tee /dev/fd/5; exit ${PIPESTATUS[0]})
+  SUCCESS="$?"
+  [[ ${SUCCESS} -ne 0 && ${TRY} -eq 1 ]] && is_custom_acme_server && acme_account_lost "${ACME_RESPONSE}" && acme_sh_register && continue
+  break
+done
 
 case "$SUCCESS" in
   0)
     log_f "Deploying certificate ${CERT}..."
-    if verify_hash_match ${TMP_FULLCHAIN} ${KEY}; then
+    if verify_hash_match ${TMP_FULLCHAIN} ${TYPE_KEY}; then
       RETURN=0
       if [[ -f ${CERT} ]]; then
         RETURN=1
       fi
+      cp ${TYPE_KEY} ${KEY}
+      chmod 600 ${KEY}
       mv -f ${TMP_FULLCHAIN} ${CERT}
       rm -f ${TMP_CERT}
       echo -n ${CERT_DOMAINS[*]} > ${DOMAINS_FILE}
+      remember_certificate ${ACME_BASE}/${CERT_DOMAIN} ${CERT}
       log_f "Certificate successfully obtained via DNS challenge"
       exit ${RETURN}
     else

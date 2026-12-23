@@ -8,12 +8,8 @@ log_f() {
   elif [[ ${2} != "redis_only" ]]; then
     echo "$(date) - ${1}"
   fi
-  if [[ ${3} == "b64" ]]; then
-    ${REDIS_CMDLINE} LPUSH ACME_LOG "{\"time\":\"$(date +%s)\",\"message\":\"base64,$(printf '%s' "${MAILCOW_HOSTNAME} - ${1}")\"}" > /dev/null
-  else
-    ${REDIS_CMDLINE} LPUSH ACME_LOG "{\"time\":\"$(date +%s)\",\"message\":\"$(printf '%s' "${MAILCOW_HOSTNAME} - ${1}" | \
-      tr '%&;$"[]{}-\r\n' ' ')\"}" > /dev/null
-  fi
+  ${REDIS_CMDLINE} LPUSH ACME_LOG "{\"time\":\"$(date +%s)\",\"message\":\"$(printf '%s' "${MAILCOW_HOSTNAME} - ${1}" | \
+    tr '%&;$"[]{}-\r\n' ' ')\"}" > /dev/null
 }
 
 verify_email(){
@@ -67,12 +63,15 @@ get_ipv6(){
 
 check_domain(){
     DOMAIN=$1
-    A_DOMAIN=$(dig A ${DOMAIN} +short | tail -n 1)
-    AAAA_DOMAIN=$(dig AAAA ${DOMAIN} +short | tail -n 1)
+    # Collect all addresses (skip CNAME targets), prefer the one matching this server, else keep the last one
+    A_DOMAIN=$(dig A ${DOMAIN} +short | grep -E "^([0-9]{1,3}\.){3}[0-9]{1,3}$")
+    AAAA_DOMAIN=$(dig AAAA ${DOMAIN} +short | grep "^\([0-9a-fA-F]\{0,4\}:\)\{1,7\}[0-9a-fA-F]\{0,4\}$")
+    A_DOMAIN=$(echo "${A_DOMAIN}" | grep -Fx "${IPV4:-ERR}" || echo "${A_DOMAIN}" | tail -n 1)
+    AAAA_DOMAIN=$(for IP in ${AAAA_DOMAIN}; do expand ${IP}; done | grep -Fx "$(expand ${IPV6:-"0000:0000:0000:0000:0000:0000:0000:0000"})" || echo "${AAAA_DOMAIN}" | tail -n 1)
     # Hard-fail on CAA errors for MAILCOW_HOSTNAME
     PARENT_DOMAIN=$(echo ${DOMAIN} | cut -d. -f2-)
     CAAS=( $(dig CAA ${PARENT_DOMAIN} +short | sed -n 's/\d issue "\(.*\)"/\1/p') )
-    if [[ ! -z ${CAAS} ]]; then
+    if [[ ! -z ${CAAS} ]] && ! is_custom_acme_server; then
       if [[ ${CAAS[@]} =~ "letsencrypt.org" ]]; then
         log_f "Validated CAA for parent domain ${PARENT_DOMAIN}"
       else
@@ -84,10 +83,6 @@ check_domain(){
     if [[ ${ACME_DNS_CHALLENGE} == "y" ]]; then
       log_f "ACME_DNS_CHALLENGE=y - skipping IP and HTTP validation for ${DOMAIN}"
       return 0
-    fi
-    # Check if CNAME without v6 enabled target
-    if [[ ! -z ${AAAA_DOMAIN} ]] && [[ -z $(echo ${AAAA_DOMAIN} | grep "^\([0-9a-fA-F]\{0,4\}:\)\{1,7\}[0-9a-fA-F]\{0,4\}$") ]]; then
-      AAAA_DOMAIN=
     fi
     if [[ ! -z ${AAAA_DOMAIN} ]]; then
       log_f "Found AAAA record for ${DOMAIN}: ${AAAA_DOMAIN} - skipping A record check"
@@ -163,4 +158,247 @@ is_covered_by_wildcard() {
   fi
 
   return 1  # Not covered
+}
+
+# Certificate with an EC key
+is_ec_cert(){
+  openssl x509 -in "${1}" -noout -text 2>/dev/null | grep -q 'id-ecPublicKey'
+}
+
+# Private key with an EC key
+is_ec_key(){
+  openssl pkey -in "${1}" -pubout -outform DER 2>/dev/null | openssl asn1parse -inform DER 2>/dev/null | grep -q 'id-ecPublicKey'
+}
+
+# Key type of the certificates: ACME_KEY_TYPE, otherwise the type of the current certificate, without one the type
+# the ACME client used before ACME_KEY_TYPE existed (DNS-01 EC, HTTP-01 RSA)
+acme_key_type(){
+  case "${ACME_KEY_TYPE,,}" in
+    rsa) echo rsa ;;
+    ecdsa|ec) echo ecdsa ;;
+    *)
+      if [[ -s ${ACME_BASE}/cert.pem ]] && ! cmp -s ${ACME_BASE}/cert.pem /var/lib/ssl-example/cert.pem; then
+        is_ec_cert ${ACME_BASE}/cert.pem && echo ecdsa || echo rsa
+      elif [[ ${ACME_DNS_CHALLENGE} == "y" ]]; then
+        echo ecdsa
+      else
+        echo rsa
+      fi
+      ;;
+  esac
+}
+
+# Shared key of a type, every certificate folder starts with it
+shared_key(){
+  if [[ ${1} == "ecdsa" ]]; then
+    echo ${ACME_BASE}/acme/ecdsa-key.pem
+  else
+    echo ${ACME_BASE}/acme/key.pem
+  fi
+}
+
+# Keys of a certificate folder for both types; they are never replaced, so TLSA records stay valid when the type
+# changes. The key of an existing certificate is kept, e.g. the EC key acme.sh created for DNS-01.
+prepare_cert_keys(){
+  local TYPE
+  if [[ -s ${1}/key.pem ]]; then
+    TYPE=rsa
+    is_ec_key "${1}/key.pem" && TYPE=ecdsa
+    [[ -s ${1}/${TYPE}-key.pem ]] || cp "${1}/key.pem" "${1}/${TYPE}-key.pem"
+  fi
+  for TYPE in rsa ecdsa; do
+    [[ -s ${1}/${TYPE}-key.pem ]] || cp "$(shared_key ${TYPE})" "${1}/${TYPE}-key.pem"
+    chmod 600 "${1}/${TYPE}-key.pem"
+  done
+}
+
+# TLSA record (3 1 1) of a key
+key_tlsa(){
+  echo "3 1 1 $(openssl pkey -in "${1}" -pubout -outform DER 2>/dev/null | openssl dgst -sha256 -r | cut -d ' ' -f 1)"
+}
+
+# TLSA records of both keys of the server certificate for the DNS check; $1 = folder
+set_tlsa_records(){
+  local TYPE
+  ${REDIS_CMDLINE} DEL ACME_TLSA > /dev/null
+  for TYPE in rsa ecdsa; do
+    [[ -s ${1}/${TYPE}-key.pem ]] && ${REDIS_CMDLINE} HSET ACME_TLSA ${TYPE} "$(key_tlsa "${1}/${TYPE}-key.pem")" > /dev/null
+  done
+  return 0
+}
+
+# Serial of the certificate a service presents; $1 = host:port, $2 = STARTTLS protocol
+get_cert_serial(){
+  echo | openssl s_client -connect ${1} -starttls ${2} 2>/dev/null | openssl x509 -inform pem -noout -serial 2>/dev/null | cut -d "=" -f 2
+}
+
+# A serial could be read; its length depends on the CA
+valid_cert_serial(){
+  [[ ${1} =~ ^[0-9A-Fa-f]+$ ]]
+}
+
+LE_DIRECTORY=https://acme-v02.api.letsencrypt.org/directory
+LE_STAGING_DIRECTORY=https://acme-staging-v02.api.letsencrypt.org/directory
+
+# Directory URL of the configured certificate authority
+acme_server(){
+  if [[ "${LE_STAGING}" =~ ^([yY][eE][sS]|[yY])+$ ]]; then
+    echo ${LE_STAGING_DIRECTORY}
+  elif [[ -n "${DIRECTORY_URL}" ]]; then
+    echo "${DIRECTORY_URL}"
+  else
+    echo ${LE_DIRECTORY}
+  fi
+}
+
+# An ACME service other than Let's Encrypt
+is_custom_acme_server(){
+  [[ "$(acme_server)" != "${LE_DIRECTORY}" && "$(acme_server)" != "${LE_STAGING_DIRECTORY}" ]]
+}
+
+# Unix time of the start or the end of a certificate; $1 = certificate, $2 = startdate or enddate
+cert_date(){
+  date -u -d "$(openssl x509 -in "${1}" -noout -${2} -dateopt iso_8601 | cut -d= -f2 | tr -d 'Z')" +%s
+}
+
+# Seconds before its end when a certificate is renewed: a third of its lifetime, at most 30 days
+renew_before(){
+  local BEFORE=$(( ($(cert_date "${1}" enddate) - $(cert_date "${1}" startdate)) / 3 ))
+  [[ ${BEFORE} -gt 2592000 ]] && BEFORE=2592000
+  echo ${BEFORE}
+}
+
+# Whether a certificate comes from the configured ACME service; $1 = folder
+# Certificates from before this record count as from the configured service, they are replaced when due
+from_acme_server(){
+  [[ -f ${1}/acme-server ]] || acme_server > "${1}/acme-server"
+  [[ "$(cat "${1}/acme-server")" == "$(acme_server)" ]]
+}
+
+# Issuer of a certificate in the format of RFC 2253, which does not change with the version of OpenSSL
+cert_issuer(){
+  openssl x509 -in "${1}" -noout -issuer -nameopt RFC2253
+}
+
+# Records the ACME service and the issuer of a new certificate; $1 = folder, $2 = certificate
+remember_certificate(){
+  acme_server > "${1}/acme-server"
+  local ISSUER="$(cert_issuer "${2}")"
+  touch ${ACME_BASE}/acme/issuers
+  grep -qxF "${ISSUER}" ${ACME_BASE}/acme/issuers || echo "${ISSUER}" >> ${ACME_BASE}/acme/issuers
+}
+
+# Issuer of certificates that mailcow requested itself, others are left alone; $1 = output of cert_issuer
+is_own_issuer(){
+  [[ ${1} == *"Let's Encrypt"* || ${1} == *"mailcow"* || ${1} == *"Fake LE Intermediate"* ]] || grep -qxF "${1}" ${ACME_BASE}/acme/issuers 2>/dev/null
+}
+
+# Server certificate that mailcow requested before issuers were recorded: a copy of the certificate of one of its folders
+issued_by_acme_client(){
+  local DIR
+  for DIR in ${ACME_BASE}/*/; do
+    [[ -f ${DIR}domains ]] && cmp -s "${1}" "${DIR}cert.pem" && return 0
+  done
+  return 1
+}
+
+# CA certificate of an own ACME service (mailcow UI or /etc/acme/ca.pem), trusted next to the system CAs
+install_acme_ca(){
+  is_custom_acme_server || return 0
+  local PEM="${ACME_CA_CERT}"
+  if [[ -z "${PEM}" && -s /etc/acme/ca.pem ]]; then
+    PEM="$(cat /etc/acme/ca.pem)"
+  fi
+  [[ -z "${PEM}" ]] && return 0
+  { cat /etc/ssl/certs/ca-certificates.crt; echo; printf '%s\n' "${PEM}"; } > /tmp/acme-ca-bundle.pem
+  export SSL_CERT_FILE=/tmp/acme-ca-bundle.pem CURL_CA_BUNDLE=/tmp/acme-ca-bundle.pem
+  log_f "Trusting the CA certificate of the ACME service"
+}
+
+write_key(){
+  local FILE=${1}; shift
+  rm -f "${FILE}.tmp"
+  (umask 077; "$@" > "${FILE}.tmp" 2> /dev/null) && [[ -s "${FILE}.tmp" ]] && mv -f "${FILE}.tmp" "${FILE}"
+}
+
+# acme.sh with the home of mailcow; it signs the CSRs of mailcow in csr/, as it ignores a CSR when the folder of the
+# certificate holds a key, like the folders of DNS-01 certificates from before ACME_KEY_TYPE
+acme_sh(){
+  local WORK_HOME=${ACME_SH_CONFIG_HOME:-/var/lib/acme/acme-sh}
+  mkdir -p "${WORK_HOME}/csr"
+  "${ACME_SH_BIN:-/opt/acme.sh/acme.sh}" --home "${WORK_HOME}" --config-home "${WORK_HOME}" --cert-home "${WORK_HOME}/csr" "$@"
+}
+
+# $1 = output of acme.sh: the ACME service does not know the account any more (e.g. a CA that was reset), so the next
+# acme_sh_register creates it again
+acme_account_lost(){
+  [[ "${1}" == *accountDoesNotExist* ]] || return 1
+  log_f "The ACME service $(acme_server) does not know the account any more, registering it again"
+  rm -f "$(acme_sh_marker)"
+}
+
+# Subject of a CSR for acme.sh, $1 = first name: without a common name acme.sh orders a single name twice.
+# A common name holds at most 64 characters.
+csr_subject(){
+  if [[ ${#1} -le 64 ]]; then
+    echo "/CN=${1}"
+  else
+    echo "/"
+  fi
+}
+
+# The directory of an own ACME service answers; logs the error otherwise instead of the retries of acme.sh. Answers and
+# errors of the service only go to the container log, the address is set in the mailcow UI.
+check_acme_server(){
+  local ERROR
+  if ! ERROR=$(curl -sS --max-time 15 -o /dev/null "$(acme_server)" 2>&1); then
+    log_f "Cannot reach the ACME service $(acme_server), the log of the acme container shows why"
+    echo "${ERROR}"
+    return 1
+  fi
+}
+
+# Account of acme.sh at an own ACME service, with external account binding if set; registered once per service and key ID
+acme_sh_marker(){
+  echo ${ACME_SH_CONFIG_HOME:-/var/lib/acme/acme-sh}/registered-$(printf '%s %s' "$(acme_server)" "${ACME_EAB_KID}" | sha256sum | cut -c1-16)
+}
+
+acme_sh_register(){
+  local MARKER=$(acme_sh_marker)
+  [[ -f ${MARKER} ]] && return 0
+  local ARGS=(--register-account --server "$(acme_server)")
+  if [[ -n "${ACME_ACCOUNT_EMAIL}" && "${ACME_ACCOUNT_EMAIL}" != "me@example.com" ]]; then
+    ARGS+=(-m "${ACME_ACCOUNT_EMAIL}")
+  fi
+  if [[ -n "${ACME_EAB_KID}" && -n "${ACME_EAB_HMAC_KEY}" ]]; then
+    ARGS+=(--eab-kid "${ACME_EAB_KID}" --eab-hmac-key "${ACME_EAB_HMAC_KEY}")
+  fi
+  log_f "Registering the acme.sh account at $(acme_server)"
+  local RESPONSE
+  if ! RESPONSE=$(acme_sh "${ARGS[@]}" 2>&1); then
+    log_f "Failed to register the acme.sh account, the log of the acme container shows why"
+    echo "${RESPONSE}"
+    return 1
+  fi
+  mkdir -p "$(dirname ${MARKER})"
+  touch ${MARKER}
+}
+
+# Seconds until the first short-lived certificate in use is due for renewal, read by mailcow-pm (next_run_file in
+# mailcow-pm.json). Certificates that are renewed 2 days or more before their end (a lifetime from 6 days) wait for the
+# daily run.
+write_next_run(){
+  local NOW=$(date +%s) NEXT= NAME CERT BEFORE DUE
+  for NAME in "${@}"; do
+    CERT=${ACME_BASE}/${NAME}/cert.pem
+    [[ -f ${CERT} ]] || continue
+    BEFORE=$(renew_before "${CERT}")
+    [[ ${BEFORE} -ge 172800 ]] && continue
+    DUE=$(( $(cert_date "${CERT}" enddate) - BEFORE - NOW ))
+    if [[ -z ${NEXT} || ${DUE} -lt ${NEXT} ]]; then
+      NEXT=${DUE}
+    fi
+  done
+  [[ -n ${NEXT} ]] && echo ${NEXT} > /tmp/acme-next-run
+  return 0
 }

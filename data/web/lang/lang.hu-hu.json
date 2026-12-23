@@ -776,7 +776,6 @@
         "bcc_saved": "BCC térkép bejegyzés mentve",
         "cors_headers_edited": "A CORS beállítások mentve",
         "custom_login_modified": "A bejelentkezési testreszabás sikeresen mentve",
-        "domain_add_dkim_available": "Egy DKIM kulcs már létezett",
         "dkim_duplicated": "A DKIM kulcs a(z) %s tartományhoz sikeresen átmásolva a(z) %s tartományba",
         "domain_footer_modified": "A(z) %s tartományi lábléc módosításai mentve",
         "f2b_banlist_refreshed": "A tiltólista azonosítója sikeresen frissítve.",
@@ -1004,6 +1003,7 @@
     },
     "warning": {
         "cannot_delete_self": "Bejelentkezett felhasználó nem törölhető.",
+        "domain_add_dkim_available": "Egy DKIM kulcs már létezett",
         "ip_invalid": "Érvénytelen IP cím átugorva: %s",
         "no_active_admin": "Utolsó aktív admin felhasználó nem deaktiválható.",
         "quota_exceeded_scope": "Domain kvóta átlépve: csak korlátok nélküli postafiókok hozhatók létre ebben a domain-ben.",
@@ -1055,8 +1055,7 @@
         "dns_records_docs": "Kérjük, konzultáljon a <a target=\"_blank\" href=\"https://docs.mailcow.email/getstarted/prerequisite-dns\">dokumentációval</a> is.",
         "dns_records_name": "Név",
         "dns_records_status": "Jelenlegi állapot",
-        "dns_records_type": "Típus",
-        "optional": "Ez a rekord opcionális."
+        "dns_records_type": "Típus"
     },
     "add": {
         "username": "Felhasználónév",
