@@ -5392,6 +5392,12 @@ function mailbox($_action, $_type, $_data = null, $_extra = null) {
                 'msg' => 'Could not move mail storage to garbage collector: ' . $maildir_gc['msg']
               );
             }
+            $stmt = $pdo->prepare("SELECT `alias_domain` FROM `alias_domain` WHERE `target_domain` = :domain");
+            $stmt->execute(array(':domain' => $domain));
+            $alias_domains = $stmt->fetchAll(PDO::FETCH_COLUMN);
+            if (!empty($alias_domains)) {
+              mailbox('delete', 'alias_domain', array('alias_domain' => $alias_domains));
+            }
             $stmt = $pdo->prepare("DELETE FROM `domain` WHERE `domain` = :domain");
             $stmt->execute(array(
               ':domain' => $domain,
@@ -5614,7 +5620,7 @@ function mailbox($_action, $_type, $_data = null, $_extra = null) {
             try {
               $dkim_removed = dkim_delete_key($alias_domain);
               $redis->hDel('DOMAIN_MAP', $alias_domain);
-              $redis->hDel('RL_VALUE', $domain);
+              $redis->hDel('RL_VALUE', $alias_domain);
             }
             catch (RedisException $e) {
               $_SESSION['return'][] = array(
