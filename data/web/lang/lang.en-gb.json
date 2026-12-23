@@ -886,6 +886,7 @@
         "tlsa_active": "Active",
         "tlsa_active_info": "The server presents this key now. With DANE, this record must be set.",
         "tlsa_dane_fails": "DANE fails, senders with DANE do not deliver.",
+        "tlsa_lookup_failed": "The TLSA records could not be looked up in DNS.",
         "tlsa_standby": "For switching",
         "tlsa_standby_info": "For switching the key type. Set in addition, DANE stays valid when switching."
     },

@@ -886,6 +886,7 @@
         "tlsa_active": "Aktiv",
         "tlsa_active_info": "Der Server liefert diesen Schlüssel gerade aus. Mit DANE muss dieser Eintrag gesetzt sein.",
         "tlsa_dane_fails": "DANE schlägt fehl, Absender mit DANE stellen nicht zu.",
+        "tlsa_lookup_failed": "Die TLSA-Records konnten nicht im DNS abgefragt werden.",
         "tlsa_standby": "Für Wechsel",
         "tlsa_standby_info": "Für einen Wechsel des Schlüsseltyps. Zusätzlich gesetzt, bleibt DANE beim Wechsel gültig."
     },

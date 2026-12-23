@@ -820,6 +820,106 @@ function generate_tlsa_digest($hostname, $port, $starttls = null) {
     return 'Error: Cannot read peer certificate';
   }
 }
+// TLSA records of $name as "usage selector matching data", an empty array without records, false if the lookup failed.
+// Not dns_get_record(): in raw mode it always sends an ANY query too, and with servers that refuse or drop ANY (RFC 8482) the whole call fails.
+function dns_get_tlsa($name) {
+  $qname = '';
+  foreach (explode('.', rtrim($name, '.')) as $label) {
+    if ($label === '' || strlen($label) > 63) {
+      return false;
+    }
+    $qname .= chr(strlen($label)) . $label;
+  }
+  $id = random_int(0, 0xffff);
+  // header with recursion desired, one question: TLSA (52), class IN
+  $query = pack('nnnnnn', $id, 0x0100, 1, 0, 0, 0) . $qname . "\0" . pack('nn', 52, 1);
+  $nameservers = array();
+  foreach ((array)@file('/etc/resolv.conf', FILE_IGNORE_NEW_LINES) as $line) {
+    if (preg_match('/^\s*nameserver\s+(\S+)/', $line, $matches) && filter_var($matches[1], FILTER_VALIDATE_IP)) {
+      $nameservers[] = $matches[1];
+    }
+  }
+  $ask = function($transport, $nameserver) use ($query) {
+    $host = filter_var($nameserver, FILTER_VALIDATE_IP, FILTER_FLAG_IPV6) ? '[' . $nameserver . ']' : $nameserver;
+    $socket = @stream_socket_client($transport . '://' . $host . ':53', $errno, $errstr, 3);
+    if (!$socket) {
+      return false;
+    }
+    stream_set_timeout($socket, 3);
+    if ($transport == 'udp') {
+      fwrite($socket, $query);
+      $response = fread($socket, 65535);
+    }
+    else {
+      // over TCP each message has a length prefix
+      fwrite($socket, pack('n', strlen($query)) . $query);
+      $length = stream_get_contents($socket, 2);
+      $response = strlen($length) == 2 ? stream_get_contents($socket, unpack('n', $length)[1]) : false;
+    }
+    fclose($socket);
+    return $response;
+  };
+  // offset after the (possibly compressed) name at $offset, false if it runs past the end
+  $skip_name = function($response, $offset) {
+    while ($offset < strlen($response)) {
+      $length = ord($response[$offset]);
+      if ($length == 0) {
+        return $offset + 1;
+      }
+      if (($length & 0xc0) == 0xc0) {
+        return $offset + 2;
+      }
+      $offset += $length + 1;
+    }
+    return false;
+  };
+  foreach ($nameservers as $nameserver) {
+    $response = $ask('udp', $nameserver);
+    // truncated: ask again over TCP
+    if ($response !== false && strlen($response) >= 12 && (unpack('n', substr($response, 2, 2))[1] & 0x0200)) {
+      $response = $ask('tcp', $nameserver);
+    }
+    if ($response === false || strlen($response) < 12) {
+      continue;
+    }
+    $header = unpack('nid/nflags/nqdcount/nancount', substr($response, 0, 8));
+    if ($header['id'] != $id || !($header['flags'] & 0x8000)) {
+      continue;
+    }
+    $rcode = $header['flags'] & 0x000f;
+    if ($rcode == 3) {
+      // NXDOMAIN
+      return array();
+    }
+    if ($rcode != 0) {
+      continue;
+    }
+    $offset = 12;
+    for ($i = 0; $i < $header['qdcount'] && $offset !== false; $i++) {
+      $offset = $skip_name($response, $offset);
+      $offset = $offset === false ? false : $offset + 4;
+    }
+    $records = array();
+    for ($i = 0; $i < $header['ancount'] && $offset !== false; $i++) {
+      $offset = $skip_name($response, $offset);
+      if ($offset === false || $offset + 10 > strlen($response)) {
+        $offset = false;
+        break;
+      }
+      $answer = unpack('ntype/nclass/Nttl/nlength', substr($response, $offset, 10));
+      $data = substr($response, $offset + 10, $answer['length']);
+      $offset += 10 + $answer['length'];
+      // other types in the answer, e.g. a CNAME on the way, are skipped
+      if ($answer['type'] == 52 && strlen($data) == $answer['length'] && strlen($data) > 3) {
+        $records[] = ord($data[0]) . ' ' . ord($data[1]) . ' ' . ord($data[2]) . ' ' . bin2hex(substr($data, 3));
+      }
+    }
+    if ($offset !== false) {
+      return $records;
+    }
+  }
+  return false;
+}
 function alertbox_log_parser($_data) {
   global $lang;
   if (isset($_data['return'])) {
