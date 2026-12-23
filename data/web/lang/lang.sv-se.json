@@ -1442,7 +1442,6 @@
         "deleted_syncjob": "Synkroniseringsjobbet med ID %s har tagits bort",
         "deleted_syncjobs": "Synkroniseringsjobben: %s har tagits bort",
         "dkim_added": "DKIM-nyckeln %s har sparats",
-        "domain_add_dkim_available": "En DKIM-nyckel fanns redan",
         "dkim_duplicated": "DKIM-nyckeln för domänen %s har kopierats till %s",
         "dkim_removed": "DKIM-nyckeln %s har tagits bort",
         "domain_added": "Domänen %s har lagts till",
