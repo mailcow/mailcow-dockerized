@@ -5614,7 +5614,8 @@ paths:
         deleted too. The DKIM key is kept.
 
 
-        Messages: `domain_removed`; error `domain_not_empty`.
+        Messages: `alias_domain_removed` for each alias domain,
+        `domain_removed`; error `domain_not_empty`.
       operationId: deleteDomain
       tags:
         - Domains
@@ -8982,8 +8983,8 @@ paths:
     post:
       summary: Delete alias domains
       description: >-
-        Deletes alias domains with their aliases, spam aliases and BCC maps.
-        The rate limit is kept.
+        Deletes alias domains with their aliases, spam aliases, BCC maps and
+        rate limit.
 
 
         Messages: `alias_domain_removed`; error `domain_invalid`.
