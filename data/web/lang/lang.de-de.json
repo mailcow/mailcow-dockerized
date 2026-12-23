@@ -717,6 +717,7 @@
         "quota_not_0_not_numeric": "Speicherplatz muss numerisch und >= 0 sein",
         "recipient_map_entry_exists": "Eine Empfängerumschreibung für Objekt \"%s\" existiert bereits",
         "recovery_email_failed": "E-Mail zur Wiederherstellung konnte nicht gesendet werden. Bitte wenden Sie sich an Ihren Administrator.",
+        "recovery_email_invalid": "Die E-Mail zur Passwortwiederherstellung ist ungültig",
         "redis_error": "Redis Fehler: %s",
         "refresh_login_failed": "Die Sitzung konnte nicht verlängert werden. Bitte melden Sie sich erneut an.",
         "relayhost_invalid": "Map-Eintrag %s ist ungültig",

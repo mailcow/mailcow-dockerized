@@ -602,7 +602,7 @@ components:
           description: Hash of the template the settings came from, cleared by manual changes
         recovery_email:
           type: string
-          description: Address for password reset mails (present after it was set)
+          description: Address for password reset mails, empty or missing if not set
         template:
           type: string
           description: Name of the template the mailbox was created from (if any)
@@ -735,6 +735,9 @@ components:
             - ldap
           default: mailcow
           description: Login source; an external one only if it is the configured identity provider, else mailcow
+        pw_recovery_email:
+          type: string
+          description: Address for password reset mails (authsource mailcow only)
         password:
           type: string
           format: password
@@ -4947,7 +4950,7 @@ paths:
 
         Messages: `mailbox_added`; errors `object_exists`, `domain_not_found`,
         `password_complexity`, `max_mailbox_exceeded`,
-        `mailbox_quota_exceeded`.
+        `mailbox_quota_exceeded`, `recovery_email_invalid`.
       requestBody:
         required: true
         content:
@@ -6786,7 +6789,7 @@ paths:
 
         Messages: `mailbox_modified`; errors `mailbox_quota_exceeded`,
         `password_complexity`, `sender_acl_invalid`,
-        `extended_sender_acl_denied`.
+        `extended_sender_acl_denied`, `recovery_email_invalid`.
       requestBody:
         required: true
         content:

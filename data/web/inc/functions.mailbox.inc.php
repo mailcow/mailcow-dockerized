@@ -960,6 +960,15 @@ function mailbox($_action, $_type, $_data = null, $_extra = null) {
           if ($authsource == 'generic-oidc'){
             $force_tfa = 0;
           }
+          $pw_recovery_email = (isset($_data['pw_recovery_email']) && $authsource == 'mailcow') ? $_data['pw_recovery_email'] : '';
+          if ($pw_recovery_email !== '' && !filter_var($pw_recovery_email, FILTER_VALIDATE_EMAIL)) {
+            $_SESSION['return'][] = array(
+              'type' => 'danger',
+              'log' => array(__FUNCTION__, $_action, $_type, $_data_log, $_attr),
+              'msg' => 'recovery_email_invalid'
+            );
+            return false;
+          }
           $mailbox_attrs = json_encode(
             array(
               'force_pw_update' => strval($force_pw_update),
@@ -979,7 +988,8 @@ function mailbox($_action, $_type, $_data = null, $_extra = null) {
               'mailbox_format' => strval($MAILBOX_DEFAULT_ATTRIBUTES['mailbox_format']),
               'quarantine_notification' => strval($quarantine_notification),
               'quarantine_category' => strval($quarantine_category),
-              'attribute_hash' => $attribute_hash
+              'attribute_hash' => $attribute_hash,
+              'recovery_email' => $pw_recovery_email
             )
           );
           if (!is_valid_domain_name($domain)) {
@@ -2860,6 +2870,14 @@ function mailbox($_action, $_type, $_data = null, $_extra = null) {
                 'type' => 'danger',
                 'log' => array(__FUNCTION__, $_action, $_type, $_data_log, $_attr),
                 'msg' => 'access_denied'
+              );
+              continue;
+            }
+            if (isset($_data['pw_recovery_email']) && $authsource == 'mailcow' && $pw_recovery_email !== '' && !filter_var($pw_recovery_email, FILTER_VALIDATE_EMAIL)) {
+              $_SESSION['return'][] = array(
+                'type' => 'danger',
+                'log' => array(__FUNCTION__, $_action, $_type, $_data_log, $_attr),
+                'msg' => 'recovery_email_invalid'
               );
               continue;
             }
