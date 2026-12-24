@@ -51,11 +51,11 @@ if (isset($_SERVER['PHP_AUTH_USER']) && trim((string)$_SERVER['PHP_AUTH_USER']) 
   }
 }
 
-if (strpos($data, 'autodiscover/outlook/responseschema') !== false && $autodiscover_config['autodiscoverType'] == 'activesync') {
+if (str_contains($data, 'autodiscover/outlook/responseschema') && $autodiscover_config['autodiscoverType'] == 'activesync') {
   $autodiscover_config['autodiscoverType'] = 'imap';
   if ($autodiscover_config['useEASforOutlook'] == 'yes' &&
     // Office for macOS does not support EAS
-    strpos($_SERVER['HTTP_USER_AGENT'], 'Mac') === false &&
+    !str_contains($_SERVER['HTTP_USER_AGENT'], 'Mac') &&
     // Outlook 2013 (version 15) or higher
     preg_match('/(Outlook|Office).+1[5-9]\./', $_SERVER['HTTP_USER_AGENT'])
   ) {

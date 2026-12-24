@@ -266,11 +266,11 @@ function recipient_map($_action, $_data = null, $attr = null) {
   switch ($_action) {
     case 'add':
       $old_dest = strtolower(trim($_data['recipient_map_old']));
-      if (substr($old_dest, 0, 1) == '@') {
+      if (str_starts_with($old_dest, '@')) {
         $old_dest = substr($old_dest, 1);
       }
       $new_dest = strtolower(trim($_data['recipient_map_new']));
-      if (substr($new_dest, 0, 1) == '@') {
+      if (str_starts_with($new_dest, '@')) {
         $new_dest = substr($new_dest, 1);
       }
       $active = intval($_data['active']);
@@ -334,10 +334,10 @@ function recipient_map($_action, $_data = null, $attr = null) {
           $active = (isset($_data['active'])) ? intval($_data['active']) : $is_now['active'];
           $new_dest = (!empty($_data['recipient_map_new'])) ? $_data['recipient_map_new'] : $is_now['recipient_map_new'];
           $old_dest = (!empty($_data['recipient_map_old'])) ? $_data['recipient_map_old'] : $is_now['recipient_map_old'];
-          if (substr($new_dest, 0, 1) == '@') {
+          if (str_starts_with($new_dest, '@')) {
             $new_dest = substr($new_dest, 1);
           }
-          if (substr($old_dest, 0, 1) == '@') {
+          if (str_starts_with($old_dest, '@')) {
             $old_dest = substr($old_dest, 1);
           }
         }

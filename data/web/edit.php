@@ -193,10 +193,10 @@ if (isset($_SESSION['mailcow_cc_role'])) {
       $_SESSION['mailcow_cc_role'] == "admin") {
         $map = intval($_GET["recipient_map"]);
         $result = recipient_map('details', $map);
-        if (substr($result['recipient_map_old'], 0, 1) == '@') {
+        if (str_starts_with($result['recipient_map_old'], '@')) {
           $result['recipient_map_old'] = substr($result['recipient_map_old'], 1);
         }
-        if (substr($result['recipient_map_new'], 0, 1) == '@') {
+        if (str_starts_with($result['recipient_map_new'], '@')) {
           $result['recipient_map_new'] = substr($result['recipient_map_new'], 1);
         }
         $template = 'edit/recipient_map.twig';

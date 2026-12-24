@@ -1247,7 +1247,7 @@ function is_valid_domain_name($domain_name, $options = array()) {
 
   if (isset($options['allow_wildcard']) && $options['allow_wildcard'] == true) {
     // Remove '*.' if wildcard subdomains are allowed
-    if (strpos($domain_name, '*.') === 0) {
+    if (str_starts_with($domain_name, '*.')) {
       $domain_name = substr($domain_name, 2);
     }
   }
@@ -3576,9 +3576,9 @@ function protect_route($allowed_roles = ['admin', 'domainadmin', 'user'], $redir
       // Send a deep link to the login page for its area instead of the user login at /,
       // e.g. /admin/dashboard -> /admin rather than /
       $request_uri = isset($_SERVER['REQUEST_URI']) ? $_SERVER['REQUEST_URI'] : '/';
-      if (strpos($request_uri, '/admin/') === 0) {
+      if (str_starts_with($request_uri, '/admin/')) {
         header('Location: /admin');
-      } elseif (strpos($request_uri, '/domainadmin/') === 0) {
+      } elseif (str_starts_with($request_uri, '/domainadmin/')) {
         header('Location: /domainadmin');
       } else {
         header('Location: /');
@@ -3867,7 +3867,7 @@ function getGUID() {
 function cleanupJS($ignore = '', $folder = '/tmp/*.js') {
   $now = time();
   foreach (glob($folder) as $filename) {
-    if(strpos($filename, $ignore) !== false) {
+    if(str_contains($filename, $ignore)) {
       continue;
     }
     if (is_file($filename)) {
@@ -3881,7 +3881,7 @@ function cleanupJS($ignore = '', $folder = '/tmp/*.js') {
 function cleanupCSS($ignore = '', $folder = '/tmp/*.css') {
   $now = time();
   foreach (glob($folder) as $filename) {
-    if(strpos($filename, $ignore) !== false) {
+    if(str_contains($filename, $ignore)) {
       continue;
     }
     if (is_file($filename)) {

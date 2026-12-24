@@ -1820,7 +1820,7 @@ function init_db_schema()
           $stmt = $pdo->query("SHOW COLUMNS FROM `" . $table . "` LIKE '" . $column . "'");
           $num_results = count($stmt->fetchAll(PDO::FETCH_ASSOC));
           if ($num_results == 0) {
-            if (strpos($type, 'AUTO_INCREMENT') !== false) {
+            if (str_contains($type, 'AUTO_INCREMENT')) {
               $type = $type . ' PRIMARY KEY ';
               // Adding an AUTO_INCREMENT key, need to drop primary keys first, if exists
               $stmt = $pdo->query("SHOW KEYS FROM `" . $table . "` WHERE Key_name = 'PRIMARY'");

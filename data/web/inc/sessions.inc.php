@@ -166,7 +166,7 @@ function session_check() {
   // Check if this is a POST request (form-encoded or JSON)
   $is_post_request = !empty($_POST) || (
     isset($_SERVER['CONTENT_TYPE']) &&
-    strpos($_SERVER['CONTENT_TYPE'], 'application/json') !== false
+    str_contains($_SERVER['CONTENT_TYPE'], 'application/json')
   );
 
   if ($is_post_request) {

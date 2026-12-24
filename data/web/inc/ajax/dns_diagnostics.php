@@ -97,7 +97,7 @@ if (isset($_SESSION['mailcow_cc_role']) && ($_SESSION['mailcow_cc_role'] == "adm
     // TLSA of the key the server presents and of the other key of the ACME certificates (switching the key type)
     $tlsa = generate_tlsa_digest($autodiscover_config['smtp']['server'], 25, 1);
     $tlsa_keys = array_filter((array)$redis->hGetAll('ACME_TLSA'), function($value) {
-      return is_string($value) && strpos($value, '3 1 1 ') === 0;
+      return is_string($value) && str_starts_with($value, '3 1 1 ');
     });
     $records[] = array(
       '_25._tcp.' . $autodiscover_config['smtp']['server'],
@@ -302,7 +302,7 @@ if (isset($_SESSION['mailcow_cc_role']) && ($_SESSION['mailcow_cc_role'] == "adm
     if (in_array($record[1], array('A', 'AAAA', 'PTR', 'TLSA'))) {
       $record['group'] = 0;
     }
-    elseif ($record[1] == 'SRV' || ($record[1] == 'CNAME' && strpos($record[0], 'mta-sts.') !== 0)) {
+    elseif ($record[1] == 'SRV' || ($record[1] == 'CNAME' && !str_starts_with($record[0], 'mta-sts.'))) {
       $record['group'] = 2;
     }
     else {
@@ -483,7 +483,7 @@ if (isset($_SESSION['mailcow_cc_role']) && ($_SESSION['mailcow_cc_role'] == "adm
     if (in_array($record[2], $links, true)) {
       $lines[] = sprintf('<div class="dns-line">%s</div>', str_replace('</a>', ' <i class="bi bi-box-arrow-up-right"></i></a>', $record[2]));
     }
-    elseif ($record[1] == 'TLSA' && strpos($record[2], '3 1 1 ') !== 0) {
+    elseif ($record[1] == 'TLSA' && !str_starts_with($record[2], '3 1 1 ')) {
       // the server could not be asked for its certificate
       $lines[] = sprintf('<div class="dns-line text-danger">%s</div>', htmlspecialchars($record[2]));
     }
@@ -524,7 +524,7 @@ if (isset($_SESSION['mailcow_cc_role']) && ($_SESSION['mailcow_cc_role'] == "adm
   // Already-absolute names, the SRV root target "." and IP addresses are left alone.
   $absolutize = function($host) {
     $host = trim($host);
-    if ($host === '' || $host === '.' || substr($host, -1) === '.' || filter_var($host, FILTER_VALIDATE_IP)) {
+    if ($host === '' || $host === '.' || str_ends_with($host, '.') || filter_var($host, FILTER_VALIDATE_IP)) {
       return $host;
     }
     return $host . '.';
@@ -532,7 +532,7 @@ if (isset($_SESSION['mailcow_cc_role']) && ($_SESSION['mailcow_cc_role'] == "adm
 
   $dns_data = sprintf("\$ORIGIN %s.\n", $domain);
   foreach ($records as $record) {
-    if ($domain == substr($record[0], -strlen($domain))) {
+    if (str_ends_with($record[0], $domain)) {
       $label = substr($record[0], 0, -strlen($domain)-1);
       $val = $record[2];
 

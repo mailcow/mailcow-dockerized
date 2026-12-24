@@ -19,7 +19,7 @@ function get_spf_allowed_hosts($check_domain, $expand_ipv6 = false) {
 			if ($qual == '+' || $qual == '?')
 				$mech = substr($mech, 1); // remove the qualifier
 			
-			if (strpos($mech, '=') !== FALSE) // handle a modifier
+			if (str_contains($mech, '=')) // handle a modifier
 			{
 				$mod = explode('=', $mech);
 				if ($mod[0] == 'redirect') // handle a redirect
@@ -33,12 +33,12 @@ function get_spf_allowed_hosts($check_domain, $expand_ipv6 = false) {
 				unset($cidr);
 				// reset domain to check_domain
 				$domain = $check_domain;
-				if (strpos($mech, ':') !== FALSE) // handle a domain specification
+				if (str_contains($mech, ':')) // handle a domain specification
 				{
 					$split = explode(':', $mech);
 					$mech = array_shift($split);
 					$domain = implode(':', $split);
-					if (strpos($domain, '/') !== FALSE) // remove CIDR specification
+					if (str_contains($domain, '/')) // remove CIDR specification
 					{
 						$split = explode('/', $domain);
 						$domain = $split[0];

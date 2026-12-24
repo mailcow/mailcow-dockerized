@@ -47,11 +47,11 @@ if (isset($_GET['app_password']) && ($_SESSION['acl']['app_passwds'] ?? '0') == 
   $app_password = true;
   $description .= ' with application password';
 
-  if (strpos($_SERVER['HTTP_USER_AGENT'], 'iPad') !== FALSE)
+  if (str_contains($_SERVER['HTTP_USER_AGENT'], 'iPad'))
       $platform = 'iPad';
-  elseif (strpos($_SERVER['HTTP_USER_AGENT'], 'iPhone') !== FALSE)
+  elseif (str_contains($_SERVER['HTTP_USER_AGENT'], 'iPhone'))
       $platform = 'iPhone';
-  elseif (strpos($_SERVER['HTTP_USER_AGENT'], 'Macintosh') !== FALSE)
+  elseif (str_contains($_SERVER['HTTP_USER_AGENT'], 'Macintosh'))
       $platform = 'Mac';
   else
       $platform = $_SERVER['HTTP_USER_AGENT'];
