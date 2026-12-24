@@ -147,7 +147,7 @@ class OAuthClient
         }
         $hex = bin2hex((string)inet_pton($ip));
         return ($hex[0] === '2' || $hex[0] === '3')
-            && substr($hex, 0, 4) !== '2002'
+            && !str_starts_with($hex, '2002')
             && !in_array(substr($hex, 0, 8), ['20010000', '20010db8'], true);
     }
 

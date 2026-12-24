@@ -1277,7 +1277,7 @@ function mailbox($_action, $_type, $_data = null, $_extra = null) {
           $mailbox_attributes = array('acl' => array());
           foreach ($mbox_template_data as $key => $value){
             switch (true) {
-              case (strpos($key, 'acl_') === 0 && $value != 0):
+              case (str_starts_with($key, 'acl_') && $value != 0):
                 array_push($mailbox_attributes['acl'], str_replace('acl_' , '', $key));
               break;
               default:
@@ -2932,7 +2932,7 @@ function mailbox($_action, $_type, $_data = null, $_extra = null) {
                   if (empty($extra_acl)) {
                     continue;
                   }
-                  if (substr($extra_acl, 0, 1) === "@") {
+                  if (str_starts_with($extra_acl, "@")) {
                     $extra_acl = ltrim($extra_acl, '@');
                   }
                   if (!filter_var($extra_acl, FILTER_VALIDATE_EMAIL) && !is_valid_domain_name($extra_acl)) {
@@ -3471,18 +3471,18 @@ function mailbox($_action, $_type, $_data = null, $_extra = null) {
           $mailbox_attributes = array('username' => $_data['username']);
           foreach ($mbox_template_data as $key => $value){
             switch (true) {
-              case (strpos($key, 'quarantine_') === 0):
+              case (str_starts_with($key, 'quarantine_')):
                 $quarantine_attributes[$key] = $value;
               break;
-              case (strpos($key, 'tls_') === 0):
+              case (str_starts_with($key, 'tls_')):
                 if ($value == null)
                   $value = 0;
                 $tls_attributes[$key] = $value;
               break;
-              case (strpos($key, 'rl_') === 0):
+              case (str_starts_with($key, 'rl_')):
                 $ratelimit_attributes[$key] = $value;
               break;
-              case (strpos($key, 'acl_') === 0 && $value != 0):
+              case (str_starts_with($key, 'acl_') && $value != 0):
                 array_push($acl_attributes['user_acl'], str_replace('acl_' , '', $key));
               break;
               default:
@@ -5019,7 +5019,7 @@ function mailbox($_action, $_type, $_data = null, $_extra = null) {
             foreach ($sender_acl_rows as $sender_acl_row) {
               $send_as = $sender_acl_row['send_as'];
               if ($_SESSION['mailcow_cc_role'] == 'domainadmin' && $send_as != '*') {
-                $in_scope = (substr($send_as, 0, 1) == '@')
+                $in_scope = (str_starts_with($send_as, '@'))
                   ? hasDomainAccess($_SESSION['mailcow_cc_username'], $_SESSION['mailcow_cc_role'], substr($send_as, 1))
                   : hasAliasObjectAccess($_SESSION['mailcow_cc_username'], $_SESSION['mailcow_cc_role'], $send_as);
                 if (!$in_scope) {

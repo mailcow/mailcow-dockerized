@@ -28,7 +28,7 @@ function getPresetFromFilePath($filePath, $lang_base) {
   $preset = Spyc::YAMLLoad($filePath);
   $preset = ['name' => basename($filePath, '.yml')] + $preset;
   /* get translated headlines */
-  if (isset($preset['headline']) && strpos($preset['headline'], 'lang.') === 0) {
+  if (isset($preset['headline']) && str_starts_with($preset['headline'], 'lang.')) {
     $langTextName = trim(substr($preset['headline'], 5));
     if (isset($lang[$lang_base][$langTextName])) {
       $preset['headline'] = $lang[$lang_base][$langTextName];

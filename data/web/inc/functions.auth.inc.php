@@ -636,9 +636,9 @@ function keycloak_mbox_login_rest($user, $pass, $extra = null){
   // validate mailcow_password
   $mailcow_password = $user_res['attributes']['mailcow_password'][0];
   // Keycloak returns binary LDAP attributes like userPassword Base64 encoded
-  if (substr($mailcow_password, 0, 1) != '{') {
+  if (!str_starts_with($mailcow_password, '{')) {
     $decoded_password = base64_decode($mailcow_password, true);
-    if ($decoded_password !== false && substr($decoded_password, 0, 1) == '{') {
+    if ($decoded_password !== false && str_starts_with($decoded_password, '{')) {
       $mailcow_password = $decoded_password;
     }
   }
