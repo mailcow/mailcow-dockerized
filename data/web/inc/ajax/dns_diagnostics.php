@@ -524,7 +524,7 @@ if (isset($_SESSION['mailcow_cc_role']) && ($_SESSION['mailcow_cc_role'] == "adm
   // Already-absolute names, the SRV root target "." and IP addresses are left alone.
   $absolutize = function($host) {
     $host = trim($host);
-    if ($host === '' || $host === '.' || substr($host, -1) === '.' || filter_var($host, FILTER_VALIDATE_IP)) {
+    if ($host === '' || $host === '.' || str_ends_with($host, '.') || filter_var($host, FILTER_VALIDATE_IP)) {
       return $host;
     }
     return $host . '.';
@@ -532,7 +532,7 @@ if (isset($_SESSION['mailcow_cc_role']) && ($_SESSION['mailcow_cc_role'] == "adm
 
   $dns_data = sprintf("\$ORIGIN %s.\n", $domain);
   foreach ($records as $record) {
-    if ($domain == substr($record[0], -strlen($domain))) {
+    if (str_ends_with($record[0], $domain)) {
       $label = substr($record[0], 0, -strlen($domain)-1);
       $val = $record[2];
 
