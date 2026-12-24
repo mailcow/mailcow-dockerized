@@ -1,5 +1,11 @@
 #!/usr/bin/env bash
 
+# Check permissions
+if [ "$(id -u)" -ne "0" ]; then
+  echo -e "\e[31mYou need to be root. Please run this script as root or via sudo (e.g. 'sudo ./update.sh').\e[0m"
+  exit 1
+fi
+
 ############## Begin Function Section ##############
 
 SCRIPT_DIR="$( cd "$( dirname "${BASH_SOURCE[0]}" )" && pwd )"
@@ -18,6 +24,10 @@ if [ ! -f "${PWD}/mailcow.conf" ]; then
   fi
 fi
 BRANCH="$(cd "${SCRIPT_DIR}" && git rev-parse --abbrev-ref HEAD)"
+if [ -z "${BRANCH}" ]; then
+  echo -e "\e[31mFailed to determine current git branch. Check git output above.\e[0m"
+  exit 1
+fi
 UPDATE_ARGS=("$@")
 SCRIPT_HASH="$(sha256sum "${SCRIPT_DIR}/update.sh" | awk '{print $1}')"
 
@@ -81,12 +91,6 @@ source _modules/scripts/new_options.sh
 source _modules/scripts/migrate_options.sh
 
 ############## End Function Section ##############
-
-# Check permissions
-if [ "$(id -u)" -ne "0" ]; then
-  echo "You need to be root"
-  exit 1
-fi
 
 # Run pre-update-hook
 if [ -f "${SCRIPT_DIR}/pre_update_hook.sh" ]; then
