@@ -128,15 +128,38 @@ function spam_alias_create_collision($pdo, $local, $domain) {
 }
 // Domains the user $username has a mailbox on (own domain + attached alias domains).
 function spam_alias_user_domains($pdo, $username) {
-  $domains = array();
-  $mailbox_details = mailbox('get', 'mailbox_details', $username);
-  if (!empty($mailbox_details['domain'])) {
-    $domains[] = $mailbox_details['domain'];
+  if (!filter_var($username, FILTER_VALIDATE_EMAIL)) {
+    return array();
   }
-  $alias_details = user_get_alias_details($username);
-  if (!empty($alias_details['alias_domains'])) {
-    $domains = array_merge($domains, (array)$alias_details['alias_domains']);
+
+  if (!hasMailboxObjectAccess(
+    $_SESSION['mailcow_cc_username'],
+    $_SESSION['mailcow_cc_role'],
+    $username
+  )) {
+    return array();
   }
+
+  // Resolve the mailbox's primary domain.
+  $stmt = $pdo->prepare("SELECT `domain` FROM `mailbox`
+    WHERE `username` = :username
+      AND (`kind` = '' OR `kind` IS NULL)");
+  $stmt->execute(array(':username' => $username));
+  $domain = $stmt->fetchColumn();
+
+  if ($domain === false || $domain === '') {
+    return array();
+  }
+
+  $domains = array($domain);
+
+  // Attached alias domains inherit the primary domain's settings.
+  $stmt = $pdo->prepare("SELECT `alias_domain` FROM `alias_domain`
+    WHERE `target_domain` = :domain");
+  $stmt->execute(array(':domain' => $domain));
+
+  $domains = array_merge($domains, $stmt->fetchAll(PDO::FETCH_COLUMN));
+
   return array_values(array_unique($domains));
 }
 // The domains a user may create a temporary alias on.
@@ -148,6 +171,11 @@ function spam_alias_user_domains($pdo, $username) {
 // alias domains) and no anonym domains. When $strict is set (creation path) a
 // Redis read error is propagated instead, so a blocked domain is not allowed.
 function get_temporary_alias_domains($pdo, $redis, $username, $strict = false) {
+  $user_domains = spam_alias_user_domains($pdo, $username);
+  if (empty($user_domains)) {
+    return array();
+  }
+
   $anonym = array();
   $disabled = array();
   try {
@@ -177,7 +205,6 @@ function get_temporary_alias_domains($pdo, $redis, $username, $strict = false) {
       $result[] = $domain;
     }
   }
-  $user_domains = spam_alias_user_domains($pdo, $username);
   // "eigene": allowed by default, unless the user's own (main) domain is
   // disabled. The first entry of $user_domains is the user's main domain.
   $main_domain = (count($user_domains) > 0) ? $user_domains[0] : '';
@@ -286,7 +313,8 @@ function spam_alias_local_part_valid($name) {
   if ($length < 1 || $length > 64) {
     return false;
   }
-  return (bool)preg_match('/^[a-zA-Z0-9]([a-zA-Z0-9._-]*[a-zA-Z0-9])?$/', $name);
+  return (bool)preg_match('/\A[a-zA-Z0-9]([a-zA-Z0-9._-]*[a-zA-Z0-9])?\z/', $name)
+    && strpos($name, '..') === false;
 }
 // Validates ips and cidrs
 function valid_network($network) {
