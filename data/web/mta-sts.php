@@ -1,7 +1,7 @@
 <?php
 require_once $_SERVER['DOCUMENT_ROOT'] . '/inc/prerequisites.inc.php';
 
-if (!isset($_SERVER['HTTP_HOST']) || strpos($_SERVER['HTTP_HOST'], 'mta-sts.') !== 0) {
+if (!isset($_SERVER['HTTP_HOST']) || !str_starts_with($_SERVER['HTTP_HOST'], 'mta-sts.')) {
   http_response_code(404);
   exit;
 }
