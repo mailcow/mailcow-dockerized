@@ -3871,7 +3871,7 @@ function getGUID() {
 function cleanupJS($ignore = '', $folder = '/tmp/*.js') {
   $now = time();
   foreach (glob($folder) as $filename) {
-    if(strpos($filename, $ignore) !== false) {
+    if(str_contains($filename, $ignore)) {
       continue;
     }
     if (is_file($filename)) {
@@ -3885,7 +3885,7 @@ function cleanupJS($ignore = '', $folder = '/tmp/*.js') {
 function cleanupCSS($ignore = '', $folder = '/tmp/*.css') {
   $now = time();
   foreach (glob($folder) as $filename) {
-    if(strpos($filename, $ignore) !== false) {
+    if(str_contains($filename, $ignore)) {
       continue;
     }
     if (is_file($filename)) {
