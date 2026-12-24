@@ -15,7 +15,7 @@ $is_internal_auth = (($_SERVER['SOGO_AUTH_INTERNAL'] ?? '') === '1');
 // Determine service type for protocol access check
 $service = 'NONE';
 if ($is_internal_auth) {
-  $original_uri = isset($_SERVER['HTTP_X_ORIGINAL_URI']) ? $_SERVER['HTTP_X_ORIGINAL_URI'] : '';
+  $original_uri = $_SERVER['HTTP_X_ORIGINAL_URI'] ?? '';
   // match the path nginx routes on
   $route_path = preg_replace('#/{2,}#', '/', rawurldecode(explode('?', $original_uri, 2)[0]));
   if (preg_match('#(^|/)\.\.?(/|$)#', $route_path) === 1) {

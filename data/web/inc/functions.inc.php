@@ -763,7 +763,7 @@ function generate_tlsa_digest($hostname, $port, $starttls = null) {
     $context = stream_context_create(array("ssl" => array("capture_peer_cert" => true, 'verify_peer' => false, 'verify_peer_name' => false, 'allow_self_signed' => true)));
     $stream = stream_socket_client('ssl://' . $hostname . ':' . $port, $error_nr, $error_msg, 5, STREAM_CLIENT_CONNECT, $context);
     if (!$stream) {
-      $error_msg = isset($error_msg) ? $error_msg : '-';
+      $error_msg = $error_msg ?? '-';
       return $error_nr . ': ' . $error_msg;
     }
   }
@@ -2234,7 +2234,7 @@ function cors($action, $data = null) {
         return false;
       }
 
-      $allowed_origins = isset($data['allowed_origins']) ? $data['allowed_origins'] : array(getBaseURL());
+      $allowed_origins = $data['allowed_origins'] ?? array(getBaseURL());
       $allowed_origins = !is_array($allowed_origins) ? array_filter(array_map('trim', explode("\n", $allowed_origins))) : $allowed_origins;
       foreach ($allowed_origins as &$origin) {
         if ($origin === '*') {
@@ -2253,7 +2253,7 @@ function cors($action, $data = null) {
       }
       unset($origin);
 
-      $allowed_methods = isset($data['allowed_methods']) ? $data['allowed_methods'] : array('GET', 'POST', 'PUT', 'DELETE');
+      $allowed_methods = $data['allowed_methods'] ?? array('GET', 'POST', 'PUT', 'DELETE');
       $allowed_methods  = !is_array($allowed_methods) ? array_map('trim', preg_split( "/( |,|;|\n)/", $allowed_methods)) : $allowed_methods;
       $available_methods = array('GET', 'POST', 'PUT', 'DELETE');
       foreach ($allowed_methods as $method) {
