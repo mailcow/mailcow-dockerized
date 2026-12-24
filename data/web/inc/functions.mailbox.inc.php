@@ -3630,10 +3630,10 @@ function mailbox($_action, $_type, $_data = null, $_extra = null) {
           return true;
         break;
         case 'mailbox_custom_attribute':
-          $_data['attribute'] = isset($_data['attribute']) ? $_data['attribute'] : array();
+          $_data['attribute'] = $_data['attribute'] ?? array();
           $_data['attribute'] = is_array($_data['attribute']) ? $_data['attribute'] : array($_data['attribute']);
           $_data['attribute'] = array_map(function($value) { return str_replace(' ', '', $value); }, $_data['attribute']);
-          $_data['value']     = isset($_data['value']) ? $_data['value'] : array();
+          $_data['value']     = $_data['value'] ?? array();
           $_data['value']     = is_array($_data['value']) ? $_data['value'] : array($_data['value']);
           $attributes         = (object)array_combine($_data['attribute'], $_data['value']);
           $mailboxes          = is_array($_data['mailboxes']) ? $_data['mailboxes'] : array($_data['mailboxes']);
@@ -3896,8 +3896,8 @@ function mailbox($_action, $_type, $_data = null, $_extra = null) {
           }
 
           $footers = array();
-          $footers['html'] = isset($_data['html']) ? $_data['html'] : '';
-          $footers['plain'] = isset($_data['plain']) ? $_data['plain'] : '';
+          $footers['html'] = $_data['html'] ?? '';
+          $footers['plain'] = $_data['plain'] ?? '';
           $footers['skip_replies'] = isset($_data['skip_replies']) ? (int)$_data['skip_replies'] : 0;
           $footers['mbox_exclude'] = array();
           $footers['alias_domain_exclude'] = array();
