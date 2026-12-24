@@ -123,7 +123,13 @@ def main() -> None:
                     continue
                 # Check if the mailbox is empty
                 doveadm_output = _run_doveadm_command(args.mailcow_directory, user, ["mailbox", "status", "messages", mailbox])
-                messages_count = int(doveadm_output.split("=")[1])
+                # The mailbox name comes first and may contain "=", so only the trailing count is parsed
+                match = re.search(r" messages=([0-9]+)$", doveadm_output)
+                if not match:
+                    logging.warning(
+                        f"Skipping deletion of mailbox '{mailbox}' for user '{user}': unexpected doveadm output '{doveadm_output}'.")
+                    continue
+                messages_count = int(match.group(1))
                 logging.debug(f"Mailbox '{mailbox}' for user '{user}' contains {messages_count} messages.")
                 if messages_count > 0:
                     logging.info(f"Skipping deletion of mailbox '{mailbox}' for user '{user}' as it is not empty.")
