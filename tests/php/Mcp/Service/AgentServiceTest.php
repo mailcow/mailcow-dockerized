@@ -8,6 +8,7 @@ use Mailcow\Core\AccessDenied;
 use Mailcow\Core\Context;
 use Mailcow\Core\UserError;
 use Mailcow\Dovecot\Service\DovecotService;
+use Mailcow\MailboxGroup\Repository\LookupRepository;
 use Mailcow\Mcp\Model\AuditEntry;
 use Mailcow\Mcp\Model\Grant;
 use Mailcow\Mcp\Model\McpClient;
@@ -22,16 +23,18 @@ class AgentServiceTest extends TestCase
 {
     private McpClientRepository&MockObject $clients;
     private AuditRepository&MockObject $audit;
+    private LookupRepository&MockObject $groups;
 
     protected function setUp(): void
     {
         $this->clients = $this->createMock(McpClientRepository::class);
         $this->audit = $this->createMock(AuditRepository::class);
+        $this->groups = $this->createMock(LookupRepository::class);
     }
 
     private function service(Context $context): AgentService
     {
-        return new AgentService($this->clients, $this->audit, $context, $this->createMock(DovecotService::class), '198.51.100.7');
+        return new AgentService($this->clients, $this->audit, $context, $this->createMock(DovecotService::class), $this->groups, '198.51.100.7');
     }
 
     private static function client(): McpClient
@@ -54,6 +57,23 @@ class AgentServiceTest extends TestCase
         $this->assertSame([], $this->service(FakeContext::domainAdmin())->connected());
     }
 
+    public function testSharedMailboxesAreThoseOfTheUsersGroups(): void
+    {
+        $this->groups->expects($this->once())->method('sharedMailboxesOf')->with('user@example.org')->willReturn(['info@example.org' => 'read']);
+        $this->assertSame(['info@example.org' => 'read'], $this->service(FakeContext::user())->sharedMailboxes());
+        $this->assertSame([], $this->service(FakeContext::admin())->sharedMailboxes());
+    }
+
+    public function testAgentsShowOnlySharedMailboxesTheUserCanStillOpen(): void
+    {
+        $client = self::client();
+        $client->grant = new Grant(true, false, ['info@example.org', 'old@example.org']);
+        $this->clients->method('connectedForUser')->willReturn([$client]);
+        $this->groups->method('sharedMailboxesOf')->willReturn(['info@example.org' => 'full', 'other@example.org' => 'read']);
+        $this->assertSame(['read' => true, 'modify' => true, 'send' => false, 'shared' => ['info@example.org']],
+            $this->service(FakeContext::user())->connected()[0]->toAgentArray()['permissions']);
+    }
+
     public function testDisconnectRevokesOnlyTheOwnTokensAndLogsIt(): void
     {
         $this->clients->method('find')->with('mcp-abc')->willReturn(self::client());
@@ -69,7 +89,7 @@ class AgentServiceTest extends TestCase
         $this->clients->method('find')->willReturn(self::client());
         $dovecot = $this->createMock(DovecotService::class);
         $dovecot->expects($this->once())->method('flushAuthCache')->with(['user@example.org']);
-        (new AgentService($this->clients, $this->audit, FakeContext::user(), $dovecot))->disconnect('mcp-abc');
+        (new AgentService($this->clients, $this->audit, FakeContext::user(), $dovecot, $this->groups))->disconnect('mcp-abc');
     }
 
     public function testRenamingAMailboxEndsItsAgents(): void
@@ -83,7 +103,7 @@ class AgentServiceTest extends TestCase
         $this->clients->method('find')->willReturn(self::client());
         $dovecot = $this->createMock(DovecotService::class);
         $dovecot->expects($this->once())->method('flushAuthCache')->with(['user@example.org']);
-        (new AgentService($this->clients, $this->audit, FakeContext::user(), $dovecot))
+        (new AgentService($this->clients, $this->audit, FakeContext::user(), $dovecot, $this->groups))
             ->recordConnect('mcp-abc', new Grant(true, false), 'https://claude.ai/api/mcp/auth_callback');
     }
 
@@ -96,7 +116,7 @@ class AgentServiceTest extends TestCase
         $dovecot->method('flushAuthCache')->willThrowException(new \RuntimeException('dockerapi down'));
         $log = ini_set('error_log', '/dev/null');
         try {
-            $this->assertSame('Claude', (new AgentService($this->clients, $this->audit, FakeContext::user(), $dovecot))
+            $this->assertSame('Claude', (new AgentService($this->clients, $this->audit, FakeContext::user(), $dovecot, $this->groups))
                 ->disconnect('mcp-abc')->clientName);
         } finally {
             ini_set('error_log', (string)$log);

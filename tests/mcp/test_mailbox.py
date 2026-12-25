@@ -21,6 +21,7 @@ class FakeImap:
     def __init__(self, existing: list[int]):
         self.existing = existing
         self.commands: list[tuple] = []
+        self.settable: bytes | None = b"(\\Answered \\Flagged \\Deleted \\Seen \\Draft \\*)"
 
     def __enter__(self):
         return self
@@ -41,6 +42,8 @@ class FakeImap:
     def response(self, code):
         if code == "UIDVALIDITY":
             return code, [b"77"]
+        if code == "PERMANENTFLAGS":
+            return code, [self.settable]
         uids = ",".join(map(str, self.existing))
         return code, [f'(TAG "A1") UID COUNT {len(self.existing)}{" ALL " + uids if uids else ""}'.encode()]
 
@@ -97,6 +100,40 @@ def test_folders_of_other_mailboxes_are_out_of_reach(mailbox, monkeypatch):
             with pytest.raises(MailboxError, match="belongs to another mailbox"):
                 call(folder)
     assert conn.commands == []
+
+
+def test_flags_the_user_may_not_change_are_errors(mailbox, monkeypatch):
+    conn = FakeImap([3])
+    monkeypatch.setattr(mailbox, "imap", lambda: conn)
+    assert mailbox.set_flags("A", ["77-3"], flagged=False) == 1 and mailbox.delete("A", ["77-3"], True) == (1, "deleted permanently")
+    assert mailbox._flag_original(conn, "A", "77-3", "$Forwarded") is True
+    for conn.settable in (b"(\\Seen)", b"()", None):
+        stored = len([c for c in conn.commands if c[0] in ("STORE", "EXPUNGE")])
+        with pytest.raises(MailboxError, match="not allowed to change"):
+            mailbox.set_flags("A", ["77-3"], flagged=True)
+        with pytest.raises(MailboxError, match="not allowed to change"):
+            mailbox.delete("A", ["77-3"], True)
+        assert mailbox._flag_original(conn, "A", "77-3", "$Forwarded") is False
+        assert mailbox._flag_original(conn, "A", "77-3", "\\Answered") is False
+        assert len([c for c in conn.commands if c[0] in ("STORE", "EXPUNGE")]) == stored
+    conn.settable = b"(\\Seen)"
+    assert mailbox.set_flags("A", ["77-3"], read=True) == 1
+
+
+def test_a_permitted_shared_mailbox(monkeypatch):
+    mailbox, conn = Mailbox(CONFIG, "alice@example.org", "a" * 40, shared=["bob@example.org"]), FakeImap([3])
+    mailbox._foreign = mailbox._foreign_namespaces(conn)
+    monkeypatch.setattr(mailbox, "imap", lambda: conn)
+    conn.list = lambda: ("OK", [b'(\\Trash) "/" "Shared/bob@example.org/Trash"', b'(\\Trash) "/" "Shared/bob@example.org.evil/Trash"',
+                                b'(\\Trash) "/" "Trash"', b'(\\Noselect) "/" "Shared"'])
+    assert [f["name"] for f in mailbox._list(conn)] == ["Shared/bob@example.org/Trash", "Trash"]
+    # the own special folders, never those of the shared mailbox
+    assert mailbox._special(conn, "\\Trash", ()) == "Trash"
+    assert mailbox.move("Shared/bob@example.org/INBOX", ["77-3"], "INBOX") == 1
+    for folder in ("Shared", "Shared/bob@example.org.evil/INBOX", "Shared/carol@example.org/INBOX", "Shared/bob@example.or/INBOX",
+                   "Shared//bob@example.org/INBOX", "Shared/carol@example.org/Shared/bob@example.org/INBOX"):
+        with pytest.raises(MailboxError, match="belongs to another mailbox"):
+            mailbox.search(folder)
 
 
 @pytest.mark.parametrize("answer, foreign", [

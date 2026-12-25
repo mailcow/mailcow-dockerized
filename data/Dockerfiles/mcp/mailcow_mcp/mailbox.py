@@ -69,13 +69,17 @@ def _newest(uid_set: str, limit: int) -> list[int]:
 
 
 class Mailbox:
-    def __init__(self, config: Config, username: str, login: str, display_name: str = ""):
+    def __init__(self, config: Config, username: str, login: str, display_name: str = "", shared: list[str] | None = None):
         self._config = config
         self.username = username
         self.display_name = display_name
         # Short-lived mail login from mailcow (InternalApi.exchange): the password of the IMAP and SMTP login
         self._login = login
+        # Namespaces of the folders other mailboxes share with this one (Shared/), and those mailboxes the user permitted
         self._foreign: list[str] = []
+        self._shared = shared or []
+        # Flags that can be changed in the open folder (PERMANENTFLAGS, lower case)
+        self._settable: list[str] = []
 
     # IMAP
 
@@ -103,8 +107,7 @@ class Mailbox:
 
     @classmethod
     def _foreign_namespaces(cls, conn: imaplib.IMAP4_SSL) -> list[str]:
-        """Prefixes of the folders other mailboxes share with this one (Shared/): the owner of this mailbox cannot permit
-        an agent to use them"""
+        """Prefixes of the folders other mailboxes share with this one (Shared/)"""
         data = cls._ok(conn.namespace(), "Reading the namespaces")
         match = re.fullmatch(rb'(?:NIL|\(\(.*?\)\)) (.*)', data[0] or b"")
         if not match:
@@ -114,16 +117,30 @@ class Mailbox:
     def _is_foreign(self, folder: str) -> bool:
         return any((folder + "/").startswith(prefix) for prefix in self._foreign)
 
+    def _permitted(self, folder: str) -> bool:
+        """A folder of this mailbox, or of a shared one that was ticked on the consent page (Shared/<address>/...)"""
+        return not self._is_foreign(folder) or any((folder + "/").startswith(f"{prefix}{owner}/")
+                                                   for prefix in self._foreign for owner in self._shared)
+
     def _name(self, folder: str) -> str:
-        """The IMAP argument for a folder of this mailbox"""
-        if self._is_foreign(folder):
-            raise MailboxError(f"{folder!r} belongs to another mailbox, agents only work with the folders of this one")
+        """The IMAP argument for a folder the agent may use"""
+        if not self._permitted(folder):
+            raise MailboxError(f"{folder!r} belongs to another mailbox this agent may not use. The user can allow shared mailboxes "
+                               "by connecting the agent again, if a mailbox group gives access to them")
         return _quote(imap_utf7.encode(folder))
 
     def _select(self, conn: imaplib.IMAP4_SSL, folder: str, readonly: bool) -> str:
         """Opens the folder, returns its UIDVALIDITY"""
         self._ok(conn.select(self._name(folder), readonly=readonly), f"Opening folder {folder!r}")
+        self._settable = (conn.response("PERMANENTFLAGS")[1][-1] or b"").decode().strip("()").lower().split()
         return (conn.response("UIDVALIDITY")[1][0] or b"").decode()
+
+    def _store(self, conn: imaplib.IMAP4_SSL, uid_set: str, change: str, flag: str) -> None:
+        """Sets (+) or removes (-) a flag in the open folder. Dovecot ignores flags the user may not change there (a read-only
+        shared mailbox) without an error, but names those that can be changed when it opens the folder."""
+        if flag.lower() not in self._settable and (flag.startswith("\\") or "\\*" not in self._settable):
+            raise MailboxError("The user is not allowed to change this in this folder")
+        self._ok(conn.uid("STORE", uid_set, f"{change}FLAGS.SILENT", f"({flag})"), "Changing flags")
 
     def _open(self, conn: imaplib.IMAP4_SSL, folder: str, uids: list[str], readonly: bool = True) -> list[int]:
         """Opens the folder, returns the IMAP UIDs of these messages (see MESSAGE_UID)"""
@@ -149,12 +166,12 @@ class Mailbox:
                 raw = raw[1:-1].replace('\\"', '"').replace("\\\\", "\\")
             flags = match.group("flags").decode(errors="replace").split()
             name = imap_utf7.decode(raw)
-            if not self._is_foreign(name):
+            if self._permitted(name):
                 folders.append({"name": name, "flags": flags})
         return folders
 
     def _special(self, conn: imaplib.IMAP4_SSL, use: str, fallbacks: tuple[str, ...]) -> str:
-        folders = self._list(conn)
+        folders = [folder for folder in self._list(conn) if not self._is_foreign(folder["name"])]
         for folder in folders:
             if use in folder["flags"]:
                 return folder["name"]
@@ -309,7 +326,7 @@ class Mailbox:
             uid_set = self._existing(conn, folder, uids)
             for value, flag in ((read, "\\Seen"), (flagged, "\\Flagged")):
                 if value is not None:
-                    self._ok(conn.uid("STORE", uid_set, "+FLAGS.SILENT" if value else "-FLAGS.SILENT", f"({flag})"), "Changing flags")
+                    self._store(conn, uid_set, "+" if value else "-", flag)
         return uid_set.count(",") + 1
 
     def delete(self, folder: str, uids: list[str], permanent: bool = False) -> tuple[int, str]:
@@ -320,7 +337,7 @@ class Mailbox:
             if trash is not None and trash != folder:
                 self._ok(conn.uid("MOVE", uid_set, self._name(trash)), "Moving to the trash")
                 return count, f"moved to {trash}"
-            self._ok(conn.uid("STORE", uid_set, "+FLAGS.SILENT", "(\\Deleted)"), "Deleting")
+            self._store(conn, uid_set, "+", "\\Deleted")
             self._ok(conn.uid("EXPUNGE", uid_set), "Expunging")
             return count, "deleted permanently"
 
@@ -468,7 +485,7 @@ class Mailbox:
         """Best effort: the mail is sent either way"""
         try:
             [number] = self._open(conn, folder, [uid], readonly=False)
-            self._ok(conn.uid("STORE", str(number), "+FLAGS.SILENT", f"({flag})"), "Flagging the original")
+            self._store(conn, str(number), "+", flag)
             return True
         except (MailboxError, imaplib.IMAP4.error, OSError):
             return False

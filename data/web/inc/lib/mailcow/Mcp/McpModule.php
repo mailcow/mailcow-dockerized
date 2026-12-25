@@ -7,6 +7,7 @@ namespace Mailcow\Mcp;
 use Mailcow\Core\ApiResponse;
 use Mailcow\Core\Context;
 use Mailcow\Dovecot\Service\DovecotService;
+use Mailcow\MailboxGroup\Repository\LookupRepository;
 use Mailcow\Mcp\Controller\InternalApiController;
 use Mailcow\Mcp\Controller\McpApiController;
 use Mailcow\Mcp\Controller\McpOAuthController;
@@ -53,7 +54,8 @@ class McpModule
         $registration = new ClientRegistrationService($repo, allowedRedirectHosts: $config['allowed_redirect_hosts'] ?? null);
         $dovecot = new DovecotService();
         $clients = new McpClientService($repo, $context, $dovecot, $registration);
-        $agents = new AgentService($repo, new AuditRepository($pdo), $context, $dovecot, $config['remote_ip'] ?? null);
+        $agents = new AgentService($repo, new AuditRepository($pdo), $context, $dovecot, new LookupRepository($pdo),
+            $config['remote_ip'] ?? null);
         $oauth = new McpOAuthController($registration, new MetadataService((string)$config['issuer']), (bool)$config['enabled']);
         return new self($registration, $clients, $agents, $oauth, new McpApiController($clients, $agents, new ApiResponse()));
     }
@@ -131,7 +133,7 @@ class McpModule
     /** Token checks for mailcowauth.php and the internal endpoint of mcp-mailcow; $redis (\Redis) holds the mail logins */
     public static function tokenService(PDO $pdo, object $redis): TokenService
     {
-        return new TokenService(new TokenRepository($pdo), new AuditRepository($pdo), new MailLoginStore($redis));
+        return new TokenService(new TokenRepository($pdo), new AuditRepository($pdo), new MailLoginStore($redis), new LookupRepository($pdo));
     }
 
     public static function internalApi(PDO $pdo, object $redis): InternalApiController

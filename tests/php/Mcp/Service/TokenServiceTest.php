@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Mailcow\Tests\Mcp\Service;
 
+use Mailcow\MailboxGroup\Repository\LookupRepository;
 use Mailcow\Mcp\Model\AuditEntry;
 use Mailcow\Mcp\Repository\AuditRepository;
 use Mailcow\Mcp\Repository\MailLoginStore;
@@ -20,18 +21,20 @@ class TokenServiceTest extends TestCase
 
     private TokenRepository&MockObject $tokens;
     private AuditRepository&MockObject $audit;
+    private LookupRepository&MockObject $groups;
     private MailLoginStore&MockObject $logins;
 
     protected function setUp(): void
     {
         $this->tokens = $this->createMock(TokenRepository::class);
         $this->audit = $this->createMock(AuditRepository::class);
+        $this->groups = $this->createMock(LookupRepository::class);
         $this->logins = $this->createMock(MailLoginStore::class);
     }
 
     private function service(): TokenService
     {
-        return new TokenService($this->tokens, $this->audit, $this->logins);
+        return new TokenService($this->tokens, $this->audit, $this->logins, $this->groups);
     }
 
     /** A mail login issued for user@example.org and mcp-abc */
@@ -137,8 +140,19 @@ class TokenServiceTest extends TestCase
         $this->assertSame([
             'username' => 'user@example.org', 'client_id' => 'mcp-abc', 'client_name' => 'Claude',
             'name' => 'User', 'expires' => 1900000000, 'smtp_access' => true,
-            'permissions' => ['read' => true, 'modify' => true, 'send' => false],
+            'permissions' => ['read' => true, 'modify' => true, 'send' => false, 'shared' => []],
         ], $this->service()->introspect(self::TOKEN));
+    }
+
+    public function testSharedMailboxesNeedTheConsentAndTheGroup(): void
+    {
+        $this->tokens->method('mailboxToken')->willReturn(self::row(['shared_mailboxes' => '["info@example.org","left@example.org"]']));
+        $this->groups->expects($this->exactly(2))->method('sharedMailboxesOf')->with('user@example.org')
+            ->willReturnOnConsecutiveCalls(['info@example.org' => 'read', 'never-ticked@example.org' => 'full'], []);
+        $service = $this->service();
+        $this->assertSame(['info@example.org'], $service->introspect(self::TOKEN)['permissions']['shared']);
+        // the user left the group
+        $this->assertSame([], $service->introspect(self::TOKEN)['permissions']['shared']);
     }
 
     public function testAuditGoesToTheMailboxOfTheToken(): void
