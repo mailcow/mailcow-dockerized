@@ -75,10 +75,10 @@ class TokenServiceTest extends TestCase
         $this->issued();
         $this->tokens->method('mailboxClient')->with('user@example.org', 'mcp-abc')->willReturn(self::row());
         $service = $this->service();
-        $this->assertTrue($service->mailLogin('user@example.org', self::LOGIN, 'imap'));
-        $this->assertTrue($service->mailLogin('User@Example.org', self::LOGIN, 'IMAP'));
-        $this->assertFalse($service->mailLogin('other@example.org', self::LOGIN, 'imap'));
-        $this->assertFalse($service->mailLogin('user@example.org', str_repeat('f', 64), 'imap'));
+        $this->assertNotNull($service->mailLogin('user@example.org', self::LOGIN, 'imap'));
+        $this->assertNotNull($service->mailLogin('User@Example.org', self::LOGIN, 'IMAP'));
+        $this->assertNull($service->mailLogin('other@example.org', self::LOGIN, 'imap'));
+        $this->assertNull($service->mailLogin('user@example.org', str_repeat('f', 64), 'imap'));
     }
 
     public function testAccessTokensArePasswordsNowhere(): void
@@ -86,15 +86,15 @@ class TokenServiceTest extends TestCase
         $this->logins->expects($this->never())->method('get');
         $this->tokens->expects($this->never())->method('mailboxClient');
         $this->tokens->method('mailboxToken')->willReturn(self::row());
-        $this->assertFalse($this->service()->mailLogin('user@example.org', self::TOKEN, 'imap'));
-        $this->assertFalse($this->service()->mailLogin('user@example.org', 'secret-password', 'imap'));
+        $this->assertNull($this->service()->mailLogin('user@example.org', self::TOKEN, 'imap'));
+        $this->assertNull($this->service()->mailLogin('user@example.org', 'secret-password', 'imap'));
     }
 
     public function testDisconnectedAgentsLoginsStopWorking(): void
     {
         $this->issued();
         $this->tokens->method('mailboxClient')->willReturn(null);
-        $this->assertFalse($this->service()->mailLogin('user@example.org', self::LOGIN, 'imap'));
+        $this->assertNull($this->service()->mailLogin('user@example.org', self::LOGIN, 'imap'));
     }
 
     public function testSmtpLoginNeedsSendPermittedAndSmtpAccess(): void
@@ -103,10 +103,10 @@ class TokenServiceTest extends TestCase
         $this->tokens->method('mailboxClient')->willReturnOnConsecutiveCalls(
             self::row(), self::row(['can_send' => 1]), self::row(['can_send' => 1, 'smtp_access' => '0']), self::row(['can_modify' => 1]));
         $service = $this->service();
-        $this->assertFalse($service->mailLogin('user@example.org', self::LOGIN, 'smtp'));
-        $this->assertTrue($service->mailLogin('user@example.org', self::LOGIN, 'smtp'));
-        $this->assertFalse($service->mailLogin('user@example.org', self::LOGIN, 'smtp'));
-        $this->assertFalse($service->mailLogin('user@example.org', self::LOGIN, 'smtp'));
+        $this->assertNull($service->mailLogin('user@example.org', self::LOGIN, 'smtp'));
+        $this->assertNotNull($service->mailLogin('user@example.org', self::LOGIN, 'smtp'));
+        $this->assertNull($service->mailLogin('user@example.org', self::LOGIN, 'smtp'));
+        $this->assertNull($service->mailLogin('user@example.org', self::LOGIN, 'smtp'));
     }
 
     #[DataProvider('otherServices')]
@@ -114,7 +114,7 @@ class TokenServiceTest extends TestCase
     {
         $this->issued();
         $this->tokens->method('mailboxClient')->willReturn(self::row(['can_send' => 1, 'can_modify' => 1]));
-        $this->assertFalse($this->service()->mailLogin('user@example.org', self::LOGIN, $service));
+        $this->assertNull($this->service()->mailLogin('user@example.org', self::LOGIN, $service));
     }
 
     public static function otherServices(): array
@@ -127,7 +127,7 @@ class TokenServiceTest extends TestCase
         $this->issued();
         $this->tokens->method('mailboxClient')->willReturn(self::row(['imap_access' => '0']));
         $this->tokens->method('mailboxToken')->willReturn(self::row(['imap_access' => '0']));
-        $this->assertFalse($this->service()->mailLogin('user@example.org', self::LOGIN, 'imap'));
+        $this->assertNull($this->service()->mailLogin('user@example.org', self::LOGIN, 'imap'));
         $this->assertNull($this->service()->introspect(self::TOKEN));
     }
 

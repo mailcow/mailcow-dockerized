@@ -60,28 +60,30 @@ class TokenService
     }
 
     /**
-     * Whether $login (from exchange()) lets mcp-mailcow log in as $username for the Dovecot service $service: the
-     * login was issued for this mailbox, the mailbox still holds a valid token of the same MCP client (disconnecting
-     * the agent ends it), imap needs IMAP access; smtp (Postfix SMTP AUTH) needs SMTP access and "send mail"
-     * permitted on the consent page. Other services (pop3, sieve, submission, ...) are never allowed.
+     * What $login (from exchange()) lets mcp-mailcow do as $username at the Dovecot service $service, null if it must not
+     * log in: the login was issued for this mailbox, the mailbox still holds a valid token of the same MCP client
+     * (disconnecting the agent ends it), imap needs IMAP access; smtp (Postfix SMTP AUTH) needs SMTP access and "send
+     * mail" permitted on the consent page. Other services (pop3, sieve, submission, ...) are never allowed. Without
+     * "change mail" Dovecot makes the login read-only (Grant::dovecotAcl).
      */
-    public function mailLogin(string $username, string $login, string $service): bool
+    public function mailLogin(string $username, string $login, string $service): ?Grant
     {
         if (preg_match(self::MAIL_LOGIN, $login) !== 1) {
-            return false;
+            return null;
         }
         $entry = $this->logins->get($login);
         if ($entry === null || strcasecmp($entry['username'], $username) !== 0) {
-            return false;
+            return null;
         }
         $row = $this->tokens->mailboxClient($entry['username'], $entry['client_id']);
-        if ($row === null) {
-            return false;
+        if ($row === null || (string)$row['imap_access'] !== '1') {
+            return null;
         }
+        $grant = Grant::fromRow($row);
         return match (strtolower($service)) {
-            'imap' => (string)$row['imap_access'] === '1',
-            'smtp' => (string)$row['imap_access'] === '1' && (string)$row['smtp_access'] === '1' && Grant::fromRow($row)->send,
-            default => false,
+            'imap' => $grant,
+            'smtp' => (string)$row['smtp_access'] === '1' && $grant->send ? $grant : null,
+            default => null,
         };
     }
 
