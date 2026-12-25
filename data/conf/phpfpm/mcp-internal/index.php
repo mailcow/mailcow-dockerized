@@ -13,7 +13,6 @@ if (file_exists('/web/inc/vars.local.inc.php')) {
 require_once '/web/inc/lib/vendor/autoload.php';
 
 use Mailcow\Mcp\McpModule;
-use Mailcow\Mcp\Repository\AuditRepository;
 
 function respond(int $status, array $body): void {
   http_response_code($status);
@@ -47,16 +46,6 @@ try {
     PDO::ATTR_EMULATE_PREPARES => false,
   ]);
   [$status, $response] = McpModule::internalApi($pdo, $redis)->handle($body);
-
-  // Prune the audit log at most once an hour (MCP_AUDIT_RETENTION_DAYS)
-  $stamp = sys_get_temp_dir() . '/mcp-audit-pruned';
-  if ($status === 200 && is_array($body) && ($body['action'] ?? null) === 'audit' && (!is_file($stamp) || filemtime($stamp) < time() - 3600)) {
-    touch($stamp);
-    $deleted = (new AuditRepository($pdo))->prune(McpModule::auditRetentionDays($env));
-    if ($deleted > 0) {
-      error_log('MCP: pruned ' . $deleted . ' audit log entries older than ' . McpModule::auditRetentionDays($env) . ' days');
-    }
-  }
   respond($status, $response);
 }
 catch (Throwable $e) {
