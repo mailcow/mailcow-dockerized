@@ -131,6 +131,23 @@ class LookupRepository extends Repository
     }
 
     /**
+     * Mailboxes the groups of a mailbox currently give it access to (IMAP grants), with the highest rights. Folders a
+     * user shared with it directly (plain Dovecot ACLs) are not known to mailcow and not included.
+     *
+     * @return array<string, string> owner => rights (read, write, full)
+     */
+    public function sharedMailboxesOf(string $username): array
+    {
+        return $this->query("SELECT i.`owner`, i.`rights` FROM `mailbox_group_member` m
+          JOIN `mailbox_group` g ON g.`id` = m.`group_id` AND g.`active` = '1'
+          JOIN `mailbox_group_imap_grant` i ON i.`group_id` = g.`id` AND i.`state` != 'removing' AND i.`owner` != m.`username`
+          JOIN `mailbox` mb ON mb.`username` = i.`owner` AND mb.`active` = '1'
+          JOIN `domain` d ON d.`domain` = mb.`domain` AND d.`active` = '1'
+          WHERE m.`username` = :username
+          ORDER BY i.`owner`, FIELD(i.`rights`, 'read', 'write', 'full')", ['username' => $username])->fetchAll(PDO::FETCH_KEY_PAIR);
+    }
+
+    /**
      * IN list with one placeholder per value (native prepares allow a placeholder only once).
      *
      * @return array{0: string, 1: array}

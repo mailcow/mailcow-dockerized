@@ -43,10 +43,11 @@ The server is an OAuth 2.1 protected resource. Its authorization server is mailc
    it, because one client can serve a whole company.
 2. The user logs in to mailcow and permits access on the consent page. It names where the agent returns to first: the
    agent picks its own name, so the name alone proves nothing. Reading is always allowed; changing mail and sending mail
-   are two checkboxes, unticked by default. To change them later, the user connects the agent again.
+   are two checkboxes, unticked by default, as are the mailboxes shared with the user. To change them later, the user
+   connects the agent again.
 3. The agent gets an access token for the MCP server. Tokens of other OAuth2 apps are refused.
 
-A shared mailbox has no login, so no agent either. Renaming a mailbox disconnects its agents.
+A shared mailbox has no login, so no agent of its own; its users can share it with theirs. Renaming a mailbox disconnects its agents.
 
 ### ChatGPT and Gemini Enterprise
 
@@ -77,7 +78,7 @@ With `MCP_ALLOWED_REDIRECT_HOSTS` set, add `chatgpt.com` or `vertexaisearch.clou
   internal ports 8081, 9081 and 9082 refuse it. As in every Docker network, it can still reach services that listen on
   all addresses of the host itself, unless a firewall blocks them.
 - **What a compromised mcp-mailcow could do:** use the mailboxes whose agents are calling it, but no others. "Change mail"
-  and the limit to the user's own folders are enforced by mcp-mailcow itself, "send mail" by `mailcowauth.php` too. It could also send nginx a false client address
+  and the choice of shared mailboxes are enforced by mcp-mailcow itself, "send mail" by `mailcowauth.php` too. It could also send nginx a false client address
   (`X-Forwarded-For` is trusted from private networks), which affects logs and bans.
 - **Disconnecting** an agent, or deleting it as an admin, ends its access at once. When a token only expires, a login
   Dovecot already verified stays usable for up to 5 minutes.
@@ -93,8 +94,10 @@ With `MCP_ALLOWED_REDIRECT_HOSTS` set, add `chatgpt.com` or `vertexaisearch.clou
 An agent sees only the tools it may use; without SMTP access of the mailbox, that excludes sending. Mail is sent as the
 user, so all mailcow sender restrictions apply.
 
-- Folders that other mailboxes share with the user (`Shared/...`) are not listed and cannot be used: their owners did not
-  permit the agent.
+- **Shared mailboxes:** the consent page lists the mailboxes the user can open through a mailbox group (*Email →
+  Configuration → Groups*). The agent gets only those the user ticks, as `Shared/<address>/...`, with at most the rights
+  the group has. If the user loses the access, the agent loses it at once. Folders another user shared directly (IMAP or
+  SOGo) are plain folder permissions mailcow does not know about: agents never get them.
 - A message UID is `<UIDVALIDITY>-<IMAP UID>`. UIDs of a folder that was deleted and created again are refused.
 - `read_email` returns the text and the names of the attachments, not their content. Links in HTML mail are shown by their
   text only. Of messages above 25 MB it shows the headers. It does not mark the message as read.

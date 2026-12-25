@@ -110,6 +110,12 @@ def test_verifier_maps_permissions_strictly():
     assert token.claims["modify"] is False and token.claims["send"] is True and token.claims["smtp_access"] is True
 
 
+def test_shared_mailboxes_are_a_list_of_addresses():
+    for shared, expected in ((["info@example.org", 5, "", None], ["info@example.org"]), ("info@example.org", []), (None, []), ({"a": 1}, [])):
+        token = run(MailcowTokenVerifier(Answers({"username": "a@example.org", "permissions": {"shared": shared}})).verify_token("a" * 40))
+        assert token.claims["shared"] == expected
+
+
 def test_nothing_is_sent_without_smtp_access():
     for access in (False, 1, None):
         token = run(MailcowTokenVerifier(Answers({"username": "a@example.org", "client_id": "mcp-1",

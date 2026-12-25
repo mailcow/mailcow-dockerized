@@ -411,7 +411,8 @@ jQuery(function($){
             var perms = item.permissions || {};
             item.perms = '<span class="badge bg-secondary">' + lang.mcp_perm_read + '</span>' +
               (perms.modify ? ' <span class="badge bg-warning text-dark">' + lang.mcp_perm_modify + '</span>' : '') +
-              (perms.send ? ' <span class="badge bg-danger">' + lang.mcp_perm_send + '</span>' : '');
+              (perms.send ? ' <span class="badge bg-danger">' + lang.mcp_perm_send + '</span>' : '') +
+              $.map(perms.shared || [], function(owner) { return ' <span class="badge bg-info">' + escapeHtml(owner) + '</span>'; }).join('');
             item.action = '<a href="#" data-action="delete_selected" data-id="single-mcp-agent" data-api-url="delete/mcp-agent" data-item="' +
               encodeURIComponent(item.client_id) + '" class="btn btn-xs btn-danger"><i class="bi bi-plug"></i> ' + lang.mcp_disconnect + '</a>';
           });

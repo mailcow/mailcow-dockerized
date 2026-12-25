@@ -75,8 +75,10 @@ class McpClientRepository extends Repository
     {
         $this->transaction(function () use ($clientId, $username, $grant): void {
             $this->query("UPDATE `mcp_clients` SET `permanent` = 1 WHERE `client_id` = :client_id", ['client_id' => $clientId]);
-            $this->query("REPLACE INTO `mcp_grants` (`username`, `client_id`, `can_modify`, `can_send`) VALUES (:username, :client_id, :modify, :send)",
-                ['username' => $username, 'client_id' => $clientId, 'modify' => (int)$grant->modify, 'send' => (int)$grant->send]);
+            $this->query("REPLACE INTO `mcp_grants` (`username`, `client_id`, `can_modify`, `can_send`, `shared_mailboxes`)
+                VALUES (:username, :client_id, :modify, :send, :shared)",
+                ['username' => $username, 'client_id' => $clientId, 'modify' => (int)$grant->modify, 'send' => (int)$grant->send,
+                    'shared' => json_encode($grant->shared)]);
         });
     }
 
@@ -116,7 +118,7 @@ class McpClientRepository extends Repository
     public function connectedForUser(string $username): array
     {
         $log = "(SELECT %s(`created`) FROM `mcp_audit_log` `l` WHERE `l`.`username` = :%s AND `l`.`client_id` = `c`.`client_id` AND `l`.`event` = '%s')";
-        $rows = $this->query("SELECT `c`.*, `g`.`can_modify`, `g`.`can_send`,
+        $rows = $this->query("SELECT `c`.*, `g`.`can_modify`, `g`.`can_send`, `g`.`shared_mailboxes`,
                 " . sprintf($log, 'MIN', 'u1', 'connect') . " AS `connected`, " . sprintf($log, 'MAX', 'u2', 'tool_call') . " AS `last_used`
             FROM (" . self::SELECT . ") `c` JOIN `mcp_grants` `g` ON `g`.`client_id` = `c`.`client_id` AND `g`.`username` = :u3
             WHERE `c`.`client_id` IN (SELECT `client_id` FROM `oauth_refresh_tokens` WHERE `user_id` = :u4 AND `expires` > NOW()

@@ -8,6 +8,7 @@ use Mailcow\Core\AccessDenied;
 use Mailcow\Core\Context;
 use Mailcow\Core\UserError;
 use Mailcow\Dovecot\Service\DovecotService;
+use Mailcow\MailboxGroup\Repository\LookupRepository;
 use Mailcow\Mcp\Model\AuditEntry;
 use Mailcow\Mcp\Model\Grant;
 use Mailcow\Mcp\Model\McpClient;
@@ -24,14 +25,32 @@ class AgentService
     public const AUDIT_LIMIT = 1000;
 
     public function __construct(private McpClientRepository $clients, private AuditRepository $audit, private Context $context,
-        private DovecotService $dovecot, private ?string $remoteIp = null)
+        private DovecotService $dovecot, private LookupRepository $groups, private ?string $remoteIp = null)
     {
     }
 
     /** @return McpClient[] agents connected to the own mailbox; [] for other roles */
     public function connected(): array
     {
-        return $this->isMailboxUser() ? $this->clients->connectedForUser((string)$this->context->username) : [];
+        if (!$this->isMailboxUser()) {
+            return [];
+        }
+        $agents = $this->clients->connectedForUser((string)$this->context->username);
+        $shared = array_keys($this->sharedMailboxes());
+        foreach ($agents as $agent) {
+            $agent->grant = $agent->grant?->limitedTo($shared);
+        }
+        return $agents;
+    }
+
+    /**
+     * The mailboxes that mailbox groups share with the user: the consent page asks for each whether the agent may use it
+     *
+     * @return array<string, string> address => rights (read, write, full)
+     */
+    public function sharedMailboxes(): array
+    {
+        return $this->isMailboxUser() ? $this->groups->sharedMailboxesOf((string)$this->context->username) : [];
     }
 
     /**
