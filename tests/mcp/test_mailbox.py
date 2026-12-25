@@ -21,6 +21,7 @@ class FakeImap:
     def __init__(self, existing: list[int]):
         self.existing = existing
         self.commands: list[tuple] = []
+        self.settable: bytes | None = b"(\\Answered \\Flagged \\Deleted \\Seen \\Draft \\*)"
 
     def __enter__(self):
         return self
@@ -41,6 +42,8 @@ class FakeImap:
     def response(self, code):
         if code == "UIDVALIDITY":
             return code, [b"77"]
+        if code == "PERMANENTFLAGS":
+            return code, [self.settable]
         uids = ",".join(map(str, self.existing))
         return code, [f'(TAG "A1") UID COUNT {len(self.existing)}{" ALL " + uids if uids else ""}'.encode()]
 
@@ -84,19 +87,31 @@ def test_uids_of_a_recreated_folder_mean_no_other_message(mailbox, monkeypatch):
     assert mailbox.move("A", ["77-3"], "B") == 1
 
 
-def test_folders_of_other_mailboxes_are_out_of_reach(mailbox, monkeypatch):
+def test_shared_folders_are_used_but_never_as_the_own_trash_or_sent(mailbox, monkeypatch):
     conn = FakeImap([3])
-    mailbox._foreign = mailbox._foreign_namespaces(conn)
     monkeypatch.setattr(mailbox, "imap", lambda: conn)
-    assert mailbox._foreign == ["Shared/"]
-    assert [f["name"] for f in mailbox._list(conn)] == ["INBOX", "Shared files"]
-    conn.create = conn.subscribe = lambda name: pytest.fail("created " + name)
-    for call in (lambda f: mailbox.search(f), lambda f: mailbox.read(f, "77-3"), lambda f: mailbox.move(f, ["77-3"], "INBOX"),
-                 lambda f: mailbox.move("INBOX", ["77-3"], f), lambda f: mailbox.create_folder(f)):
-        for folder in ("Shared/bob@example.org/INBOX", "Shared"):
-            with pytest.raises(MailboxError, match="belongs to another mailbox"):
-                call(folder)
-    assert conn.commands == []
+    conn.list = lambda: ("OK", [b'(\\Trash) "/" "Shared/bob@example.org/Trash"', b'(\\Trash) "/" "Deleted"', b'() "/" "Shared/Sent"'])
+    assert [f["name"] for f in mailbox._list(conn)] == ["Shared/bob@example.org/Trash", "Deleted", "Shared/Sent"]
+    assert mailbox.delete("Shared/bob@example.org/INBOX", ["77-3"]) == (1, "moved to Deleted")
+    with pytest.raises(MailboxError, match="No Sent folder"):
+        mailbox._special(conn, "\\Sent", ("Sent", "Shared/Sent"))
+
+
+def test_flags_the_user_may_not_change_are_errors(mailbox, monkeypatch):
+    conn = FakeImap([3])
+    monkeypatch.setattr(mailbox, "imap", lambda: conn)
+    assert mailbox.set_flags("A", ["77-3"], flagged=False) == 1 and mailbox.delete("A", ["77-3"], True) == (1, "deleted permanently")
+    assert mailbox._flag_original(conn, "A", "77-3", "$Forwarded") is True
+    for conn.settable in (b"(\\Seen)", b"()", None):
+        stored = len([c for c in conn.commands if c[0] in ("STORE", "EXPUNGE")])
+        for change in (lambda: mailbox.set_flags("A", ["77-3"], flagged=True), lambda: mailbox.delete("A", ["77-3"], True)):
+            with pytest.raises(MailboxError, match="not allowed to change"):
+                change()
+        assert mailbox._flag_original(conn, "A", "77-3", "$Forwarded") is False
+        assert mailbox._flag_original(conn, "A", "77-3", "\\Answered") is False
+        assert len([c for c in conn.commands if c[0] in ("STORE", "EXPUNGE")]) == stored
+    conn.settable = b"(\\Seen)"
+    assert mailbox.set_flags("A", ["77-3"], read=True) == 1
 
 
 @pytest.mark.parametrize("answer, foreign", [
