@@ -56,7 +56,7 @@ class AgentService
      * Does nothing for other OAuth2 apps. Like disconnect(), it drops the mailbox from Dovecot's auth cache, so that a
      * cached SMTP mail login ends when "send mail" is unticked.
      */
-    public function recordConnect(string $clientId, Grant $grant): void
+    public function recordConnect(string $clientId, Grant $grant, string $redirectUri): void
     {
         $client = $this->clients->find($clientId);
         if ($client === null || !$this->isMailboxUser()) {
@@ -65,7 +65,7 @@ class AgentService
         $this->clients->connect($clientId, (string)$this->context->username, $grant);
         self::flushAuthCache($this->dovecot, [(string)$this->context->username]);
         $this->log($client, AuditEntry::EVENT_CONNECT, 'Permitted on the consent page: ' . $grant->describe() .
-            ' (redirect to ' . implode(', ', $client->redirectHosts()) . ')');
+            ' (redirect to ' . McpClient::returnsTo($redirectUri) . ')');
     }
 
     /** Hook of the mailbox rename: agents stay with neither name, the user connects them again */

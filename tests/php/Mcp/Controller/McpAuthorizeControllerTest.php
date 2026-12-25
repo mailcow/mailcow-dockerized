@@ -11,6 +11,7 @@ use OAuth2\Response;
 use OAuth2\Scope;
 use OAuth2\Server;
 use OAuth2\Storage\Memory;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
 /** PKCE itself is tested in Tests\Auth\Controller\PkceAuthorizeControllerTest; this covers what MCP adds */
@@ -24,12 +25,13 @@ class McpAuthorizeControllerTest extends TestCase
     {
         $storage = new Memory(['client_credentials' => [
             'mcp-abc' => ['redirect_uri' => 'https://claude.ai/cb'],
+            'mcp-many' => ['redirect_uri' => 'https://claude.ai/cb https://other.example/cb com.example.app:/oauth2redirect http://localhost:3000/cb'],
             'legacy' => ['redirect_uri' => 'https://app.example/cb', 'client_secret' => 's'],
         ], 'default_scope' => 'profile', 'supported_scopes' => ['profile']]);
         $server = new Server($storage);
         $server->setScopeUtil(new Scope($storage));
         $mcp = $this->createMock(McpClientRepository::class);
-        $mcp->method('isMcpClient')->willReturnCallback(fn(string $id): bool => $id === 'mcp-abc');
+        $mcp->method('isMcpClient')->willReturnCallback(fn(string $id): bool => str_starts_with($id, 'mcp-'));
         $this->controller = McpAuthorizeController::forMcpServer($server, $storage, $mcp);
     }
 
@@ -56,6 +58,42 @@ class McpAuthorizeControllerTest extends TestCase
         $this->assertRefused($this->validate('mcp-abc', ['code_challenge' => self::CHALLENGE, 'code_challenge_method' => 'plain']));
         $this->assertRefused($this->validate('mcp-abc', ['code_challenge' => self::CHALLENGE]));
         $this->assertSame(200, $this->validate('mcp-abc', ['code_challenge' => self::CHALLENGE, 'code_challenge_method' => 'S256'])->getStatusCode());
+    }
+
+    #[DataProvider('redirectUris')]
+    public function testReturnsToTheRequestedAddressUnchanged(string $uri): void
+    {
+        $request = new Request(['client_id' => 'mcp-many', 'response_type' => 'code', 'state' => 'xyz', 'redirect_uri' => $uri,
+            'code_challenge' => self::CHALLENGE, 'code_challenge_method' => 'S256']);
+        foreach ([true, false] as $permitted) {
+            $response = new Response();
+            $this->controller->handleAuthorizeRequest($request, $response, $permitted, 'user@example.org');
+            $this->assertSame($uri, $this->controller->effectiveRedirectUri());
+            $this->assertStringStartsWith($uri . ($permitted ? '?code=' : '?'), (string)$response->getHttpHeader('Location'));
+        }
+    }
+
+    public static function redirectUris(): array
+    {
+        return [['https://claude.ai/cb'], ['https://other.example/cb'], ['com.example.app:/oauth2redirect'], ['http://localhost:3000/cb']];
+    }
+
+    public function testWithoutARedirectUriTheOnlyRegisteredOneCounts(): void
+    {
+        $this->controller->validateAuthorizeRequest(new Request(['client_id' => 'mcp-abc', 'response_type' => 'code', 'state' => 'xyz',
+            'code_challenge' => self::CHALLENGE, 'code_challenge_method' => 'S256']), new Response());
+        $this->assertSame('https://claude.ai/cb', $this->controller->effectiveRedirectUri());
+    }
+
+    public function testInvalidRequestsAreNotRedirected(): void
+    {
+        foreach (['https://evil.example/cb', 'com.evil.app:/x'] as $uri) {
+            $response = new Response();
+            $this->controller->handleAuthorizeRequest(new Request(['client_id' => 'mcp-many', 'response_type' => 'code', 'state' => 'xyz',
+                'redirect_uri' => $uri]), $response, true, 'user@example.org');
+            $this->assertSame(400, $response->getStatusCode());
+            $this->assertNull($response->getHttpHeader('Location'));
+        }
     }
 
     public function testOtherAppsKeepOptionalPkce(): void

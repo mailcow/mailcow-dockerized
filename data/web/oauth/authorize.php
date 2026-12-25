@@ -18,9 +18,13 @@ if (!$oauth2_server->validateAuthorizeRequest($request, $response)) {
 // Clients of the MCP server get mailbox access, the consent page names them and says so
 $mcp_module = \Mailcow\Mcp\McpModule::fromGlobals();
 $mcp_client = $mcp_module->registration->describe((string)$request->query('client_id', $request->request('client_id')));
+$mcp_redirect_uri = $oauth2_server->getAuthorizeController()->effectiveRedirectUri();
 // Reasons to refuse an MCP client on the consent page (language key of the message), null to ask the user
 $consent_denied = null;
-if ($mcp_client !== null && !$mcp_module->registration->redirectsAllowed($mcp_client)) {
+if ($mcp_client !== null && !\Mailcow\Mcp\McpModule::isEnabled(getenv())) {
+  $consent_denied = 'mcp_disabled';
+}
+elseif ($mcp_client !== null && !$mcp_module->registration->redirectsAllowed($mcp_client)) {
   // MCP_ALLOWED_REDIRECT_HOSTS was set after the client registered
   $consent_denied = 'mcp_redirect_not_allowed';
 }
@@ -36,7 +40,8 @@ if (!isset($_POST['authorized'])) {
   $template_data = [
     'mcp_client' => ($mcp_client === null) ? null : [
       'name' => $mcp_client->clientName,
-      'redirect_hosts' => $mcp_client->redirectHosts(),
+      // Where this request returns to, not every address the client registered
+      'returns_to' => \Mailcow\Mcp\Model\McpClient::returnsTo($mcp_redirect_uri),
       'name_non_ascii' => $mcp_client->nameHasNonAscii(),
     ],
     'consent_denied' => $consent_denied,
@@ -64,7 +69,7 @@ $oauth2_server->handleAuthorizeRequest($request, $response, $is_authorized, $_SE
 if ($is_authorized) {
   if ($mcp_client !== null && $response->getStatusCode() == 302) {
     // What the agent may do beyond reading: the unticked-by-default checkboxes of the consent page
-    $mcp_module->agents->recordConnect($mcp_client->clientId, \Mailcow\Mcp\Model\Grant::fromConsent($_POST));
+    $mcp_module->agents->recordConnect($mcp_client->clientId, \Mailcow\Mcp\Model\Grant::fromConsent($_POST), $mcp_redirect_uri);
   }
   unset($_SESSION['oauth2_request']);
   if ($GLOBALS['OAUTH2_FORGET_SESSION_AFTER_LOGIN'] === true) {

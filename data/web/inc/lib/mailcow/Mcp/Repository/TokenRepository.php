@@ -13,18 +13,22 @@ use PDO;
  */
 class TokenRepository extends Repository
 {
-    /** The token's mailbox (active, of an active domain, not shared: nobody logs in to a shared mailbox), its protocol access and the grant of the mailbox */
+    /**
+     * The token's mailbox (active, of an active domain, not shared: nobody logs in to a shared mailbox), its protocol
+     * access and its grant for the agent. Without a grant the token is worth nothing: a token refresh that ran while
+     * the agent was disconnected may store new tokens afterwards.
+     */
     private const MAILBOX_TOKEN = "SELECT `t`.`user_id`, `t`.`client_id`, UNIX_TIMESTAMP(`t`.`expires`) AS `expires_ts`,
               `c`.`client_name`, `m`.`name`,
               COALESCE(JSON_VALUE(`m`.`attributes`, '$.imap_access'), '1') AS `imap_access`,
               COALESCE(JSON_VALUE(`m`.`attributes`, '$.smtp_access'), '1') AS `smtp_access`,
-              COALESCE(`g`.`can_modify`, 0) AS `can_modify`, COALESCE(`g`.`can_send`, 0) AS `can_send`
+              `g`.`can_modify`, `g`.`can_send`
             FROM `oauth_access_tokens` `t`
             JOIN `mcp_clients` `c` ON `c`.`client_id` = `t`.`client_id`
             JOIN `mailbox` `m` ON `m`.`username` = `t`.`user_id` AND `m`.`active` = '1'
               AND COALESCE(JSON_VALUE(`m`.`attributes`, '$.shared'), '0') != '1'
             JOIN `domain` `d` ON `d`.`domain` = `m`.`domain` AND `d`.`active` = '1'
-            LEFT JOIN `mcp_grants` `g` ON `g`.`username` = `t`.`user_id` AND `g`.`client_id` = `t`.`client_id`";
+            JOIN `mcp_grants` `g` ON `g`.`username` = `t`.`user_id` AND `g`.`client_id` = `t`.`client_id`";
 
     /**
      * The access token, if it is valid, was issued to an MCP client (not to another OAuth2 app) and belongs to an
@@ -90,8 +94,14 @@ class TokenRepository extends Repository
         $aliases = $this->query("SELECT `address` FROM `alias` WHERE FIND_IN_SET(:u1, REPLACE(`goto`, ' ', ''))
               AND `address` != :u2 AND `active` = '1' AND `address` NOT LIKE '@%'", ['u1' => $username, 'u2' => $username])
             ->fetchAll(PDO::FETCH_COLUMN);
-        $senders = $this->query("SELECT `send_as` FROM `sender_acl` WHERE `logged_in_as` = :username AND `external` = '0'",
-            ['username' => $username])->fetchAll(PDO::FETCH_COLUMN);
+        // What Postfix lets the mailbox send as (mysql_virtual_sender_acl.cf). @domain stands for a whole domain, * for any address
+        $senders = $this->query("SELECT `address` FROM `alias` WHERE FIND_IN_SET(:u1, REPLACE(`goto`, ' ', ''))
+              AND `active` = '1' AND `sender_allowed` = '1' AND (`domain` IN (SELECT `domain` FROM `domain` WHERE `active` = '1')
+                OR `domain` IN (SELECT `alias_domain` FROM `alias_domain` WHERE `active` = '1'))
+            UNION SELECT `send_as` FROM `sender_acl` WHERE `logged_in_as` = :u2
+            UNION SELECT CONCAT(`m`.`local_part`, '@', `a`.`alias_domain`) FROM `mailbox` `m`
+              JOIN `alias_domain` `a` ON `a`.`target_domain` = `m`.`domain` AND `a`.`active` = '1' WHERE `m`.`username` = :u3",
+            ['u1' => $username, 'u2' => $username, 'u3' => $username])->fetchAll(PDO::FETCH_COLUMN);
         return [
             'address' => $username,
             'name' => (string)($mailbox['name'] ?? ''),

@@ -6,7 +6,7 @@
   <div class="card-body">
     {% if mailcow_cc_role == 'user' %}
     {% if mcp_client %}
-    <p>{{ lang.oauth2.mcp_ask_permission|format(mcp_client.redirect_hosts|join(', ')|e, mcp_client.name|e)|raw }}</p>
+    <p>{{ lang.oauth2.mcp_ask_permission|format(mcp_client.returns_to|e, mcp_client.name|e)|raw }}</p>
     <p class="text-warning">{{ lang.oauth2.mcp_name_hint }}</p>
     {% if mcp_client.name_non_ascii %}
     <p class="text-danger">{{ lang.oauth2.mcp_name_non_ascii }}</p>
