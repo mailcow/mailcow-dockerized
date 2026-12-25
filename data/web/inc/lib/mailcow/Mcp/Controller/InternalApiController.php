@@ -8,11 +8,12 @@ use Mailcow\Mcp\Service\TokenService;
 
 /**
  * The internal endpoint of mcp-mailcow (data/conf/phpfpm/mcp-internal/index.php, nginx port 9083, not published).
- * JSON in, JSON out; every action takes the token mcp-mailcow was called with:
+ * JSON in, JSON out; every action but audit_result takes the token mcp-mailcow was called with:
  *
  *   {"action": "introspect", "token": ...}  -> {"active": true, "username": ..., ...} or {"active": false}
- *   {"action": "audit", "token": ..., "client_ip": ..., "tool": ..., "summary": ..., "status": ...}  -> {"ok": true}
+ *   {"action": "audit", "token": ..., "client_ip": ..., "tool": ..., "summary": ..., "status": ...}  -> {"receipt": ...}
  *                                           (client_ip: the agent's address, for the audit log)
+ *   {"action": "audit_result", "receipt": ..., "summary": ..., "status": ...}  -> {"ok": true}, needs no token
  *   {"action": "account", "token": ...}  -> get_my_account data of the token's mailbox
  *   {"action": "contacts", "token": ..., "query": ...}  -> {"contacts": [...]} of the token's mailbox
  *   {"action": "exchange", "token": ...} -> {"username": ..., "login": ..., "expires_in": ...}, the short-lived mail
@@ -38,8 +39,11 @@ class InternalApiController
                 $info = $this->tokens->introspect($token);
                 return [200, $info === null ? ['active' => false] : ['active' => true] + $info];
             case 'audit':
-                $ok = $this->tokens->audit($token, $text('tool'), $text('summary'), $text('status'), $text('client_ip'));
-                return [$ok ? 200 : 403, $ok ? ['ok' => true] : ['error' => 'invalid_token']];
+                $receipt = $this->tokens->audit($token, $text('tool'), $text('summary'), $text('status'), $text('client_ip'));
+                return $receipt === null ? [403, ['error' => 'invalid_token']] : [200, ['receipt' => $receipt]];
+            case 'audit_result':
+                $ok = $this->tokens->auditResult($text('receipt'), $text('summary'), $text('status'));
+                return [$ok ? 200 : 403, $ok ? ['ok' => true] : ['error' => 'invalid_receipt']];
             case 'exchange':
                 $login = $this->tokens->exchange($token);
                 return $login === null ? [403, ['error' => 'invalid_token']] : [200, $login];

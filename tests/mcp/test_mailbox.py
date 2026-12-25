@@ -11,7 +11,7 @@ import pytest
 
 from mailcow_mcp.config import Config
 from mailcow_mcp.html_text import html_to_text_details, strip_invisible
-from mailcow_mcp.mailbox import Mailbox, _quote
+from mailcow_mcp.mailbox import Mailbox, _newest, _quote
 from mailcow_mcp.message import MESSAGE_ID, MailboxError, UNTRUSTED_NOTE, message_view, parse_address as _address
 
 CONFIG = Config.from_env({"SKIP_MCP": "n", "MAILCOW_HOSTNAME": "mail.example.org"})
@@ -22,8 +22,34 @@ class FakeImap:
         self.existing = existing
         self.commands: list[tuple] = []
 
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        return False
+
+    def namespace(self):
+        return "OK", [b'(("" "/")) (("Shared/" "/")) NIL']
+
+    def select(self, folder, readonly=False):
+        self.commands.append(("SELECT", folder, readonly))
+        return "OK", [b"1"]
+
+    def list(self):
+        return "OK", [b'(\\HasNoChildren) "/" "INBOX"', b'() "/" "Shared"', b'() "/" "Shared/bob@example.org/INBOX"', b'() "/" "Shared files"']
+
+    def response(self, code):
+        if code == "UIDVALIDITY":
+            return code, [b"77"]
+        uids = ",".join(map(str, self.existing))
+        return code, [f'(TAG "A1") UID COUNT {len(self.existing)}{" ALL " + uids if uids else ""}'.encode()]
+
     def uid(self, command, *args):
         self.commands.append((command,) + args)
+        if command == "FETCH":
+            return "OK", [(f"1 (UID {u} FLAGS () RFC822.SIZE 9 BODY[HEADER.FIELDS (FROM)] {{2}}".encode(), b"\r\n") for u in args[0].split(",")]
+        if command == "SEARCH" and args[0] == "RETURN":
+            return "OK", [None]
         if command == "SEARCH":
             wanted = {int(u) for u in args[1].split(",")}
             return "OK", [" ".join(str(u) for u in sorted(wanted & set(self.existing))).encode()]
@@ -37,12 +63,70 @@ def mailbox():
 
 def test_existing_keeps_only_found_uids(mailbox):
     conn = FakeImap([2, 3, 9])
-    assert mailbox._existing(conn, "INBOX", [3, 4, 9]) == "3,9"
+    assert mailbox._existing(conn, "INBOX", ["77-3", "77-4", "77-9"]) == "3,9"
 
 
 def test_existing_refuses_when_nothing_matches(mailbox):
     with pytest.raises(MailboxError, match="None of these messages are in 'INBOX'"):
-        mailbox._existing(FakeImap([1]), "INBOX", [5, 6])
+        mailbox._existing(FakeImap([1]), "INBOX", ["77-5", "77-6"])
+
+
+def test_uids_of_a_recreated_folder_mean_no_other_message(mailbox, monkeypatch):
+    conn = FakeImap([3])
+    monkeypatch.setattr(mailbox, "imap", lambda: conn)
+    for call in (lambda u: mailbox.read("A", u), lambda u: mailbox.move("A", [u], "B"), lambda u: mailbox.delete("A", [u], True),
+                 lambda u: mailbox.set_flags("A", [u], read=True), lambda u: mailbox.forward("A", u, ["bob@example.net"])):
+        with pytest.raises(MailboxError, match="not from the current folder 'A'"):
+            call("76-3")
+        with pytest.raises(MailboxError, match="as search_emails returned them"):
+            call("3")
+    assert {c[0] for c in conn.commands} == {"SELECT"}
+    assert mailbox.move("A", ["77-3"], "B") == 1
+
+
+def test_folders_of_other_mailboxes_are_out_of_reach(mailbox, monkeypatch):
+    conn = FakeImap([3])
+    mailbox._foreign = mailbox._foreign_namespaces(conn)
+    monkeypatch.setattr(mailbox, "imap", lambda: conn)
+    assert mailbox._foreign == ["Shared/"]
+    assert [f["name"] for f in mailbox._list(conn)] == ["INBOX", "Shared files"]
+    conn.create = conn.subscribe = lambda name: pytest.fail("created " + name)
+    for call in (lambda f: mailbox.search(f), lambda f: mailbox.read(f, "77-3"), lambda f: mailbox.move(f, ["77-3"], "INBOX"),
+                 lambda f: mailbox.move("INBOX", ["77-3"], f), lambda f: mailbox.create_folder(f)):
+        for folder in ("Shared/bob@example.org/INBOX", "Shared"):
+            with pytest.raises(MailboxError, match="belongs to another mailbox"):
+                call(folder)
+    assert conn.commands == []
+
+
+@pytest.mark.parametrize("answer, foreign", [
+    (b'(("" "/")) NIL NIL', []), (b'NIL (("Shared/" "/")("Other/" "/")) (("Public/" "/"))', ["Shared/", "Other/", "Public/"])])
+def test_namespaces(answer, foreign):
+    conn = FakeImap([])
+    conn.namespace = lambda: ("OK", [answer])
+    assert Mailbox._foreign_namespaces(conn) == foreign
+
+
+def test_search_returns_the_newest_first(mailbox, monkeypatch):
+    conn = FakeImap([2, 3, 9])
+    monkeypatch.setattr(mailbox, "imap", lambda: conn)
+    result = mailbox.search("INBOX", limit=2)
+    assert result["total_matches"] == 3 and [m["uid"] for m in result["messages"]] == ["77-9", "77-3"]
+    conn.existing = []
+    assert mailbox.search("INBOX")["messages"] == []
+
+
+@pytest.mark.parametrize("uid_set, limit, uids", [
+    ("", 5, []), ("7", 5, [7]), ("2:13,20", 3, [20, 13, 12]), ("1:4294967295", 2, [4294967295, 4294967294]), ("1,3:4", 9, [4, 3, 1])])
+def test_newest(uid_set, limit, uids):
+    assert _newest(uid_set, limit) == uids
+
+
+def test_size_of_an_attached_message():
+    raw = (b"Content-Type: multipart/mixed; boundary=b\r\n\r\n--b\r\nContent-Type: message/rfc822\r\n"
+           b"Content-Disposition: attachment; filename=a.eml\r\n\r\nSubject: x\r\n\r\n" + b"y" * 5000 + b"\r\n--b--")
+    [attachment] = message_view(raw, len(raw), CONFIG)["attachments"]
+    assert 5000 <= attachment["size"] <= 5100
 
 
 def test_html_to_text():

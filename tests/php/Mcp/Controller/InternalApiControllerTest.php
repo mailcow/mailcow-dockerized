@@ -31,11 +31,20 @@ class InternalApiControllerTest extends TestCase
     {
         $this->tokens->expects($this->exactly(2))->method('audit')
             ->with('t', 'read_email', 'folder INBOX', 'success', '198.51.100.7')
-            ->willReturnOnConsecutiveCalls(true, false);
+            ->willReturnOnConsecutiveCalls('r', null);
         $api = new InternalApiController($this->tokens);
         $body = ['action' => 'audit', 'token' => 't', 'client_ip' => '198.51.100.7', 'tool' => 'read_email', 'summary' => 'folder INBOX', 'status' => 'success'];
-        $this->assertSame([200, ['ok' => true]], $api->handle($body));
+        $this->assertSame([200, ['receipt' => 'r']], $api->handle($body));
         $this->assertSame(403, $api->handle($body)[0]);
+    }
+
+    public function testAuditResultNeedsOnlyTheReceipt(): void
+    {
+        $this->tokens->method('auditResult')->willReturnMap([['r', 'done', 'success', true], ['used', 'done', 'success', false]]);
+        $api = new InternalApiController($this->tokens);
+        $body = ['action' => 'audit_result', 'summary' => 'done', 'status' => 'success'];
+        $this->assertSame([200, ['ok' => true]], $api->handle($body + ['receipt' => 'r']));
+        $this->assertSame(403, $api->handle($body + ['receipt' => 'used'])[0]);
     }
 
     public function testAccount(): void

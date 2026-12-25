@@ -9,8 +9,7 @@ use Mailcow\Mcp\Model\AuditEntry;
 use PDO;
 
 /**
- * SQL for the MCP audit log (`mcp_audit_log`). The internal endpoint of mcp-mailcow
- * prunes it (MCP_AUDIT_RETENTION_DAYS).
+ * SQL for the MCP audit log (`mcp_audit_log`), pruned daily by data/conf/phpfpm/crons/mcp-audit-prune.php.
  */
 class AuditRepository extends Repository
 {
@@ -26,6 +25,13 @@ class AuditRepository extends Repository
             'status' => $entry->status,
             'remote_ip' => $entry->remoteIp,
         ]);
+    }
+
+    /** The result of a tool call that add() recorded before it ran */
+    public function finish(int $id, string $summary, string $status): void
+    {
+        $this->query("UPDATE `mcp_audit_log` SET `summary` = :summary, `status` = :status WHERE `id` = :id",
+            ['summary' => mb_substr($summary, 0, 16000), 'status' => $status, 'id' => $id]);
     }
 
     /** Deletes entries older than $days days, returns how many */

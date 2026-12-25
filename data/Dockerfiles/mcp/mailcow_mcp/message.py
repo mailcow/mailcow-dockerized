@@ -172,6 +172,8 @@ def filename_of(part: Message) -> str:
 def _size(part: Message) -> int:
     """Size of an attachment, estimated from its encoded form (decoding every attachment costs memory)"""
     payload = part.get_payload(decode=False)
+    if isinstance(payload, list):  # an attached message: the sum of its parts
+        return sum(_size(child) + sum(len(name) + len(str(value)) + 4 for name, value in child.items()) for child in payload)
     if not isinstance(payload, str):
         return 0
     if str(part.get("Content-Transfer-Encoding", "")).strip().lower() == "base64":

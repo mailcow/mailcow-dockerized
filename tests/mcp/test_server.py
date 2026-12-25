@@ -11,6 +11,7 @@ from starlette.testclient import TestClient
 from mailcow_mcp import server as server_mod
 from mailcow_mcp.__main__ import build_app
 from mailcow_mcp.config import Config
+from mailcow_mcp.internal import InternalError
 from mailcow_mcp.message import parse_address
 
 USER_TOKEN = "a" * 40
@@ -29,6 +30,7 @@ class FakeInternal:
         # (username, client_id, client_name, tool, summary, status, ip), as the row TokenService::audit() writes
         self.rows: list[tuple] = []
         self.introspected: list[tuple] = []
+        self.audit_down = False
 
     async def introspect(self, token: str) -> dict[str, Any] | None:
         self.introspected.append(token)
@@ -47,10 +49,18 @@ class FakeInternal:
             return {**mailbox, "permissions": {"read": True, "modify": False, "send": True}}
         return None  # FOREIGN_TOKEN: a token of another OAuth2 app is not an MCP token
 
-    async def audit(self, token: str, client_ip: str | None, tool: str, summary: str, status: str) -> None:
+    async def audit(self, token: str, client_ip: str | None, tool: str, summary: str, status: str) -> str:
+        if self.audit_down:
+            raise InternalError("mailcow is not reachable")
         info = await self.introspect(token)
         assert info is not None, "audit with a token mailcow does not know"
         self.rows.append((info["username"], info["client_id"], info["client_name"], tool, summary, status, client_ip))
+        return str(len(self.rows) - 1)
+
+    async def audit_result(self, receipt: str, summary: str, status: str) -> None:
+        row = self.rows[int(receipt)]
+        assert row[5] == "started"
+        self.rows[int(receipt)] = row[:4] + (summary, status) + row[6:]
 
     async def exchange(self, token: str) -> str:
         assert await self.introspect(token) is not None
@@ -77,8 +87,8 @@ class FakeMailbox:
         FakeMailbox.calls.append(("move", self.username, self.login))
         return len(uids)
 
-    def read(self, folder, uid, mark_as_read):
-        FakeMailbox.calls.append(("read", self.username, mark_as_read))
+    def read(self, folder, uid):
+        FakeMailbox.calls.append(("read", self.username, uid))
         return {"uid": uid, "subject": "x"}
 
     def list_folders(self):
@@ -206,7 +216,35 @@ def test_send_email_needs_smtp_access(env):
         "to": ["bob@example.org"], "subject": "Hello", "body": "the body"}})
     result = response.json()["result"]
     assert result["isError"] is True and "SMTP access" in result["content"][0]["text"]
-    assert db.rows[-1][3] == "send_email" and db.rows[-1][5] == "error"
+    assert db.rows[-1][3] == "send_email" and db.rows[-1][5] == "denied"
+    assert not {"send_email", "forward_email"} & tool_names(client, NO_SMTP_TOKEN)
+    assert call_tool(client, NO_SMTP_TOKEN, "get_my_account")["permissions"]["send"] is False
+
+
+def test_a_call_is_recorded_before_it_runs(env, monkeypatch):
+    client, db = env
+    seen = []
+    monkeypatch.setattr(FakeMailbox, "move", lambda *_: seen.append(db.rows[-1][5]) or 1)
+    move = {"name": "move_emails", "arguments": {"uids": ["5-1"], "target_folder": "Archive"}}
+    assert not rpc(client, USER_TOKEN, "tools/call", move).json()["result"].get("isError")
+    assert seen == ["started"] and db.rows[-1][5] == "success"
+    db.audit_down = True
+    result = rpc(client, USER_TOKEN, "tools/call", move).json()["result"]
+    assert result["isError"] is True and "nothing was done" in result["content"][0]["text"] and seen == ["started"]
+
+
+@pytest.mark.parametrize("uid", [7, "7", "0-7", "5-7 9", "5-7\n", "5-*"])
+def test_only_uids_of_a_search_are_accepted(env, uid):
+    client, _ = env
+    FakeMailbox.calls.clear()
+    assert rpc(client, USER_TOKEN, "tools/call", {"name": "read_email", "arguments": {"uid": uid}}).json()["result"]["isError"] is True
+    assert FakeMailbox.calls == []
+
+
+def test_read_only_tools_change_nothing(env):
+    client, _ = env
+    tools = {t["name"]: t for t in rpc(client, USER_TOKEN, "tools/list").json()["result"]["tools"]}
+    assert set(tools["read_email"]["inputSchema"]["properties"]) == {"uid", "folder"}
 
 
 def test_send_email_audit_names_every_recipient_by_address(env):
@@ -224,13 +262,13 @@ def test_send_email_audit_names_every_recipient_by_address(env):
 
 def test_forward_email(env):
     client, db = env
-    call_tool(client, SEND_TOKEN, "forward_email", uid=7, to=["bob@example.org"], bcc=["x@example.net"], message="private note")
-    assert FakeMailbox.calls[-1] == ("forward", "INBOX", 7, "private note", False)
-    assert db.rows[-1][3:6] == ("forward_email", "uid 7 of INBOX; to bob@example.org; bcc x@example.net; from alice@example.org; "
+    call_tool(client, SEND_TOKEN, "forward_email", uid="5-7", to=["bob@example.org"], bcc=["x@example.net"], message="private note")
+    assert FakeMailbox.calls[-1] == ("forward", "INBOX", "5-7", "private note", False)
+    assert db.rows[-1][3:6] == ("forward_email", "uid 5-7 of INBOX; to bob@example.org; bcc x@example.net; from alice@example.org; "
                                 "accepted: bob@example.org, x@example.net", "success")
-    call_tool(client, USER_TOKEN, "forward_email", uid=7, to=["bob@example.org"], folder="Archive")
-    assert FakeMailbox.calls[-1] == ("forward", "Archive", 7, "", True)
-    result = rpc(client, NO_SMTP_TOKEN, "tools/call", {"name": "forward_email", "arguments": {"uid": 7, "to": ["b@example.org"]}}).json()["result"]
+    call_tool(client, USER_TOKEN, "forward_email", uid="5-7", to=["bob@example.org"], folder="Archive")
+    assert FakeMailbox.calls[-1] == ("forward", "Archive", "5-7", "", True)
+    result = rpc(client, NO_SMTP_TOKEN, "tools/call", {"name": "forward_email", "arguments": {"uid": "5-7", "to": ["b@example.org"]}}).json()["result"]
     assert result["isError"] is True and "SMTP access" in result["content"][0]["text"]
 
 
@@ -254,24 +292,23 @@ def test_read_only_agents_see_and_use_only_the_read_tools(env):
     names = tool_names(client, READ_ONLY_TOKEN)
     assert names & (MODIFY_TOOLS | {"send_email", "forward_email"}) == set()
     assert {"list_folders", "search_emails", "read_email", "find_contacts", "get_my_account"} <= names
-    for tool, arguments in (("move_emails", {"uids": [1], "target_folder": "Archive"}),
+    for tool, arguments in (("move_emails", {"uids": ["5-1"], "target_folder": "Archive"}),
                             ("send_email", {"to": ["bob@example.org"], "body": "x"}),
-                            ("forward_email", {"uid": 1, "to": ["bob@example.org"]}),
-                            ("read_email", {"uid": 1, "mark_as_read": True})):
+                            ("forward_email", {"uid": "5-1", "to": ["bob@example.org"]})):
         calls = len(FakeMailbox.calls)
         result = rpc(client, READ_ONLY_TOKEN, "tools/call", {"name": tool, "arguments": arguments}).json()["result"]
         assert result["isError"] is True and "has not allowed this agent" in result["content"][0]["text"]
         assert len(FakeMailbox.calls) == calls
         assert db.rows[-1][3] == tool and db.rows[-1][5] == "denied" and "not permitted" in db.rows[-1][4]
-    call_tool(client, READ_ONLY_TOKEN, "read_email", uid=1)
-    assert FakeMailbox.calls[-1] == ("read", "alice@example.org", False)
+    call_tool(client, READ_ONLY_TOKEN, "read_email", uid="5-1")
+    assert FakeMailbox.calls[-1] == ("read", "alice@example.org", "5-1")
 
 
 def test_modify_without_send(env):
     client, _ = env
     names = tool_names(client, MODIFY_TOKEN)
     assert MODIFY_TOOLS <= names and "send_email" not in names
-    call_tool(client, MODIFY_TOKEN, "move_emails", uids=[1, 2], target_folder="Archive")
+    call_tool(client, MODIFY_TOKEN, "move_emails", uids=["5-1", "5-2"], target_folder="Archive")
     # the mailbox logs in with a mail login mailcow issued for the token, never with the access token itself
     assert FakeMailbox.calls[-1] == ("move", "alice@example.org", "login-for-eeee")
 
@@ -295,7 +332,7 @@ def test_reply_flags_the_original_only_with_change_permitted(env):
     FakeMailbox.calls.clear()
     for token in (SEND_TOKEN, USER_TOKEN):
         result = rpc(client, token, "tools/call", {"name": "send_email", "arguments": {
-            "to": ["bob@example.org"], "body": "ok", "reply_to_uid": 7}}).json()["result"]
+            "to": ["bob@example.org"], "body": "ok", "reply_to_uid": "5-7"}}).json()["result"]
         assert not result.get("isError")
     # the last positional argument of Mailbox.send is mark_answered
     assert [c for c in FakeMailbox.calls if c[0] == "send"] == [("send", "alice@example.org", False), ("send", "alice@example.org", True)]

@@ -7,7 +7,8 @@ registered via /oauth/register). Tokens of other OAuth2 apps are refused, so a t
 "profile" never opens the mailbox. The mailbox and its domain must be active and the mailbox must have IMAP
 access. The token is never passed on: for IMAP and SMTP mcp-mailcow exchanges it for a short-lived mail login,
 and mailcow checks there again that it belongs to exactly this mailbox and that sending was permitted. The claims
-"modify" and "send" say what the mailbox owner permitted on the consent page beyond reading.
+"modify" and "send" say what the agent may do beyond reading: what the mailbox owner permitted on the consent page, and
+sending only if the mailbox has SMTP access.
 """
 
 from __future__ import annotations
@@ -41,6 +42,7 @@ class MailcowTokenVerifier:
         if info is None or not isinstance(info.get("username"), str) or not info["username"]:
             return None
         permissions = info.get("permissions") if isinstance(info.get("permissions"), dict) else {}
+        smtp_access = info.get("smtp_access") is True
         return AccessToken(
             token=token,
             client_id=str(info.get("client_id") or ""),
@@ -48,6 +50,6 @@ class MailcowTokenVerifier:
             expires_at=int(info["expires"]) if isinstance(info.get("expires"), int) else None,
             subject=info["username"],
             claims={"client_name": str(info.get("client_name") or info.get("client_id") or ""),
-                    "name": str(info.get("name") or ""), "smtp_access": info.get("smtp_access") is True,
-                    "modify": permissions.get("modify") is True, "send": permissions.get("send") is True},
+                    "name": str(info.get("name") or ""), "smtp_access": smtp_access,
+                    "modify": permissions.get("modify") is True, "send": smtp_access and permissions.get("send") is True},
         )

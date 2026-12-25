@@ -147,7 +147,24 @@ class TokenServiceTest extends TestCase
         $this->audit->expects($this->once())->method('add')->with($this->callback(fn(AuditEntry $e): bool =>
             $e->username === 'user@example.org' && $e->clientId === 'mcp-abc' && $e->tool === 'read_email'
             && $e->status === 'denied' && $e->remoteIp === '198.51.100.7'));
-        $this->assertTrue($this->service()->audit(self::TOKEN, 'read_email', 'folder INBOX', 'denied', '198.51.100.7'));
+        $this->assertNotNull($this->service()->audit(self::TOKEN, 'read_email', 'folder INBOX', 'denied', '198.51.100.7'));
+    }
+
+    public function testAStartedCallIsAnErrorUntilItsResultArrives(): void
+    {
+        $this->tokens->expects($this->once())->method('mailboxToken')->willReturn(self::row());
+        $this->audit->method('add')->willReturnCallback(function (AuditEntry $e): void {
+            $this->assertSame(['error', 'uid 5; no result reported'], [$e->status, $e->summary]);
+            $e->id = 42;
+        });
+        $this->logins->expects($this->once())->method('putReceipt')->with($this->matchesRegularExpression('/^[0-9a-f]{64}$/'), 42);
+        $this->assertNotNull($this->service()->audit(self::TOKEN, 'read_email', 'uid 5', 'started', ''));
+
+        // needs no token: it may have expired since
+        $this->logins->method('takeReceipt')->willReturnMap([['good', 42], ['used', null]]);
+        $this->audit->expects($this->once())->method('finish')->with(42, 'uid 5; done', 'success');
+        $this->assertTrue($this->service()->auditResult('good', 'uid 5; done', 'success'));
+        $this->assertFalse($this->service()->auditResult('used', 'x', 'success'));
     }
 
     public function testAuditNeedsAValidTokenAndSanitizes(): void
@@ -156,8 +173,8 @@ class TokenServiceTest extends TestCase
         $this->audit->expects($this->once())->method('add')->with($this->callback(fn(AuditEntry $e): bool =>
             $e->status === 'error' && $e->remoteIp === null));
         $service = $this->service();
-        $this->assertFalse($service->audit(self::TOKEN, 'x', 'y', 'success', ''));
-        $this->assertTrue($service->audit(self::TOKEN, 'x', 'y', 'bogus', 'not-an-ip'));
+        $this->assertNull($service->audit(self::TOKEN, 'x', 'y', 'success', ''));
+        $this->assertNotNull($service->audit(self::TOKEN, 'x', 'y', 'bogus', 'not-an-ip'));
     }
 
     public function testAccountOnlyForMailboxTokens(): void

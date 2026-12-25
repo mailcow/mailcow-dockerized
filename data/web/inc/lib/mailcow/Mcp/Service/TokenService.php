@@ -32,6 +32,8 @@ class TokenService
     private const MAIL_LOGIN = '/^[0-9a-f]{64}$/';
     /** Seconds a mail login is valid: one tool call (IMAP, and SMTP for send_email) */
     public const MAIL_LOGIN_TTL = 300;
+    /** Seconds a tool call may take to report its result */
+    public const AUDIT_RECEIPT_TTL = 3600;
 
     /** Most contacts of one search */
     public const MAX_CONTACTS = 50;
@@ -107,13 +109,17 @@ class TokenService
 
     /**
      * Writes a tool call to the audit log, for the mailbox of $token: mcp-mailcow cannot write entries
-     * into the log of a mailbox it holds no token for. Returns false if the token is not valid.
+     * into the log of a mailbox it holds no token for. Null if the token is not valid.
+     *
+     * mcp-mailcow records a call before it runs, with status "started", and reports the result with the returned
+     * receipt (auditResult), which works even if the token expired or the agent was disconnected meanwhile. Until
+     * then the entry is an error without a result.
      */
-    public function audit(string $token, string $tool, string $summary, string $status, string $remoteIp): bool
+    public function audit(string $token, string $tool, string $summary, string $status, string $remoteIp): ?string
     {
         $info = $this->introspect($token);
         if ($info === null) {
-            return false;
+            return null;
         }
         $entry = new AuditEntry();
         $entry->username = $info['username'];
@@ -121,12 +127,29 @@ class TokenService
         $entry->clientName = $info['client_name'];
         $entry->event = AuditEntry::EVENT_TOOL_CALL;
         $entry->tool = mb_substr($tool, 0, 100);
-        $entry->summary = $summary;
-        $entry->status = in_array($status, [AuditEntry::STATUS_SUCCESS, AuditEntry::STATUS_ERROR, AuditEntry::STATUS_DENIED], true)
-            ? $status : AuditEntry::STATUS_ERROR;
+        $entry->summary = $status === 'started' ? ltrim($summary . '; no result reported', '; ') : $summary;
+        $entry->status = self::auditStatus($status);
         $entry->remoteIp = filter_var($remoteIp, FILTER_VALIDATE_IP) ?: null;
         $this->audit->add($entry);
+        $receipt = bin2hex(random_bytes(32));
+        $this->logins->putReceipt($receipt, (int)$entry->id, self::AUDIT_RECEIPT_TTL);
+        return $receipt;
+    }
+
+    /** The result of a call recorded with audit(). False if the receipt is unknown, used or expired. */
+    public function auditResult(string $receipt, string $summary, string $status): bool
+    {
+        $id = $this->logins->takeReceipt($receipt);
+        if ($id === null) {
+            return false;
+        }
+        $this->audit->finish($id, $summary, self::auditStatus($status));
         return true;
+    }
+
+    private static function auditStatus(string $status): string
+    {
+        return in_array($status, [AuditEntry::STATUS_SUCCESS, AuditEntry::STATUS_DENIED], true) ? $status : AuditEntry::STATUS_ERROR;
     }
 
     /**
