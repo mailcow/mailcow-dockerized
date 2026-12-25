@@ -98,6 +98,24 @@ def test_shared_folders_are_used_but_never_as_the_own_trash_or_sent(mailbox, mon
         mailbox._special(conn, "\\Sent", ("Sent", "Shared/Sent"))
 
 
+def test_delete_folder_keeps_messages_unless_told_otherwise(mailbox, monkeypatch):
+    conn, deleted, count = FakeImap([]), [], 2
+    monkeypatch.setattr(mailbox, "imap", lambda: conn)
+    conn.status = lambda name, what: ("OK", [f"{name} (MESSAGES {count})".encode()])
+    conn.delete = lambda name: deleted.append(name) or ("OK", [b""])
+    conn.unsubscribe = lambda name: ("OK", [b""])
+    with pytest.raises(MailboxError, match="'Old' has 2 messages, which would be deleted for good"):
+        mailbox.delete_folder("Old")
+    assert deleted == []
+    assert mailbox.delete_folder("Old", True) == 2
+    count = 0
+    assert mailbox.delete_folder("Entw\u00fcrfe") == 0
+    assert deleted == ['"Old"', '"Entw&APw-rfe"']
+    conn.delete = lambda name: ("NO", [b"[NOPERM] Permission denied"])
+    with pytest.raises(MailboxError, match="Permission denied"):
+        mailbox.delete_folder("Old")
+
+
 def test_a_folder_that_only_opens_read_only_refuses_changes(mailbox, monkeypatch):
     conn = FakeImap([3])
     monkeypatch.setattr(mailbox, "imap", lambda: conn)
