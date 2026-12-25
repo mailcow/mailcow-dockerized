@@ -337,6 +337,18 @@ class Mailbox:
             self._ok(conn.create(self._name(name.strip())), f"Creating folder {name!r}")
             conn.subscribe(self._name(name.strip()))
 
+    def delete_folder(self, folder: str, with_messages: bool = False) -> int:
+        """Deletes the folder, not its subfolders. Returns how many messages were deleted for good with it."""
+        with self.imap() as conn:
+            status = self._ok(conn.status(self._name(folder), "(MESSAGES)"), f"Opening folder {folder!r}")
+            messages = int(re.search(rb"MESSAGES (\d+)", status[0])[1])
+            if messages and not with_messages:
+                raise MailboxError(f"{folder!r} has {messages} messages, which would be deleted for good. Move them first, or "
+                                   "confirm with the user and set with_messages")
+            self._ok(conn.delete(self._name(folder)), f"Deleting folder {folder!r}")
+            conn.unsubscribe(self._name(folder))
+            return messages
+
     def quota(self) -> dict[str, Any] | None:
         with self.imap() as conn:
             typ, data = conn.getquotaroot("INBOX")
