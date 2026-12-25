@@ -84,7 +84,7 @@ class AgentServiceTest extends TestCase
         $dovecot = $this->createMock(DovecotService::class);
         $dovecot->expects($this->once())->method('flushAuthCache')->with(['user@example.org']);
         (new AgentService($this->clients, $this->audit, FakeContext::user(), $dovecot))
-            ->recordConnect('mcp-abc', new Grant(true, false));
+            ->recordConnect('mcp-abc', new Grant(true, false), 'https://claude.ai/api/mcp/auth_callback');
     }
 
     public function testDisconnectSucceedsWhenTheCacheCannotBeFlushed(): void
@@ -126,10 +126,10 @@ class AgentServiceTest extends TestCase
     {
         $this->clients->method('find')->willReturnMap([['mcp-abc', self::client()], ['other-app', null]]);
         $this->audit->expects($this->once())->method('add')->with($this->callback(fn(AuditEntry $e): bool =>
-            $e->event === 'connect' && str_contains($e->summary, 'claude.ai')));
+            $e->event === 'connect' && str_contains($e->summary, 'claude.ai') && !str_contains($e->summary, 'claude.com')));
         $service = $this->service(FakeContext::user());
-        $service->recordConnect('other-app', new Grant());
-        $service->recordConnect('mcp-abc', new Grant());
+        $service->recordConnect('other-app', new Grant(), 'https://claude.ai/api/mcp/auth_callback');
+        $service->recordConnect('mcp-abc', new Grant(), 'https://claude.ai/api/mcp/auth_callback');
     }
 
     public function testRecordConnectStoresAndLogsThePermissions(): void
@@ -140,15 +140,15 @@ class AgentServiceTest extends TestCase
         $this->audit->expects($this->once())->method('add')->with($this->callback(fn(AuditEntry $e): bool =>
             str_contains($e->summary, 'read, send')));
         $service = $this->service(FakeContext::user());
-        $service->recordConnect('other-app', new Grant(true, true));
-        $service->recordConnect('mcp-abc', new Grant(false, true));
+        $service->recordConnect('other-app', new Grant(true, true), 'https://claude.ai/api/mcp/auth_callback');
+        $service->recordConnect('mcp-abc', new Grant(false, true), 'https://claude.ai/api/mcp/auth_callback');
     }
 
     public function testAdminsRecordNoGrant(): void
     {
         $this->clients->method('find')->willReturn(self::client());
         $this->clients->expects($this->never())->method('connect');
-        $this->service(FakeContext::admin())->recordConnect('mcp-abc', new Grant(true, true));
+        $this->service(FakeContext::admin())->recordConnect('mcp-abc', new Grant(true, true), 'https://claude.ai/api/mcp/auth_callback');
     }
 
     public function testUsersReadOnlyTheirOwnAuditLog(): void
