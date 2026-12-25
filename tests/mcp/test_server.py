@@ -20,7 +20,7 @@ NO_SMTP_TOKEN = "c" * 40
 READ_ONLY_TOKEN = "d" * 40
 MODIFY_TOKEN = "e" * 40
 SEND_TOKEN = "f" * 40
-MODIFY_TOOLS = {"move_emails", "mark_emails", "delete_emails", "create_folder", "delete_folder"}
+MODIFY_TOOLS = {"move_emails", "mark_emails", "delete_emails", "create_folder", "rename_folder", "delete_folder"}
 
 
 class FakeInternal:

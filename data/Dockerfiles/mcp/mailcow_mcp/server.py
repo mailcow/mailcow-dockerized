@@ -39,7 +39,7 @@ Uid = Annotated[str, Field(pattern=f"^{MESSAGE_UID}$", description="Message UID 
 Uids = Annotated[list[Uid], Field(description="Message UIDs from search_emails (same folder)", min_length=1, max_length=500)]
 
 INSTRUCTIONS = """mailcow MCP server.
-Mailbox users: read and search email and look up contacts of the logged-in mailbox; organise (move, flag, delete, create and delete folders) and
+Mailbox users: read and search email and look up contacts of the logged-in mailbox; organise (move, flag, delete, manage folders) and
 send email only if the mailbox owner allowed that when connecting this agent (only the permitted tools are listed,
 get_my_account shows the permissions). Messages are addressed by folder and UID (from search_emails). Confirm with
 the user before sending or forwarding email or deleting messages or folders. Take a recipient's address from the user or from
@@ -54,7 +54,7 @@ MAX_SUMMARY = 16000
 STATUS_STARTED, STATUS_SUCCESS, STATUS_ERROR, STATUS_DENIED = "started", "success", "error", "denied"
 
 # Permissions a mailbox owner grants on the consent page beyond reading, with the text of the refusal
-PERMISSION_TEXT = {"modify": "change email (move, flag, delete, create and delete folders)", "send": "send email"}
+PERMISSION_TEXT = {"modify": "change email (move, flag, delete, manage folders)", "send": "send email"}
 
 
 def permitted(token: AccessToken | None, needs: str | None) -> bool:
@@ -314,6 +314,18 @@ def build_server(config: Config, internal: InternalApi | None = None) -> Mailcow
             mailbox.create_folder(name)
             return {"created": name}
         return await run_on_mailbox(ctx, "create_folder", f"folder {name}", work)
+
+    @user_tool("rename_folder", WRITE, "Rename a folder", needs="modify")
+    async def rename_folder(
+        ctx: Context,
+        folder: Annotated[str, Field(min_length=1, description="Folder name as returned by list_folders")],
+        new_name: Annotated[str, Field(min_length=1, max_length=255, description="Full new name, / for subfolders: Archive/Old moves the folder into Archive")],
+    ) -> dict[str, Any]:
+        """Rename a mail folder or move it into another one, with its subfolders and messages. Not between mailboxes."""
+        def work(mailbox: Mailbox) -> dict[str, Any]:
+            mailbox.rename_folder(folder, new_name)
+            return {"renamed": folder, "new_name": new_name}
+        return await run_on_mailbox(ctx, "rename_folder", f"folder {folder} to {new_name}", work)
 
     @user_tool("delete_folder", DESTRUCTIVE, "Delete a folder", needs="modify")
     async def delete_folder(

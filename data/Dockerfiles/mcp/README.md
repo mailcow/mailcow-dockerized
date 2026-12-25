@@ -89,7 +89,7 @@ With `MCP_ALLOWED_REDIRECT_HOSTS` set, add `chatgpt.com` or `vertexaisearch.clou
 | Permission | Tools |
 | --- | --- |
 | Always | `list_folders`, `search_emails`, `read_email`, `find_contacts`, `get_my_account` |
-| Change mail | `move_emails`, `mark_emails`, `delete_emails`, `create_folder`, `delete_folder` |
+| Change mail | `move_emails`, `mark_emails`, `delete_emails`, `create_folder`, `rename_folder`, `delete_folder` |
 | Send mail | `send_email`, `forward_email` |
 
 An agent sees only the tools it may use; without SMTP access of the mailbox, that excludes sending. Mail is sent as the

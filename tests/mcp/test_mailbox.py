@@ -98,6 +98,25 @@ def test_shared_folders_are_used_but_never_as_the_own_trash_or_sent(mailbox, mon
         mailbox._special(conn, "\\Sent", ("Sent", "Shared/Sent"))
 
 
+def test_rename_folder_takes_the_subscriptions_along(mailbox, monkeypatch):
+    conn, calls = FakeImap([]), []
+    monkeypatch.setattr(mailbox, "imap", lambda: conn)
+    conn.rename = lambda old, new: calls.append(("rename", old, new)) or ("OK", [b""])
+    conn.lsub = lambda: ("OK", [b'() "/" Old', b'() "/" Old/sub', b'() "/" Older', b'() "/" "My/Old"'])
+    conn.subscribe = lambda name: calls.append(("subscribe", name))
+    conn.unsubscribe = lambda name: calls.append(("unsubscribe", name))
+    mailbox.rename_folder("Old", " Archive/New ")
+    assert calls == [("rename", '"Old"', '"Archive/New"'), ("subscribe", '"Archive/New"'), ("unsubscribe", '"Old"'),
+                     ("subscribe", '"Archive/New/sub"'), ("unsubscribe", '"Old/sub"')]
+    calls.clear()
+    with pytest.raises(MailboxError, match="empty"):
+        mailbox.rename_folder("Old", "  ")
+    conn.rename = lambda old, new: ("NO", [b"[NOPERM] Permission denied"])
+    with pytest.raises(MailboxError, match="Permission denied"):
+        mailbox.rename_folder("Old", "New")
+    assert calls == []
+
+
 def test_delete_folder_keeps_messages_unless_told_otherwise(mailbox, monkeypatch):
     conn, deleted, count = FakeImap([]), [], 2
     monkeypatch.setattr(mailbox, "imap", lambda: conn)

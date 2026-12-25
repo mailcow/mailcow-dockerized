@@ -6,7 +6,7 @@ namespace Mailcow\Mcp\Model;
 
 /**
  * What a mailbox permitted an MCP agent (table `mcp_grants`). Reading is always allowed once the agent is connected;
- * changing mail (move, flag, delete, create and delete folders) and sending mail must be ticked on the consent page.
+ * changing mail (move, flag, delete, manage folders) and sending mail must be ticked on the consent page.
  * Dovecot and mailcowauth.php enforce it, mcp-mailcow only hides the tools the agent may not use.
  */
 final class Grant
