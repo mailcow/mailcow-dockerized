@@ -143,9 +143,9 @@ class Mailbox:
             raise MailboxError(f"These messages are not from the current folder {folder!r}, search it again")
         return sorted({int(uid.split("-")[1]) for uid in uids})
 
-    def _list(self, conn: imaplib.IMAP4_SSL) -> list[dict[str, Any]]:
+    def _list(self, conn: imaplib.IMAP4_SSL, subscribed: bool = False) -> list[dict[str, Any]]:
         folders = []
-        for line in self._ok(conn.list(), "Listing folders"):
+        for line in self._ok(conn.lsub() if subscribed else conn.list(), "Listing folders"):
             if not isinstance(line, bytes):
                 continue
             match = re.match(rb'\((?P<flags>[^)]*)\) (?:"(?P<delim>[^"]*)"|NIL) (?P<name>.+)$', line)
@@ -336,6 +336,19 @@ class Mailbox:
         with self.imap() as conn:
             self._ok(conn.create(self._name(name.strip())), f"Creating folder {name!r}")
             conn.subscribe(self._name(name.strip()))
+
+    def rename_folder(self, folder: str, new_name: str) -> None:
+        """Renames or moves the folder with its subfolders. Dovecot leaves the subscriptions at the old names, and mail
+        clients that show only subscribed folders would lose them."""
+        new_name = new_name.strip()
+        if not new_name:
+            raise MailboxError("Folder name is empty")
+        with self.imap() as conn:
+            self._ok(conn.rename(self._name(folder), self._name(new_name)), f"Renaming folder {folder!r}")
+            for old in (f["name"] for f in self._list(conn, subscribed=True)):
+                if (old + "/").startswith(folder + "/"):
+                    conn.subscribe(self._name(new_name + old[len(folder):]))
+                    conn.unsubscribe(self._name(old))
 
     def delete_folder(self, folder: str, with_messages: bool = False) -> int:
         """Deletes the folder, not its subfolders. Returns how many messages were deleted for good with it."""
