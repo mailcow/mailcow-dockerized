@@ -42,17 +42,6 @@
         <input class="form-check-input" type="checkbox" name="mcp_send" value="1" id="mcp_send">
         <label class="form-check-label" for="mcp_send">{{ lang.oauth2.mcp_permission_send }}</label>
       </div>
-      {% if mcp_client.shared_mailboxes %}
-      <p class="mb-2">{{ lang.oauth2.mcp_shared_mailboxes }}</p>
-      <div class="mb-3">
-        {% for owner, rights in mcp_client.shared_mailboxes %}
-        <div class="form-check mb-1">
-          <input class="form-check-input" type="checkbox" name="mcp_shared[]" value="{{ owner }}" id="mcp_shared_{{ loop.index }}">
-          <label class="form-check-label" for="mcp_shared_{{ loop.index }}">{{ owner }}{% if rights == 'read' %} ({{ lang.oauth2.mcp_shared_read_only }}){% endif %}</label>
-        </div>
-        {% endfor %}
-      </div>
-      {% endif %}
       {% endif %}
       <div class="row">
         <div class="col-sm-10 text-center">

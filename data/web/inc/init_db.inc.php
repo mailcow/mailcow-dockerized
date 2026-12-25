@@ -1682,8 +1682,6 @@ function init_db_schema()
           "client_id" => "VARCHAR(80) NOT NULL",
           "can_modify" => "TINYINT(1) NOT NULL DEFAULT '0'",
           "can_send" => "TINYINT(1) NOT NULL DEFAULT '0'",
-          // JSON list: mailboxes shared with the user through groups that the agent may use as well
-          "shared_mailboxes" => "TEXT NOT NULL",
           "modified" => "DATETIME(0) NOT NULL DEFAULT NOW(0) ON UPDATE NOW(0)"
         ),
         "keys" => array(

@@ -43,8 +43,6 @@ if (!isset($_POST['authorized'])) {
       // Where this request returns to, not every address the client registered
       'returns_to' => \Mailcow\Mcp\Model\McpClient::returnsTo($mcp_redirect_uri),
       'name_non_ascii' => $mcp_client->nameHasNonAscii(),
-      // Mailboxes shared with the user through mailbox groups: address => rights
-      'shared_mailboxes' => $mcp_module->agents->sharedMailboxes(),
     ],
     'consent_denied' => $consent_denied,
   ];
@@ -71,7 +69,7 @@ $oauth2_server->handleAuthorizeRequest($request, $response, $is_authorized, $_SE
 if ($is_authorized) {
   if ($mcp_client !== null && $response->getStatusCode() == 302) {
     // What the agent may do beyond reading: the unticked-by-default checkboxes of the consent page
-    $mcp_module->agents->recordConnect($mcp_client->clientId, \Mailcow\Mcp\Model\Grant::fromConsent($_POST, array_keys($mcp_module->agents->sharedMailboxes())), $mcp_redirect_uri);
+    $mcp_module->agents->recordConnect($mcp_client->clientId, \Mailcow\Mcp\Model\Grant::fromConsent($_POST), $mcp_redirect_uri);
   }
   unset($_SESSION['oauth2_request']);
   if ($GLOBALS['OAUTH2_FORGET_SESSION_AFTER_LOGIN'] === true) {

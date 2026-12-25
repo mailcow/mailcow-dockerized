@@ -33,7 +33,7 @@ class FakeImap:
         return "OK", [b"1"]
 
     def response(self, code):
-        return code, [b"(\\Seen \\*)" if code == "PERMANENTFLAGS" else b"5"]
+        return code, [b"5"]
 
     def list(self):
         return "OK", [b'(\\Sent) "/" "Sent"']

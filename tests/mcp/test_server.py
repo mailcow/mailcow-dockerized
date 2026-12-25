@@ -36,7 +36,7 @@ class FakeInternal:
         self.introspected.append(token)
         mailbox = {"username": "alice@example.org", "client_id": "mcp-abc", "client_name": "Claude",
                    "name": "Alice", "expires": 4102444800, "imap_access": True, "smtp_access": True,
-                   "permissions": {"read": True, "modify": True, "send": True, "shared": ["info@example.org"]}}
+                   "permissions": {"read": True, "modify": True, "send": True}}
         if token == USER_TOKEN:
             return mailbox
         if token == NO_SMTP_TOKEN:
@@ -78,10 +78,8 @@ class FakeInternal:
 
 class FakeMailbox:
     calls: list[tuple] = []
-    shared: list[str] | None = None
 
-    def __init__(self, config, username, login, display_name="", shared=None):
-        FakeMailbox.shared = shared
+    def __init__(self, config, username, login, display_name=""):
         self.username = username
         self.login = login
 
@@ -317,11 +315,8 @@ def test_modify_without_send(env):
 
 def test_get_my_account_shows_the_permissions(env):
     client, _ = env
-    assert call_tool(client, READ_ONLY_TOKEN, "get_my_account")["permissions"] == {
-        "read": True, "modify": False, "send": False, "shared_mailboxes": []}
-    assert call_tool(client, USER_TOKEN, "get_my_account")["permissions"] == {
-        "read": True, "modify": True, "send": True, "shared_mailboxes": ["info@example.org"]}
-    assert FakeMailbox.shared == ["info@example.org"]
+    assert call_tool(client, READ_ONLY_TOKEN, "get_my_account")["permissions"] == {"read": True, "modify": False, "send": False}
+    assert call_tool(client, USER_TOKEN, "get_my_account")["permissions"] == {"read": True, "modify": True, "send": True}
 
 
 def test_malformed_tokens_are_not_sent_to_mailcow(env):
