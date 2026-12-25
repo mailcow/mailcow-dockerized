@@ -174,8 +174,7 @@ def build_server(config: Config, internal: InternalApi | None = None) -> Mailcow
     async def on_mailbox(token: AccessToken, work: Callable[[Mailbox], Any]) -> Any:
         # The access token is not passed on to Dovecot/Postfix: mailcow exchanges it for a short-lived mail login
         login = await internal.exchange(token.token)
-        mailbox = Mailbox(config, token.subject or "", login, (token.claims or {}).get("name", ""),
-                          (token.claims or {}).get("shared"))
+        mailbox = Mailbox(config, token.subject or "", login, (token.claims or {}).get("name", ""))
         return await anyio.to_thread.run_sync(work, mailbox)
 
     async def run_on_mailbox(ctx: Context, tool: str, summary: str, work: Callable[[Mailbox], Any],
@@ -349,8 +348,7 @@ def build_server(config: Config, internal: InternalApi | None = None) -> Mailcow
                 "created": account.get("created"),
                 "aliases": list(account.get("aliases") or []),
                 "may_send_as": list(account.get("may_send_as") or []),
-                "permissions": {"read": True, "modify": permitted(token, "modify"), "send": permitted(token, "send"),
-                                "shared_mailboxes": (token.claims or {}).get("shared") or []},
+                "permissions": {"read": True, "modify": permitted(token, "modify"), "send": permitted(token, "send")},
             }
         return await run(ctx, "get_my_account", "", work)
 

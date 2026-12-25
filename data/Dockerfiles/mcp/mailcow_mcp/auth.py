@@ -8,7 +8,7 @@ registered via /oauth/register). Tokens of other OAuth2 apps are refused, so a t
 access. The token is never passed on: for IMAP and SMTP mcp-mailcow exchanges it for a short-lived mail login,
 and mailcow checks there again that it belongs to exactly this mailbox and that sending was permitted. The claims
 "modify" and "send" say what the agent may do beyond reading: what the mailbox owner permitted on the consent page, and
-sending only if the mailbox has SMTP access. "shared" lists the mailboxes shared with the user it may use as well.
+sending only if the mailbox has SMTP access.
 """
 
 from __future__ import annotations
@@ -43,7 +43,6 @@ class MailcowTokenVerifier:
             return None
         permissions = info.get("permissions") if isinstance(info.get("permissions"), dict) else {}
         smtp_access = info.get("smtp_access") is True
-        shared = permissions.get("shared")
         return AccessToken(
             token=token,
             client_id=str(info.get("client_id") or ""),
@@ -52,6 +51,5 @@ class MailcowTokenVerifier:
             subject=info["username"],
             claims={"client_name": str(info.get("client_name") or info.get("client_id") or ""),
                     "name": str(info.get("name") or ""), "smtp_access": smtp_access,
-                    "modify": permissions.get("modify") is True, "send": smtp_access and permissions.get("send") is True,
-                    "shared": [s for s in shared if isinstance(s, str) and s] if isinstance(shared, list) else []},
+                    "modify": permissions.get("modify") is True, "send": smtp_access and permissions.get("send") is True},
         )

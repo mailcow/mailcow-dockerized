@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace Mailcow\Mcp\Service;
 
-use Mailcow\MailboxGroup\Repository\LookupRepository;
 use Mailcow\Mcp\Model\AuditEntry;
 use Mailcow\Mcp\Model\Grant;
 use Mailcow\Mcp\Repository\AuditRepository;
@@ -39,8 +38,7 @@ class TokenService
     /** Most contacts of one search */
     public const MAX_CONTACTS = 50;
 
-    public function __construct(private TokenRepository $tokens, private AuditRepository $audit, private MailLoginStore $logins,
-        private LookupRepository $groups)
+    public function __construct(private TokenRepository $tokens, private AuditRepository $audit, private MailLoginStore $logins)
     {
     }
 
@@ -89,7 +87,7 @@ class TokenService
 
     /**
      * The mailbox of the token, null if it is not valid: username, client_id, client_name, name, expires (unix time),
-     * smtp_access, permissions {read, modify, send, shared}. shared: the permitted shared mailboxes the user can open now
+     * smtp_access, imap_access, permissions {read, modify, send}
      */
     public function introspect(string $token): ?array
     {
@@ -98,10 +96,6 @@ class TokenService
         if ($row === null || (string)$row['imap_access'] !== '1') {
             return null;
         }
-        $grant = Grant::fromRow($row);
-        if ($grant->shared !== []) {
-            $grant = $grant->limitedTo(array_keys($this->groups->sharedMailboxesOf((string)$row['user_id'])));
-        }
         return [
             'username' => (string)$row['user_id'],
             'client_id' => (string)$row['client_id'],
@@ -109,7 +103,7 @@ class TokenService
             'name' => (string)($row['name'] ?? ''),
             'expires' => isset($row['expires_ts']) ? (int)$row['expires_ts'] : null,
             'smtp_access' => (string)$row['smtp_access'] === '1',
-            'permissions' => $grant->toArray(),
+            'permissions' => Grant::fromRow($row)->toArray(),
         ];
     }
 

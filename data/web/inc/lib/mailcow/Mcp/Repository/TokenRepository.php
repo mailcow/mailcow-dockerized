@@ -22,7 +22,7 @@ class TokenRepository extends Repository
               `c`.`client_name`, `m`.`name`,
               COALESCE(JSON_VALUE(`m`.`attributes`, '$.imap_access'), '1') AS `imap_access`,
               COALESCE(JSON_VALUE(`m`.`attributes`, '$.smtp_access'), '1') AS `smtp_access`,
-              `g`.`can_modify`, `g`.`can_send`, `g`.`shared_mailboxes`
+              `g`.`can_modify`, `g`.`can_send`
             FROM `oauth_access_tokens` `t`
             JOIN `mcp_clients` `c` ON `c`.`client_id` = `t`.`client_id`
             JOIN `mailbox` `m` ON `m`.`username` = `t`.`user_id` AND `m`.`active` = '1'

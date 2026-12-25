@@ -1352,8 +1352,6 @@
         "mcp_permission_read": "Read and search email, look up contacts (always)",
         "mcp_permission_send": "Send email in your name",
         "mcp_permissions": "The agent may:",
-        "mcp_shared_mailboxes": "Tick the mailboxes shared with you that it may use as well, with the same permissions:",
-        "mcp_shared_read_only": "read only",
         "mcp_redirect_not_allowed": "The administrator does not allow AI agents that return to this address.",
         "permit": "Authorize application",
         "profile": "Profile",
