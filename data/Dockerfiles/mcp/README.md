@@ -76,9 +76,9 @@ With `MCP_ALLOWED_REDIRECT_HOSTS` set, add `chatgpt.com` or `vertexaisearch.clou
 - **Own network.** mcp-mailcow shares an internal network with nginx only, which forwards the two mail ports. nginx's
   internal ports 8081, 9081 and 9082 refuse it. As in every Docker network, it can still reach services that listen on
   all addresses of the host itself, unless a firewall blocks them.
-- **What a compromised mcp-mailcow could do:** use the mailboxes whose agents are calling it, but no others. "Change mail"
-  is enforced by mcp-mailcow itself, "send mail" by `mailcowauth.php` too. It could also send nginx a false client address
-  (`X-Forwarded-For` is trusted from private networks), which affects logs and bans.
+- **What a compromised mcp-mailcow could do:** use the mailboxes whose agents are calling it and the folders shared
+  with them, but no others. "Change mail" is enforced by mcp-mailcow itself, "send mail" by `mailcowauth.php` too. It could
+  also send nginx a false client address (`X-Forwarded-For` is trusted from private networks), which affects logs and bans.
 - **Disconnecting** an agent, or deleting it as an admin, ends its access at once. When a token only expires, a login
   Dovecot already verified stays usable for up to 5 minutes.
 
