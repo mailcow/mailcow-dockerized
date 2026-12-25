@@ -1342,7 +1342,7 @@
         "access_denied": "Please login as mailbox owner to grant access via OAuth2.",
         "authorize_app": "Authorize application",
         "deny": "Deny",
-        "mcp_ask_permission": "An AI agent at <b>%s</b> asks for access to your mailbox through the MCP server of this mailcow. It calls itself <b>%s</b>.",
+        "mcp_ask_permission": "An AI agent at <b>%s</b> asks for access to your mailbox, including folders shared with you, through the MCP server of this mailcow. It calls itself <b>%s</b>.",
         "mcp_disabled": "The MCP server of this mailcow is turned off, AI agents cannot be connected.",
         "mcp_hint": "Every action of the agent is recorded in your audit log. You can disconnect the agent at any time in your settings under \"AI agents\".",
         "mcp_impersonated_denied": "You are logged in to this mailbox from an administrator account. Only the mailbox owner can connect AI agents, with their own login.",
