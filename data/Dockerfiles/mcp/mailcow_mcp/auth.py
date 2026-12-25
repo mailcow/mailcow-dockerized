@@ -6,7 +6,7 @@ Callers are mailbox users: an access token of the mailcow OAuth2 server, issued 
 registered via /oauth/register). Tokens of other OAuth2 apps are refused, so a token handed to some app for
 "profile" never opens the mailbox. The mailbox and its domain must be active and the mailbox must have IMAP
 access. The token is never passed on: for IMAP and SMTP mcp-mailcow exchanges it for a short-lived mail login,
-and mailcow checks there again that it belongs to exactly this mailbox and that sending was permitted. The claims
+and mailcow checks there again that it belongs to exactly this mailbox and what the agent may do. The claims
 "modify" and "send" say what the agent may do beyond reading: what the mailbox owner permitted on the consent page, and
 sending only if the mailbox has SMTP access.
 """

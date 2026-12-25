@@ -32,6 +32,7 @@ from .message import MESSAGE_ID, MailboxError, header, message_view, parse, pars
 HEADER_FIELDS = "FROM TO CC SUBJECT DATE MESSAGE-ID"
 MAX_SEARCH_LIMIT = 100
 MAX_UIDS = 500
+NOT_ALLOWED = "No right to change this in this folder"
 MAX_RECIPIENTS = 50
 # Messages parsed at the same time (each one costs about 2.5 times its size in memory)
 _FULL_FETCHES = threading.BoundedSemaphore(3)
@@ -117,7 +118,10 @@ class Mailbox:
 
     def _select(self, conn: imaplib.IMAP4_SSL, folder: str, readonly: bool) -> str:
         """Opens the folder, returns its UIDVALIDITY"""
-        self._ok(conn.select(self._name(folder), readonly=readonly), f"Opening folder {folder!r}")
+        try:
+            self._ok(conn.select(self._name(folder), readonly=readonly), f"Opening folder {folder!r}")
+        except imaplib.IMAP4.readonly as exc:  # opened, but the user has no right to change anything in it
+            raise MailboxError(NOT_ALLOWED) from exc
         self._settable = (conn.response("PERMANENTFLAGS")[1][-1] or b"").decode().strip("()").lower().split()
         return (conn.response("UIDVALIDITY")[1][0] or b"").decode()
 
@@ -125,7 +129,7 @@ class Mailbox:
         """Sets (+) or removes (-) a flag in the open folder. Dovecot ignores flags the user may not change there (a folder
         shared read-only) without an error, but names those that can be changed when it opens the folder."""
         if flag.lower() not in self._settable and (flag.startswith("\\") or "\\*" not in self._settable):
-            raise MailboxError("The user is not allowed to change this in this folder")
+            raise MailboxError(NOT_ALLOWED)
         self._ok(conn.uid("STORE", uid_set, f"{change}FLAGS.SILENT", f"({flag})"), "Changing flags")
 
     def _open(self, conn: imaplib.IMAP4_SSL, folder: str, uids: list[str], readonly: bool = True) -> list[int]:
@@ -300,9 +304,8 @@ class Mailbox:
 
     def move(self, folder: str, uids: list[str], target: str) -> int:
         with self.imap() as conn:
-            to = self._name(target)
             uid_set = self._existing(conn, folder, uids)
-            self._ok(conn.uid("MOVE", uid_set, to), f"Moving to {target!r}")
+            self._ok(conn.uid("MOVE", uid_set, self._name(target)), f"Moving to {target!r}")
         return uid_set.count(",") + 1
 
     def set_flags(self, folder: str, uids: list[str], read: bool | None = None, flagged: bool | None = None) -> int:

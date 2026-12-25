@@ -81,9 +81,14 @@ $denied = false;
 if ($isMcpRequest) {
   $service = 'MCP-' . strtoupper($mcpService);
   // The login must belong to exactly this mailbox; SMTP also needs "send mail" permitted on the consent page
-  $result = \Mailcow\Mcp\McpModule::isEnabled(getenv()) && is_string($post['password']) && is_string($post['username'])
-    && \Mailcow\Mcp\McpModule::tokenService($pdo, $redis)->mailLogin($post['username'], $post['password'], $mcpService);
+  $mcpGrant = \Mailcow\Mcp\McpModule::isEnabled(getenv()) && is_string($post['password']) && is_string($post['username'])
+    ? \Mailcow\Mcp\McpModule::tokenService($pdo, $redis)->mailLogin($post['username'], $post['password'], $mcpService) : null;
+  $result = $mcpGrant !== null;
   if ($result) {
+    // Without "change mail" permitted Dovecot itself makes the login read-only (passwd-verify.lua)
+    if ($mcpGrant->dovecotAcl() !== null) {
+      $return['acl'] = $mcpGrant->dovecotAcl();
+    }
     error_log('MAILCOWAUTH: MCP mail login for user ' . $post['username'] . " with service " . $service);
   } else {
     // No password logins on the MCP doors and no fail2ban event for nginx, which forwards them: a refused login is

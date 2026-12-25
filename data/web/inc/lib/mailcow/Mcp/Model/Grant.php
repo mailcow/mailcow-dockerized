@@ -7,7 +7,7 @@ namespace Mailcow\Mcp\Model;
 /**
  * What a mailbox permitted an MCP agent (table `mcp_grants`). Reading is always allowed once the agent is connected;
  * changing mail (move, flag, delete, create folders) and sending mail must be ticked on the consent page.
- * Without a row the agent may only read.
+ * Dovecot and mailcowauth.php enforce it, mcp-mailcow only hides the tools the agent may not use.
  */
 final class Grant
 {
@@ -30,6 +30,15 @@ final class Grant
     public function toArray(): array
     {
         return ['read' => true, 'modify' => $this->modify, 'send' => $this->send];
+    }
+
+    /**
+     * Global ACL file (data/conf/dovecot/auth/<name>.acl) Dovecot applies to the IMAP login on top of the user's rights,
+     * null if the agent may change mail: then it has the rights of the user
+     */
+    public function dovecotAcl(): ?string
+    {
+        return $this->modify ? null : ($this->send ? 'mcp-read-send' : 'mcp-read');
     }
 
     /** For the audit log, e.g. "read, change, send" */

@@ -71,14 +71,16 @@ With `MCP_ALLOWED_REDIRECT_HOSTS` set, add `chatgpt.com` or `vertexaisearch.clou
   exchanges the agent's token at mailcow (nginx port 9083) for a mail login of that mailbox: a random secret, valid
   5 minutes, stored as a hash in Redis. It logs in to Dovecot and Postfix as the user with it.
 - **Own ports.** `mailcowauth.php` accepts mail logins only on Dovecot port 11993 and Postfix port 592, only for the mailbox
-  they were issued for, and only while the agent is connected. Passwords are refused there. Sending also needs the "send
-  mail" permission. No port is published.
+  they were issued for, and only while the agent is connected. Passwords are refused there. No port is published.
+- **Permissions are enforced by the mail servers,** not only by mcp-mailcow. Without "change mail", Dovecot makes the
+  login read-only, in the user's own and in shared folders (`data/conf/dovecot/auth/mcp-read*.acl`; with "send mail", mail
+  can be added, for the copy in Sent). Without "send mail", there is no login at Postfix.
 - **Own network.** mcp-mailcow shares an internal network with nginx only, which forwards the two mail ports. nginx's
   internal ports 8081, 9081 and 9082 refuse it. As in every Docker network, it can still reach services that listen on
   all addresses of the host itself, unless a firewall blocks them.
 - **What a compromised mcp-mailcow could do:** use the mailboxes whose agents are calling it and the folders shared
-  with them, but no others. "Change mail" is enforced by mcp-mailcow itself, "send mail" by `mailcowauth.php` too. It could
-  also send nginx a false client address (`X-Forwarded-For` is trusted from private networks), which affects logs and bans.
+  with them, but no others, and only with the permissions of those agents. It could do so without audit entries, and send
+  nginx a false client address (`X-Forwarded-For` is trusted from private networks), which affects logs and bans.
 - **Disconnecting** an agent, or deleting it as an admin, ends its access at once. When a token only expires, a login
   Dovecot already verified stays usable for up to 5 minutes.
 

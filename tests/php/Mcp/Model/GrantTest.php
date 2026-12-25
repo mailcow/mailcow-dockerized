@@ -17,6 +17,18 @@ class GrantTest extends TestCase
         $this->assertEquals(new Grant(true, true), Grant::fromConsent(['mcp_modify' => '1', 'mcp_send' => '1']));
     }
 
+    public function testDovecotTakesAwayWhatIsNotPermitted(): void
+    {
+        foreach (['mcp-read' => new Grant(), 'mcp-read-send' => new Grant(false, true)] as $acl => $grant) {
+            $this->assertSame($acl, $grant->dovecotAcl());
+            // every right to change something (RFC 4314): write, write-deleted, write-seen, insert, expunge, create, delete, admin
+            $this->assertStringContainsString("\n* -anyone " . ($grant->send ? 'wtsekxap' : 'wtsiekxap') . "\n",
+                file_get_contents(__DIR__ . "/../../../../data/conf/dovecot/auth/$acl.acl"));
+        }
+        $this->assertNull((new Grant(true))->dovecotAcl());
+        $this->assertNull((new Grant(true, true))->dovecotAcl());
+    }
+
     public function testRowAndDescriptions(): void
     {
         $this->assertEquals(new Grant(false, true), Grant::fromRow(['can_modify' => '0', 'can_send' => '1']));

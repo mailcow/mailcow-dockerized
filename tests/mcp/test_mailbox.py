@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import imaplib
 import json
 import time
 import tracemalloc
@@ -97,6 +98,22 @@ def test_shared_folders_are_used_but_never_as_the_own_trash_or_sent(mailbox, mon
         mailbox._special(conn, "\\Sent", ("Sent", "Shared/Sent"))
 
 
+def test_a_folder_that_only_opens_read_only_refuses_changes(mailbox, monkeypatch):
+    conn = FakeImap([3])
+    monkeypatch.setattr(mailbox, "imap", lambda: conn)
+
+    def select(folder, readonly=False):
+        if not readonly:
+            raise imaplib.IMAP4.readonly("INBOX is not writable")
+        return "OK", [b"1"]
+    conn.select = select
+    assert mailbox._open(conn, "A", ["77-3"]) == [3]
+    for change in (lambda: mailbox.set_flags("A", ["77-3"], read=True), lambda: mailbox.move("A", ["77-3"], "B"),
+                   lambda: mailbox.delete("A", ["77-3"], True)):
+        with pytest.raises(MailboxError, match="No right to change"):
+            change()
+
+
 def test_flags_the_user_may_not_change_are_errors(mailbox, monkeypatch):
     conn = FakeImap([3])
     monkeypatch.setattr(mailbox, "imap", lambda: conn)
@@ -105,7 +122,7 @@ def test_flags_the_user_may_not_change_are_errors(mailbox, monkeypatch):
     for conn.settable in (b"(\\Seen)", b"()", None):
         stored = len([c for c in conn.commands if c[0] in ("STORE", "EXPUNGE")])
         for change in (lambda: mailbox.set_flags("A", ["77-3"], flagged=True), lambda: mailbox.delete("A", ["77-3"], True)):
-            with pytest.raises(MailboxError, match="not allowed to change"):
+            with pytest.raises(MailboxError, match="No right to change"):
                 change()
         assert mailbox._flag_original(conn, "A", "77-3", "$Forwarded") is False
         assert mailbox._flag_original(conn, "A", "77-3", "\\Answered") is False
