@@ -32,6 +32,9 @@ class FakeImap:
     def select(self, folder, readonly=False):
         return "OK", [b"1"]
 
+    def response(self, code):
+        return code, [b"5"]
+
     def list(self):
         return "OK", [b'(\\Sent) "/" "Sent"']
 
@@ -54,7 +57,7 @@ def forward(monkeypatch, raw: bytes, size: int | None = None, **kwargs):
     mailbox = Mailbox(CONFIG, "alice@example.org", "a" * 64, "Alice")
     monkeypatch.setattr(mailbox, "imap", lambda: conn)
     monkeypatch.setattr(mailbox, "_submit", lambda msg, sender, envelope: sent.append(msg.as_bytes(policy=email.policy.SMTP)) or {})
-    result = mailbox.forward("INBOX", 7, **{"to": ["bob@example.net"], **kwargs})
+    result = mailbox.forward("INBOX", "5-7", **{"to": ["bob@example.net"], **kwargs})
     return result, email.message_from_bytes(sent[0].replace(b"\r\n", b"\n"), policy=email.policy.default), conn
 
 

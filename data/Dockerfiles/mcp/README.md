@@ -76,8 +76,8 @@ With `MCP_ALLOWED_REDIRECT_HOSTS` set, add `chatgpt.com` or `vertexaisearch.clou
 - **Own network.** mcp-mailcow shares an internal network with nginx only, which forwards the two mail ports. nginx's
   internal ports 8081, 9081 and 9082 refuse it. As in every Docker network, it can still reach services that listen on
   all addresses of the host itself, unless a firewall blocks them.
-- **What a compromised mcp-mailcow could do:** use the mailboxes whose agents are calling it, but no others. "Change mail" is
-  enforced by mcp-mailcow itself, "send mail" by `mailcowauth.php` too. It could also send nginx a false client address
+- **What a compromised mcp-mailcow could do:** use the mailboxes whose agents are calling it, but no others. "Change mail"
+  and the limit to the user's own folders are enforced by mcp-mailcow itself, "send mail" by `mailcowauth.php` too. It could also send nginx a false client address
   (`X-Forwarded-For` is trusted from private networks), which affects logs and bans.
 - **Disconnecting** an agent, or deleting it as an admin, ends its access at once. When a token only expires, a login
   Dovecot already verified stays usable for up to 5 minutes.
@@ -87,13 +87,17 @@ With `MCP_ALLOWED_REDIRECT_HOSTS` set, add `chatgpt.com` or `vertexaisearch.clou
 | Permission | Tools |
 | --- | --- |
 | Always | `list_folders`, `search_emails`, `read_email`, `find_contacts`, `get_my_account` |
-| Change mail | `move_emails`, `mark_emails`, `delete_emails`, `create_folder`, `read_email` with `mark_as_read` |
+| Change mail | `move_emails`, `mark_emails`, `delete_emails`, `create_folder` |
 | Send mail | `send_email`, `forward_email` |
 
-An agent sees only the tools it may use. Mail is sent as the user, so all mailcow sender restrictions apply.
+An agent sees only the tools it may use; without SMTP access of the mailbox, that excludes sending. Mail is sent as the
+user, so all mailcow sender restrictions apply.
 
+- Folders that other mailboxes share with the user (`Shared/...`) are not listed and cannot be used: their owners did not
+  permit the agent.
+- A message UID is `<UIDVALIDITY>-<IMAP UID>`. UIDs of a folder that was deleted and created again are refused.
 - `read_email` returns the text and the names of the attachments, not their content. Links in HTML mail are shown by their
-  text only. Of messages above 25 MB it shows the headers.
+  text only. Of messages above 25 MB it shows the headers. It does not mark the message as read.
 - `forward_email` builds a new message from the original: an optional note, the main headers, text, HTML, images and all
   attachments. Messages above 25 MB or with more than 5 MB of text are refused.
 - `find_contacts` searches the user's own SOGo address books and, if the domain has its global address list enabled, the
@@ -107,7 +111,8 @@ they send, move or delete mail.
 ## Audit log
 
 Every tool call, connect and disconnect is logged with user, agent, tool, result and client IP, without message contents.
-For sent mail, all recipients are listed.
+For sent mail, all recipients are listed. A call is recorded before it runs and gets its result afterwards; if it cannot be
+recorded, it does not run. Entries older than `MCP_AUDIT_RETENTION_DAYS` are deleted once a day.
 
 - Users: *User settings → AI agents* shows the connected agents (and disconnects them) and the log of the own mailbox.
 - Admins: *System → Configuration → OAuth2 Apps → MCP clients* lists, adds and removes agents. The log of all mailboxes is

@@ -26,6 +26,13 @@ class MailLoginStoreTest extends TestCase
             {
                 return $this->data[$key] ?? false;
             }
+
+            public function del(string $key): int
+            {
+                $found = isset($this->data[$key]) ? 1 : 0;
+                unset($this->data[$key]);
+                return $found;
+            }
         };
     }
 
@@ -40,6 +47,19 @@ class MailLoginStoreTest extends TestCase
         $this->assertStringNotContainsString('s3cret', $redis->data[$key]);
         $this->assertSame(['username' => 'user@example.org', 'client_id' => 'mcp-abc'], $store->get('s3cret'));
         $this->assertNull($store->get('other'));
+    }
+
+    public function testReceiptsWorkOnceAndAreNoLogin(): void
+    {
+        $redis = $this->redis();
+        $store = new MailLoginStore($redis);
+        $store->putReceipt('receipt', 42, 3600);
+        $this->assertStringNotContainsString('=receipt', implode('=', array_keys($redis->data)));
+        $this->assertNull($store->get('receipt'));
+        $this->assertSame(42, $store->takeReceipt('receipt'));
+        $this->assertNull($store->takeReceipt('receipt'));
+        $store->put('login', 'user@example.org', 'mcp-abc', 300);
+        $this->assertNull($store->takeReceipt('login'));
     }
 
     public function testBrokenEntriesAreNoLogin(): void

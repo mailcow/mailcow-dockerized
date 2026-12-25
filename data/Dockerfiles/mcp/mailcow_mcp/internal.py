@@ -53,11 +53,18 @@ class InternalApi:
             return None
         return data
 
-    async def audit(self, token: str, client_ip: str | None, tool: str, summary: str, status: str) -> None:
-        code, _ = await self._post({"action": "audit", "token": token, "client_ip": client_ip, "tool": tool,
+    async def audit(self, token: str, client_ip: str | None, tool: str, summary: str, status: str) -> str:
+        """Records a tool call. With status "started" the result follows with audit_result() and the returned receipt."""
+        code, data = await self._post({"action": "audit", "token": token, "client_ip": client_ip, "tool": tool,
                                     "summary": summary, "status": status})
         if code != 200:
             raise InternalError("mailcow refused the audit entry (token no longer valid)")
+        return str(data.get("receipt"))
+
+    async def audit_result(self, receipt: str, summary: str, status: str) -> None:
+        code, _ = await self._post({"action": "audit_result", "receipt": receipt, "summary": summary, "status": status})
+        if code != 200:
+            raise InternalError("mailcow refused the audit entry (receipt no longer valid)")
 
     async def exchange(self, token: str) -> str:
         """A short-lived mail login (IMAP/SMTP password) of the token's mailbox, in exchange for the token: the

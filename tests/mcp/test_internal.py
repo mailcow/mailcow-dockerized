@@ -59,6 +59,19 @@ def test_refused_audit_and_account_raise():
         run(refused.account("t"))
 
 
+def test_audit_result_goes_with_the_receipt_only():
+    seen = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(json.loads(request.content))
+        return httpx.Response(200, json={"receipt": "r"} if len(seen) == 1 else {"ok": True})
+    assert run(api(handler).audit("t", None, "read_email", "", "started")) == "r"
+    run(api(handler).audit_result("r", "done", "success"))
+    assert seen[1] == {"action": "audit_result", "receipt": "r", "summary": "done", "status": "success"}
+    with pytest.raises(InternalError):
+        run(api(lambda r: httpx.Response(403, json={"error": "invalid_receipt"})).audit_result("r", "", "success"))
+
+
 def test_exchange_returns_the_mail_login():
     seen = []
 
@@ -92,9 +105,16 @@ def test_verifier_refuses_when_mailcow_is_down():
 
 def test_verifier_maps_permissions_strictly():
     token = run(MailcowTokenVerifier(Answers({"username": "a@example.org", "client_id": "mcp-1",
-                                              "permissions": {"modify": "yes", "send": True}, "smtp_access": 1})).verify_token("a" * 40))
+                                              "permissions": {"modify": "yes", "send": True}, "smtp_access": True})).verify_token("a" * 40))
     assert token.subject == "a@example.org" and token.token == "a" * 40
-    assert token.claims["modify"] is False and token.claims["send"] is True and token.claims["smtp_access"] is False
+    assert token.claims["modify"] is False and token.claims["send"] is True and token.claims["smtp_access"] is True
+
+
+def test_nothing_is_sent_without_smtp_access():
+    for access in (False, 1, None):
+        token = run(MailcowTokenVerifier(Answers({"username": "a@example.org", "client_id": "mcp-1",
+                                                  "permissions": {"send": True}, "smtp_access": access})).verify_token("a" * 40))
+        assert token.claims["send"] is False and token.claims["smtp_access"] is False
 
 
 def test_verifier_refuses_answers_without_a_mailbox():

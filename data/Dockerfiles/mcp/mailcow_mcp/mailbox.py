@@ -52,14 +52,20 @@ def _imap_date(value: str) -> str:
     return day.strftime("%d-%b-%Y")
 
 
-def _check_uids(uids: list[int]) -> str:
-    if not uids:
-        raise MailboxError("No message UIDs given")
-    if len(uids) > MAX_UIDS:
-        raise MailboxError(f"At most {MAX_UIDS} messages per call")
-    if any((not isinstance(uid, int)) or uid <= 0 for uid in uids):
-        raise MailboxError("UIDs must be positive integers")
-    return ",".join(str(uid) for uid in sorted(set(uids)))
+# What agents get as the UID of a message: <UIDVALIDITY of the folder>-<IMAP UID>. A folder that was deleted and created
+# again starts over with its UIDs but has another UIDVALIDITY, so an old UID never means another message.
+MESSAGE_UID = r"[1-9][0-9]{0,9}-[1-9][0-9]{0,9}"
+
+
+def _newest(uid_set: str, limit: int) -> list[int]:
+    """The highest UIDs of an ascending IMAP sequence set (2:13,20), highest first"""
+    uids: list[int] = []
+    for item in reversed(uid_set.split(",") if uid_set else []):
+        first, _, last = item.partition(":")
+        uids += range(int(last or first), max(int(first) - 1, int(last or first) - limit), -1)
+        if len(uids) >= limit:
+            break
+    return uids[:limit]
 
 
 class Mailbox:
@@ -69,6 +75,7 @@ class Mailbox:
         self.display_name = display_name
         # Short-lived mail login from mailcow (InternalApi.exchange): the password of the IMAP and SMTP login
         self._login = login
+        self._foreign: list[str] = []
 
     # IMAP
 
@@ -80,6 +87,7 @@ class Mailbox:
                 conn.login(self.username, self._login)
             except imaplib.IMAP4.error as exc:
                 raise MailboxError("Login to the mailbox failed") from exc
+            self._foreign = self._foreign_namespaces(conn)
             yield conn
         finally:
             with contextlib.suppress(Exception):
@@ -93,8 +101,40 @@ class Mailbox:
             raise MailboxError(f"{what} failed: {detail}".strip())
         return data
 
-    def _select(self, conn: imaplib.IMAP4_SSL, folder: str, readonly: bool) -> None:
-        self._ok(conn.select(_quote(imap_utf7.encode(folder)), readonly=readonly), f"Opening folder {folder!r}")
+    @classmethod
+    def _foreign_namespaces(cls, conn: imaplib.IMAP4_SSL) -> list[str]:
+        """Prefixes of the folders other mailboxes share with this one (Shared/): the owner of this mailbox cannot permit
+        an agent to use them"""
+        data = cls._ok(conn.namespace(), "Reading the namespaces")
+        match = re.fullmatch(rb'(?:NIL|\(\(.*?\)\)) (.*)', data[0] or b"")
+        if not match:
+            raise MailboxError("The mail server did not name its namespaces")
+        return [prefix.decode() for prefix in re.findall(rb'\("([^"]+)" ', match[1])]
+
+    def _is_foreign(self, folder: str) -> bool:
+        return any((folder + "/").startswith(prefix) for prefix in self._foreign)
+
+    def _name(self, folder: str) -> str:
+        """The IMAP argument for a folder of this mailbox"""
+        if self._is_foreign(folder):
+            raise MailboxError(f"{folder!r} belongs to another mailbox, agents only work with the folders of this one")
+        return _quote(imap_utf7.encode(folder))
+
+    def _select(self, conn: imaplib.IMAP4_SSL, folder: str, readonly: bool) -> str:
+        """Opens the folder, returns its UIDVALIDITY"""
+        self._ok(conn.select(self._name(folder), readonly=readonly), f"Opening folder {folder!r}")
+        return (conn.response("UIDVALIDITY")[1][0] or b"").decode()
+
+    def _open(self, conn: imaplib.IMAP4_SSL, folder: str, uids: list[str], readonly: bool = True) -> list[int]:
+        """Opens the folder, returns the IMAP UIDs of these messages (see MESSAGE_UID)"""
+        if not 0 < len(uids) <= MAX_UIDS:
+            raise MailboxError(f"Name 1 to {MAX_UIDS} messages")
+        if any(not re.fullmatch(MESSAGE_UID, uid) for uid in uids):
+            raise MailboxError("Use the message UIDs as search_emails returned them")
+        validity = self._select(conn, folder, readonly)
+        if any(uid.split("-")[0] != validity for uid in uids):
+            raise MailboxError(f"These messages are not from the current folder {folder!r}, search it again")
+        return sorted({int(uid.split("-")[1]) for uid in uids})
 
     def _list(self, conn: imaplib.IMAP4_SSL) -> list[dict[str, Any]]:
         folders = []
@@ -108,7 +148,9 @@ class Mailbox:
             if raw.startswith('"') and raw.endswith('"'):
                 raw = raw[1:-1].replace('\\"', '"').replace("\\\\", "\\")
             flags = match.group("flags").decode(errors="replace").split()
-            folders.append({"name": imap_utf7.decode(raw), "flags": flags})
+            name = imap_utf7.decode(raw)
+            if not self._is_foreign(name):
+                folders.append({"name": name, "flags": flags})
         return folders
 
     def _special(self, conn: imaplib.IMAP4_SSL, use: str, fallbacks: tuple[str, ...]) -> str:
@@ -159,21 +201,27 @@ class Mailbox:
         if not criteria:
             criteria.append("ALL")
         with self.imap() as conn:
-            self._select(conn, folder, readonly=True)
+            validity = self._select(conn, folder, readonly=True)
             query = " ".join(criteria)
             if any(ord(c) > 127 for c in query):
                 # Dovecot takes UTF-8 in quoted strings with CHARSET UTF-8
                 conn._encoding = "utf-8"  # noqa: SLF001
-                data = self._ok(conn.uid("SEARCH", "CHARSET", "UTF-8", query), "Search")
-            else:
-                data = self._ok(conn.uid("SEARCH", query), "Search")
-            uids = [int(u) for u in (data[0] or b"").split()]
-            total = len(uids)
-            uids = sorted(uids, reverse=True)[:limit]
-            messages = self._headers(conn, uids)
+                query = "CHARSET UTF-8 " + query
+            try:
+                # ESEARCH (RFC 4731) answers with ranges: a plain list of the UIDs of a large folder exceeds the line
+                # limit of imaplib (1 MB)
+                self._ok(conn.uid("SEARCH", "RETURN", "(COUNT ALL)", query), "Search")
+            except imaplib.IMAP4.error as exc:
+                raise MailboxError("The search failed, try narrower criteria") from exc
+            answer = (conn.response("ESEARCH")[1][0] or b"").decode()
+            count, uid_set = re.search(r" COUNT (\d+)", answer), re.search(r" ALL ([\d:,]+)", answer)
+            if not count:
+                raise MailboxError("The search failed: unexpected answer of the mail server")
+            total = int(count[1])
+            messages = self._headers(conn, _newest(uid_set[1] if uid_set else "", limit), validity)
         return {"folder": folder, "total_matches": total, "returned": len(messages), "messages": messages}
 
-    def _headers(self, conn: imaplib.IMAP4_SSL, uids: list[int]) -> list[dict[str, Any]]:
+    def _headers(self, conn: imaplib.IMAP4_SSL, uids: list[int], validity: str) -> list[dict[str, Any]]:
         if not uids:
             return []
         data = self._ok(conn.uid("FETCH", ",".join(map(str, uids)),
@@ -191,7 +239,7 @@ class Mailbox:
             size = re.search(r"RFC822\.SIZE (\d+)", meta)
             flag_list = flags.group(1).split() if flags else []
             found[int(uid.group(1))] = {
-                "uid": int(uid.group(1)),
+                "uid": f"{validity}-{uid.group(1)}",
                 "date": header(msg, "Date"),
                 "from": header(msg, "From"),
                 "to": header(msg, "To"),
@@ -230,54 +278,47 @@ class Mailbox:
         finally:
             _FULL_FETCHES.release()
 
-    def read(self, folder: str, uid: int, mark_as_read: bool = False) -> dict[str, Any]:
-        _check_uids([uid])
+    def read(self, folder: str, uid: str) -> dict[str, Any]:
         with self._full_message():
             with self.imap() as conn:
-                self._select(conn, folder, readonly=not mark_as_read)
-                size = self._size_of(conn, uid)
-                raw = self._fetch_raw(conn, uid, "HEADER" if size > self._config.max_read_bytes else "")
-                if mark_as_read:
-                    conn.uid("STORE", str(uid), "+FLAGS.SILENT", "(\\Seen)")
+                [number] = self._open(conn, folder, [uid])
+                size = self._size_of(conn, number)
+                raw = self._fetch_raw(conn, number, "HEADER" if size > self._config.max_read_bytes else "")
             return {"folder": folder, "uid": uid, **message_view(raw, size, self._config)}
 
-    def _existing(self, conn: imaplib.IMAP4_SSL, folder: str, uids: list[int]) -> str:
-        """Selected folder: the UID set of the requested messages that exist, so counts are true"""
-        found = self._ok(conn.uid("SEARCH", "UID", _check_uids(uids)), "Searching")
+    def _existing(self, conn: imaplib.IMAP4_SSL, folder: str, messages: list[str]) -> str:
+        """Opens the folder to change it: the UID set of the requested messages that exist, so counts are true"""
+        uids = self._open(conn, folder, messages, readonly=False)
+        found = self._ok(conn.uid("SEARCH", "UID", ",".join(map(str, uids))), "Searching")
         existing = sorted({int(u) for u in b" ".join(x for x in found if isinstance(x, bytes)).split()} & set(uids))
         if not existing:
             raise MailboxError(f"None of these messages are in {folder!r}")
         return ",".join(str(u) for u in existing)
 
-    def move(self, folder: str, uids: list[int], target: str) -> int:
-        _check_uids(uids)
+    def move(self, folder: str, uids: list[str], target: str) -> int:
         with self.imap() as conn:
-            self._select(conn, folder, readonly=False)
+            to = self._name(target)
             uid_set = self._existing(conn, folder, uids)
-            self._ok(conn.uid("MOVE", uid_set, _quote(imap_utf7.encode(target))), f"Moving to {target!r}")
+            self._ok(conn.uid("MOVE", uid_set, to), f"Moving to {target!r}")
         return uid_set.count(",") + 1
 
-    def set_flags(self, folder: str, uids: list[int], read: bool | None = None, flagged: bool | None = None) -> int:
-        uid_set = _check_uids(uids)
+    def set_flags(self, folder: str, uids: list[str], read: bool | None = None, flagged: bool | None = None) -> int:
         if read is None and flagged is None:
             raise MailboxError("Nothing to change: set read and/or flagged")
         with self.imap() as conn:
-            self._select(conn, folder, readonly=False)
             uid_set = self._existing(conn, folder, uids)
             for value, flag in ((read, "\\Seen"), (flagged, "\\Flagged")):
                 if value is not None:
                     self._ok(conn.uid("STORE", uid_set, "+FLAGS.SILENT" if value else "-FLAGS.SILENT", f"({flag})"), "Changing flags")
         return uid_set.count(",") + 1
 
-    def delete(self, folder: str, uids: list[int], permanent: bool = False) -> tuple[int, str]:
-        _check_uids(uids)
+    def delete(self, folder: str, uids: list[str], permanent: bool = False) -> tuple[int, str]:
         with self.imap() as conn:
             trash = None if permanent else self._special(conn, "\\Trash", ("Trash", "Deleted Items", "Papierkorb"))
-            self._select(conn, folder, readonly=False)
             uid_set = self._existing(conn, folder, uids)
             count = uid_set.count(",") + 1
             if trash is not None and trash != folder:
-                self._ok(conn.uid("MOVE", uid_set, _quote(imap_utf7.encode(trash))), "Moving to the trash")
+                self._ok(conn.uid("MOVE", uid_set, self._name(trash)), "Moving to the trash")
                 return count, f"moved to {trash}"
             self._ok(conn.uid("STORE", uid_set, "+FLAGS.SILENT", "(\\Deleted)"), "Deleting")
             self._ok(conn.uid("EXPUNGE", uid_set), "Expunging")
@@ -287,8 +328,8 @@ class Mailbox:
         if not name.strip():
             raise MailboxError("Folder name is empty")
         with self.imap() as conn:
-            self._ok(conn.create(_quote(imap_utf7.encode(name.strip()))), f"Creating folder {name!r}")
-            conn.subscribe(_quote(imap_utf7.encode(name.strip())))
+            self._ok(conn.create(self._name(name.strip())), f"Creating folder {name!r}")
+            conn.subscribe(self._name(name.strip()))
 
     def quota(self) -> dict[str, Any] | None:
         with self.imap() as conn:
@@ -327,15 +368,15 @@ class Mailbox:
         return msg, sender, envelope
 
     def send(self, to: list[str], subject: str, body: str, cc: list[str] | None = None, bcc: list[str] | None = None,
-             reply_to_folder: str | None = None, reply_to_uid: int | None = None, from_address: str | None = None,
+             reply_to_folder: str | None = None, reply_to_uid: str | None = None, from_address: str | None = None,
              mark_answered: bool = False) -> dict[str, Any]:
         """mark_answered: flag the original of a reply as answered once the mail is sent (a change to the mailbox)"""
         msg, sender, envelope = self._new_message(to, cc, bcc, from_address)
         folder = reply_to_folder or "INBOX"
         with self.imap() as conn:
             if reply_to_uid is not None:
-                self._select(conn, folder, readonly=True)
-                original = parse(self._fetch_raw(conn, reply_to_uid, "HEADER"))
+                [number] = self._open(conn, folder, [reply_to_uid])
+                original = parse(self._fetch_raw(conn, number, "HEADER"))
                 parent_id = self._add_references(msg, original)
                 if parent_id:
                     msg["In-Reply-To"] = parent_id
@@ -350,17 +391,16 @@ class Mailbox:
                                          and self._flag_original(conn, folder, reply_to_uid, "\\Answered"))
         return result
 
-    def forward(self, folder: str, uid: int, to: list[str], message: str = "", cc: list[str] | None = None,
+    def forward(self, folder: str, uid: str, to: list[str], message: str = "", cc: list[str] | None = None,
                 bcc: list[str] | None = None, from_address: str | None = None, mark_forwarded: bool = False) -> dict[str, Any]:
         """mark_forwarded: flag the original as forwarded once the mail is sent (a change to the mailbox)"""
-        _check_uids([uid])
         msg, sender, envelope = self._new_message(to, cc, bcc, from_address)
         with self._full_message(), self.imap() as conn:
-            self._select(conn, folder, readonly=True)
-            if self._size_of(conn, uid) > self._config.max_read_bytes:
+            [number] = self._open(conn, folder, [uid])
+            if self._size_of(conn, number) > self._config.max_read_bytes:
                 raise MailboxError(f"Messages above {self._config.max_read_bytes // 1048576} MB cannot be forwarded here")
             try:
-                original = parse(self._fetch_raw(conn, uid))
+                original = parse(self._fetch_raw(conn, number))
                 self._add_references(msg, original)
                 msg["Subject"] = forward_subject(original)
                 attachments = add_original(msg, original, message)
@@ -388,7 +428,7 @@ class Mailbox:
         saved_to = None
         with contextlib.suppress(MailboxError, imaplib.IMAP4.error, OSError):  # the mail is sent either way
             sent = self._special(conn, "\\Sent", ("Sent", "Sent Items", "Sent Messages", "Gesendet"))
-            self._ok(conn.append(_quote(imap_utf7.encode(sent)), "(\\Seen)", imaplib.Time2Internaldate(dt.datetime.now().astimezone()),
+            self._ok(conn.append(self._name(sent), "(\\Seen)", imaplib.Time2Internaldate(dt.datetime.now().astimezone()),
                                  msg.as_bytes()), "Saving to the Sent folder")
             saved_to = sent
         return {
@@ -424,11 +464,11 @@ class Mailbox:
             except smtplib.SMTPException as exc:
                 raise MailboxError(f"Sending failed: {exc}") from exc
 
-    def _flag_original(self, conn: imaplib.IMAP4_SSL, folder: str, uid: int, flag: str) -> bool:
+    def _flag_original(self, conn: imaplib.IMAP4_SSL, folder: str, uid: str, flag: str) -> bool:
         """Best effort: the mail is sent either way"""
         try:
-            self._select(conn, folder, readonly=False)
-            self._ok(conn.uid("STORE", str(uid), "+FLAGS.SILENT", f"({flag})"), "Flagging the original")
+            [number] = self._open(conn, folder, [uid], readonly=False)
+            self._ok(conn.uid("STORE", str(number), "+FLAGS.SILENT", f"({flag})"), "Flagging the original")
             return True
         except (MailboxError, imaplib.IMAP4.error, OSError):
             return False
