@@ -209,6 +209,8 @@ services:
         ofelia.job-exec.phpfpm_imapsync_oauth_refresh.schedule: "0 * * * * *"
         ofelia.job-exec.phpfpm_imapsync_oauth_refresh.no-overlap: "true"
         ofelia.job-exec.phpfpm_imapsync_oauth_refresh.command: "/bin/bash -c \"[[ $${MASTER} == y ]] && php /crons/imapsync-oauth-refresh.php || exit 0\""
+        ofelia.job-exec.phpfpm_mcp_audit_prune.schedule: "0 0 0 * * *"
+        ofelia.job-exec.phpfpm_mcp_audit_prune.command: "/bin/bash -c \"[[ $${MASTER} == y ]] && php /crons/mcp-audit-prune.php || exit 0\""
       networks:
         mailcow-network:
           aliases:
