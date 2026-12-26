@@ -1608,6 +1608,9 @@ function init_db_schema()
         "keys" => array(
           "primary" => array(
             "" => array("access_token")
+          ),
+          "key" => array(
+            "user_client" => array("user_id", "client_id", "expires")
           )
         ),
         "attr" => "ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 ROW_FORMAT=DYNAMIC"

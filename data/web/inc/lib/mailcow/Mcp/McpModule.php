@@ -51,9 +51,8 @@ class McpModule
     {
         $repo = new McpClientRepository($pdo);
         $registration = new ClientRegistrationService($repo, allowedRedirectHosts: $config['allowed_redirect_hosts'] ?? null);
-        $dovecot = new DovecotService();
-        $clients = new McpClientService($repo, $context, $dovecot, $registration);
-        $agents = new AgentService($repo, new AuditRepository($pdo), $context, $dovecot, $config['remote_ip'] ?? null);
+        $clients = new McpClientService($repo, $context, $registration);
+        $agents = new AgentService($repo, new AuditRepository($pdo), $context, new DovecotService(), $config['remote_ip'] ?? null);
         $oauth = new McpOAuthController($registration, new MetadataService((string)$config['issuer']), (bool)$config['enabled']);
         return new self($registration, $clients, $agents, $oauth, new McpApiController($clients, $agents, new ApiResponse()));
     }

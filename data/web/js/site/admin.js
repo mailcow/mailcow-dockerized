@@ -177,11 +177,7 @@ jQuery(function($){
             item.chkbox = '<input type="checkbox" class="form-check-input" data-id="mcp_clients" name="multi_select" value="' + escapeHtml(item.client_id) + '" />';
             item.name = escapeHtml(item.client_name);
             item.id = '<code>' + escapeHtml(item.client_id) + '</code>';
-            item.hosts = $.map(item.redirect_uris || [], function(uri) {
-              var host = uri;
-              try { host = new URL(uri).host || uri; } catch (e) {}
-              return '<code>' + escapeHtml(host) + '</code>';
-            }).filter(function(h, i, all) { return all.indexOf(h) === i; }).join('<br>');
+            item.hosts = $.map(item.redirect_hosts, function(host) { return '<code>' + escapeHtml(host) + '</code>'; }).join('<br>');
             item.client_type = (item.token_endpoint_auth_method == 'none') ? lang.mcp_public_client : lang.mcp_confidential_client;
             item.action = '<div class="btn-group">' +
               '<a href="#" data-action="delete_selected" data-id="single-mcp-client" data-api-url="delete/mcp-client" data-item="' + encodeURIComponent(item.client_id) + '" class="btn btn-xs btn-xs-lg btn-danger"><i class="bi bi-trash"></i> ' + lang.remove + '</a>' +

@@ -17,7 +17,7 @@ use Mailcow\Mcp\Repository\McpClientRepository;
 /**
  * The agents (MCP clients) of the logged-in mailbox user and their audit log: list the connected agents,
  * disconnect one (revokes the tokens of this mailbox only), read the own audit log.
- * Admins read the audit log of all mailboxes; a mailbox user only the own one.
+ * Admins read the audit log of all mailboxes, and remove an agent from all of them.
  */
 class AgentService
 {
@@ -45,9 +45,33 @@ class AgentService
         $this->requireMailboxUser();
         $client = $this->clients->find($clientId) ?? throw new UserError('mcp_client_unknown', [$clientId]);
         $this->clients->revokeUser($clientId, (string)$this->context->username);
-        self::flushAuthCache($this->dovecot, [(string)$this->context->username]);
+        $this->flushAuthCache([(string)$this->context->username]);
         $this->log($client, AuditEntry::EVENT_DISCONNECT, 'Disconnected in the mailcow UI');
         return $client;
+    }
+
+    /**
+     * An admin deletes the client: disconnect() for all its mailboxes.
+     *
+     * @throws UserError access_denied, mcp_client_unknown
+     */
+    public function remove(string $clientId): McpClient
+    {
+        $this->requireAdmin();
+        $client = $this->clients->find($clientId) ?? throw new UserError('mcp_client_unknown', [$clientId]);
+        $users = $this->clients->usersOf($clientId);
+        $this->clients->delete($clientId);
+        $this->flushAuthCache($users);
+        foreach ($users as $username) {
+            $this->log($client, AuditEntry::EVENT_DISCONNECT, 'Deleted by an admin', $username);
+        }
+        return $client;
+    }
+
+    /** Issues new tokens for a refresh token or authorization code (oauth/token.php), never while the agent is being disconnected */
+    public function issueTokens(string $refreshTokenOrCode, callable $issue): mixed
+    {
+        return $this->clients->whileConnected($refreshTokenOrCode, $issue);
     }
 
     /**
@@ -63,7 +87,7 @@ class AgentService
             return;
         }
         $this->clients->connect($clientId, (string)$this->context->username, $grant);
-        self::flushAuthCache($this->dovecot, [(string)$this->context->username]);
+        $this->flushAuthCache([(string)$this->context->username]);
         $this->log($client, AuditEntry::EVENT_CONNECT, 'Permitted on the consent page: ' . $grant->describe() .
             ' (redirect to ' . McpClient::returnsTo($redirectUri) . ')');
     }
@@ -90,6 +114,12 @@ class AgentService
         return [];
     }
 
+    /** @throws AccessDenied unless an admin (login or read-write API key) */
+    public function requireAdmin(): void
+    {
+        $this->context->requireAdmin();
+    }
+
     /** @throws AccessDenied */
     public function requireMailboxUser(): void
     {
@@ -103,10 +133,10 @@ class AgentService
         return $this->context->isUser() && $this->context->username !== null && $this->context->username !== '';
     }
 
-    private function log(McpClient $client, string $event, string $summary): void
+    private function log(McpClient $client, string $event, string $summary, ?string $username = null): void
     {
         $entry = new AuditEntry();
-        $entry->username = (string)$this->context->username;
+        $entry->username = $username ?? (string)$this->context->username;
         $entry->clientId = $client->clientId;
         $entry->clientName = $client->clientName;
         $entry->event = $event;
@@ -116,10 +146,10 @@ class AgentService
     }
 
     /** Best effort: the tokens are gone either way, a cached login then ends with auth_cache_ttl */
-    public static function flushAuthCache(DovecotService $dovecot, array $usernames): void
+    private function flushAuthCache(array $usernames): void
     {
         try {
-            $dovecot->flushAuthCache($usernames);
+            $this->dovecot->flushAuthCache($usernames);
         } catch (\Throwable $e) {
             error_log('MCP: could not flush the Dovecot auth cache: ' . $e->getMessage());
         }

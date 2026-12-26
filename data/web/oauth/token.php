@@ -9,4 +9,6 @@ if (!\Mailcow\Mcp\McpModule::isEnabled(getenv())) {
     exit;
   }
 }
-$oauth2_server->handleTokenRequest($request)->send();
+$credential = $request->request($request->request('grant_type') === 'authorization_code' ? 'code' : 'refresh_token');
+\Mailcow\Mcp\McpModule::fromGlobals()->agents->issueTokens(is_string($credential) ? $credential : '',
+  fn() => $oauth2_server->handleTokenRequest($request))->send();

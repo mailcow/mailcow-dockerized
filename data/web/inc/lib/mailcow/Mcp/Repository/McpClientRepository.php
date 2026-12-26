@@ -80,10 +80,30 @@ class McpClientRepository extends Repository
         });
     }
 
-    /** @return string[] the mailboxes that hold an access token of the client */
+    /**
+     * Runs $issue, which exchanges a refresh token or an authorization code for new tokens, while no one can disconnect
+     * the agent: it holds the grant, which every disconnect deletes first. Otherwise an exchange that read its token just
+     * before the disconnect would store new ones after it. For other OAuth2 apps it just runs.
+     */
+    public function whileConnected(string $refreshTokenOrCode, callable $issue): mixed
+    {
+        $owner = $this->query("SELECT `user_id`, `client_id` FROM `mcp_clients` JOIN (
+              SELECT `user_id`, `client_id` FROM `oauth_refresh_tokens` WHERE `refresh_token` = :token
+              UNION ALL SELECT `user_id`, `client_id` FROM `oauth_authorization_codes` WHERE `authorization_code` = :code) `t` USING (`client_id`)",
+            ['token' => $refreshTokenOrCode, 'code' => $refreshTokenOrCode])->fetch(PDO::FETCH_ASSOC);
+        if (!$owner) {
+            return $issue();
+        }
+        return $this->transaction(function () use ($owner, $issue): mixed {
+            $this->query("SELECT 1 FROM `mcp_grants` WHERE `username` = :user_id AND `client_id` = :client_id FOR UPDATE", $owner);
+            return $issue();
+        });
+    }
+
+    /** @return string[] the mailboxes that permitted the client and did not disconnect it */
     public function usersOf(string $clientId): array
     {
-        return $this->query("SELECT DISTINCT `user_id` FROM `oauth_access_tokens` WHERE `client_id` = :client_id",
+        return $this->query("SELECT `username` FROM `mcp_grants` WHERE `client_id` = :client_id",
             ['client_id' => $clientId])->fetchAll(PDO::FETCH_COLUMN);
     }
 
@@ -91,7 +111,8 @@ class McpClientRepository extends Repository
     public function delete(string $clientId): void
     {
         $this->transaction(function () use ($clientId): void {
-            foreach (['oauth_access_tokens', 'oauth_refresh_tokens', 'oauth_authorization_codes', 'oauth_clients'] as $table) {
+            // The grants first, see whileConnected()
+            foreach (['mcp_grants', 'oauth_access_tokens', 'oauth_refresh_tokens', 'oauth_authorization_codes', 'oauth_clients'] as $table) {
                 $this->query("DELETE FROM `$table` WHERE `client_id` = :client_id", ['client_id' => $clientId]);
             }
         });
@@ -129,23 +150,25 @@ class McpClientRepository extends Repository
     public function revokeUser(string $clientId, string $username): void
     {
         $this->transaction(function () use ($clientId, $username): void {
+            // The grant first, see whileConnected()
+            $this->query("DELETE FROM `mcp_grants` WHERE `client_id` = :client_id AND `username` = :username",
+                ['client_id' => $clientId, 'username' => $username]);
             foreach (['oauth_access_tokens', 'oauth_refresh_tokens', 'oauth_authorization_codes'] as $table) {
                 $this->query("DELETE FROM `$table` WHERE `client_id` = :client_id AND `user_id` = :user_id",
                     ['client_id' => $clientId, 'user_id' => $username]);
             }
-            $this->query("DELETE FROM `mcp_grants` WHERE `client_id` = :client_id AND `username` = :username",
-                ['client_id' => $clientId, 'username' => $username]);
         });
     }
 
     /** Ends the sessions of all agents of a renamed mailbox, its audit log moves to the new name */
     public function renameUser(string $old, string $new): void
     {
+        // The grants first, see whileConnected()
+        $this->query("DELETE FROM `mcp_grants` WHERE `username` = :old", ['old' => $old]);
         foreach (['oauth_access_tokens', 'oauth_refresh_tokens', 'oauth_authorization_codes'] as $table) {
             $this->query("DELETE FROM `$table` WHERE `user_id` = :old AND `client_id` IN (SELECT `client_id` FROM `mcp_clients`)",
                 ['old' => $old]);
         }
-        $this->query("DELETE FROM `mcp_grants` WHERE `username` = :old", ['old' => $old]);
         $this->query("UPDATE `mcp_audit_log` SET `username` = :new WHERE `username` = :old", ['new' => $new, 'old' => $old]);
     }
 }

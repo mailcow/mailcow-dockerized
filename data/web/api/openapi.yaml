@@ -1840,6 +1840,13 @@ components:
             type: string
           example:
             - https://claude.ai/api/mcp/auth_callback
+        redirect_hosts:
+          type: array
+          description: Where the redirect URIs lead, as the consent page shows it
+          items:
+            type: string
+          example:
+            - claude.ai
         token_endpoint_auth_method:
           type: string
           enum: [none, client_secret_basic, client_secret_post]

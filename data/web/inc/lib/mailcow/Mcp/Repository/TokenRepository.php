@@ -99,9 +99,11 @@ class TokenRepository extends Repository
               AND `active` = '1' AND `sender_allowed` = '1' AND (`domain` IN (SELECT `domain` FROM `domain` WHERE `active` = '1')
                 OR `domain` IN (SELECT `alias_domain` FROM `alias_domain` WHERE `active` = '1'))
             UNION SELECT `send_as` FROM `sender_acl` WHERE `logged_in_as` = :u2
-            UNION SELECT CONCAT(`m`.`local_part`, '@', `a`.`alias_domain`) FROM `mailbox` `m`
-              JOIN `alias_domain` `a` ON `a`.`target_domain` = `m`.`domain` AND `a`.`active` = '1' WHERE `m`.`username` = :u3",
-            ['u1' => $username, 'u2' => $username, 'u3' => $username])->fetchAll(PDO::FETCH_COLUMN);
+            UNION SELECT CONCAT(SUBSTRING_INDEX(`s`.`send_as`, '@', 1), '@', `a`.`alias_domain`)
+              FROM (SELECT `username` AS `send_as` FROM `mailbox` WHERE `username` = :u3
+                UNION SELECT `send_as` FROM `sender_acl` WHERE `logged_in_as` = :u4) `s`
+              JOIN `alias_domain` `a` ON `a`.`target_domain` = SUBSTRING_INDEX(`s`.`send_as`, '@', -1) AND `a`.`active` = '1'",
+            ['u1' => $username, 'u2' => $username, 'u3' => $username, 'u4' => $username])->fetchAll(PDO::FETCH_COLUMN);
         return [
             'address' => $username,
             'name' => (string)($mailbox['name'] ?? ''),

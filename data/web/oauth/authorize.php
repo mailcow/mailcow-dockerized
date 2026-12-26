@@ -6,6 +6,8 @@ if (!isset($_SESSION['mailcow_cc_role'])) {
   header('Location: /?oauth');
   exit;
 }
+// No access for apps before a required 2FA setup or password change is done
+protect_route();
 
 $request = OAuth2\Request::createFromGlobals();
 $response = new OAuth2\Response();
