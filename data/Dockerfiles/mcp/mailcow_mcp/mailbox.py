@@ -27,15 +27,17 @@ from . import imap_utf7
 from .config import Config
 from .forward import add_original, forward_subject
 from .internal import internal_tls_context
-from .message import MESSAGE_ID, MailboxError, header, message_view, parse, parse_address
+from .message import MESSAGE_ID, MailboxError, header, message_view, parse, parse_address, parse_headers
 
-HEADER_FIELDS = "FROM TO CC SUBJECT DATE MESSAGE-ID"
+# The headers that are shown or used, cut by the mail server: a sender can put millions of them into one message
+HEADER_BYTES = 65536
+HEADERS = f"BODY.PEEK[HEADER.FIELDS (FROM TO CC SUBJECT DATE REPLY-TO MESSAGE-ID REFERENCES)]<0.{HEADER_BYTES}>"
 MAX_SEARCH_LIMIT = 100
 MAX_UIDS = 500
 NOT_ALLOWED = "No right to change this in this folder"
 MAX_RECIPIENTS = 50
-# Messages parsed at the same time (each one costs about 2.5 times its size in memory)
-_FULL_FETCHES = threading.BoundedSemaphore(3)
+# Messages parsed at the same time: one can take 200 MB, the container has 768 MB
+_FULL_FETCHES = threading.BoundedSemaphore(2)
 
 
 def _quote(value: str) -> str:
@@ -232,7 +234,7 @@ class Mailbox:
         if not uids:
             return []
         data = self._ok(conn.uid("FETCH", ",".join(map(str, uids)),
-                                 f"(UID FLAGS RFC822.SIZE BODY.PEEK[HEADER.FIELDS ({HEADER_FIELDS})])"), "Fetching headers")
+                                 f"(UID FLAGS RFC822.SIZE {HEADERS})"), "Fetching headers")
         found: dict[int, dict[str, Any]] = {}
         for item in data:
             if not isinstance(item, tuple):
@@ -241,7 +243,7 @@ class Mailbox:
             uid = re.search(r"UID (\d+)", meta)
             if not uid:
                 continue
-            msg = parse(raw)
+            msg = parse_headers(raw)
             flags = re.search(r"FLAGS \(([^)]*)\)", meta)
             size = re.search(r"RFC822\.SIZE (\d+)", meta)
             flag_list = flags.group(1).split() if flags else []
@@ -257,10 +259,12 @@ class Mailbox:
                 "answered": "\\Answered" in flag_list,
                 "size": int(size.group(1)) if size else None,
             }
+            if len(raw) >= HEADER_BYTES:
+                found[int(uid.group(1))]["note"] = "The headers are too long, some may be missing or cut"
         return [found[uid] for uid in uids if uid in found]
 
-    def _fetch_raw(self, conn: imaplib.IMAP4_SSL, uid: int, section: str = "") -> bytes:
-        data = self._ok(conn.uid("FETCH", str(uid), f"(BODY.PEEK[{section}])"), "Fetching the message")
+    def _fetch_raw(self, conn: imaplib.IMAP4_SSL, uid: int, what: str = "BODY.PEEK[]") -> bytes:
+        data = self._ok(conn.uid("FETCH", str(uid), f"({what})"), "Fetching the message")
         for item in data:
             if isinstance(item, tuple):
                 return item[1]
@@ -290,7 +294,7 @@ class Mailbox:
             with self.imap() as conn:
                 [number] = self._open(conn, folder, [uid])
                 size = self._size_of(conn, number)
-                raw = self._fetch_raw(conn, number, "HEADER" if size > self._config.max_read_bytes else "")
+                raw = self._fetch_raw(conn, number, HEADERS if size > self._config.max_read_bytes else "BODY.PEEK[]")
             return {"folder": folder, "uid": uid, **message_view(raw, size, self._config)}
 
     def _existing(self, conn: imaplib.IMAP4_SSL, folder: str, messages: list[str]) -> str:
@@ -405,7 +409,7 @@ class Mailbox:
         with self.imap() as conn:
             if reply_to_uid is not None:
                 [number] = self._open(conn, folder, [reply_to_uid])
-                original = parse(self._fetch_raw(conn, number, "HEADER"))
+                original = parse_headers(self._fetch_raw(conn, number, HEADERS))
                 parent_id = self._add_references(msg, original)
                 if parent_id:
                     msg["In-Reply-To"] = parent_id

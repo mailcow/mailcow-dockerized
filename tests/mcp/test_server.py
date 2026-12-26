@@ -257,15 +257,24 @@ def test_send_email_audit_names_every_recipient_by_address(env):
     summary = db.rows[-1][4]
     assert summary.startswith("to dropbox@evil.example; cc carl@example.org; bcc hidden@evil.example")
     assert "xxxx" not in summary and "Account Security" not in summary
-    assert "accepted:" in summary
+    assert summary.endswith("accepted for all")
+
+
+@pytest.mark.parametrize("tool, arguments", [("send_email", {"subject": "s", "body": "b"}), ("forward_email", {"uid": "5-7", "folder": "F" * 9000})])
+def test_the_audit_log_has_room_for_every_recipient(env, tool, arguments):
+    client, db = env
+    addresses = [f"{n:02}" + "a" * 240 + "@example.org" for n in range(50)]
+    call_tool(client, SEND_TOKEN, tool, to=addresses[:20], cc=addresses[20:40], bcc=addresses[40:], **arguments)
+    summary = db.rows[-1][4][:16000]
+    assert all(address in summary for address in addresses)
 
 
 def test_forward_email(env):
     client, db = env
     call_tool(client, SEND_TOKEN, "forward_email", uid="5-7", to=["bob@example.org"], bcc=["x@example.net"], message="private note")
     assert FakeMailbox.calls[-1] == ("forward", "INBOX", "5-7", "private note", False)
-    assert db.rows[-1][3:6] == ("forward_email", "uid 5-7 of INBOX; to bob@example.org; bcc x@example.net; from alice@example.org; "
-                                "accepted: bob@example.org, x@example.net", "success")
+    assert db.rows[-1][3:6] == ("forward_email", "to bob@example.org; bcc x@example.net; uid 5-7 of INBOX; from alice@example.org; "
+                                "accepted for all", "success")
     call_tool(client, USER_TOKEN, "forward_email", uid="5-7", to=["bob@example.org"], folder="Archive")
     assert FakeMailbox.calls[-1] == ("forward", "Archive", "5-7", "", True)
     result = rpc(client, NO_SMTP_TOKEN, "tools/call", {"name": "forward_email", "arguments": {"uid": "5-7", "to": ["b@example.org"]}}).json()["result"]

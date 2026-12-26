@@ -82,7 +82,8 @@ With `MCP_ALLOWED_REDIRECT_HOSTS` set, add `chatgpt.com` or `vertexaisearch.clou
 - **What a compromised mcp-mailcow could do:** use the mailboxes whose agents are calling it and the folders shared
   with them, but no others, and only with the permissions of those agents. It could do so without audit entries, and send
   nginx a false client address (`X-Forwarded-For` is trusted from private networks), which affects logs and bans.
-- **Disconnecting** an agent, or deleting it as an admin, ends its access at once. When a token only expires, a login
+- **Disconnecting** an agent, or deleting it as an admin, ends its access at once. Changing the password does not: like
+  app passwords, agents stay connected until they are disconnected. When a token only expires, a login
   Dovecot already verified stays usable for up to 5 minutes.
 
 ## Tools
@@ -96,13 +97,15 @@ With `MCP_ALLOWED_REDIRECT_HOSTS` set, add `chatgpt.com` or `vertexaisearch.clou
 An agent sees only the tools it may use; without SMTP access of the mailbox, that excludes sending. Mail is sent as the
 user, so all mailcow sender restrictions apply.
 
-- Dovecot decides which folders the user can open, and with which rights. That includes folders and mailboxes shared with
-  the user (`Shared/...`): the agent can use them like the user can. Deleted mail goes to the user's own trash.
+- Dovecot decides which folders the user can open, and with which rights. That includes folders and mailboxes shared
+  with the user (`Shared/...`): the agent can use them like the user can, also move mail there if "change mail" is
+  permitted. Deleted mail goes to the user's own trash.
 - A message UID is `<UIDVALIDITY>-<IMAP UID>`. UIDs of a folder that was deleted and created again are refused.
 - `read_email` returns the text and the names of the attachments, not their content. Links in HTML mail are shown by their
   text only. Of messages above 25 MB it shows the headers. It does not mark the message as read.
 - `forward_email` builds a new message from the original: an optional note, the main headers, text, HTML, images and all
   attachments. Messages above 25 MB or with more than 5 MB of text are refused.
+- Messages built to exhaust the memory (above 500,000 lines or 10,000 header lines) are refused, by `forward_email` too.
 - `find_contacts` searches the user's own SOGo address books and, if the domain has its global address list enabled, the
   mailboxes of the domain.
 
@@ -113,9 +116,10 @@ they send, move or delete mail.
 
 ## Audit log
 
-Every tool call, connect and disconnect is logged with user, agent, tool, result and client IP, without message contents.
-For sent mail, all recipients are listed. A call is recorded before it runs and gets its result afterwards; if it cannot be
-recorded, it does not run. Entries older than `MCP_AUDIT_RETENTION_DAYS` are deleted once a day.
+Every tool call, connect and disconnect is logged with user, agent, tool, result and client IP, without message
+contents. For sent mail, all recipients are listed. A call is recorded before it runs and gets its result afterwards; if
+it cannot be recorded, it does not run. Entries older than `MCP_AUDIT_RETENTION_DAYS` are deleted once a day, and those
+of a mailbox together with the mailbox.
 
 - Users: *User settings → AI agents* shows the connected agents (and disconnects them) and the log of the own mailbox.
 - Admins: *System → Configuration → OAuth2 Apps → MCP clients* lists, adds and removes agents. The log of all mailboxes is
