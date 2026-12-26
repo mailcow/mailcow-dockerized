@@ -35,7 +35,8 @@ elseif (\Mailcow\Mcp\McpModule::impersonatedConsentDenied(getenv(), $_SESSION, $
   $consent_denied = 'mcp_impersonated_denied';
 }
 
-if (!isset($_POST['authorized'])) {
+$consent_token = \Mailcow\Mcp\McpModule::consentToken($_SESSION, (string)$request->query('client_id', $request->request('client_id')), $mcp_redirect_uri);
+if (!isset($_POST['authorized']) || !is_string($_POST['consent_token'] ?? null) || !hash_equals($consent_token, $_POST['consent_token'])) {
   require_once $_SERVER['DOCUMENT_ROOT'] . '/inc/header.inc.php';
 
   $template = 'oauth/authorize.twig';
@@ -47,6 +48,7 @@ if (!isset($_POST['authorized'])) {
       'name_non_ascii' => $mcp_client->nameHasNonAscii(),
     ],
     'consent_denied' => $consent_denied,
+    'consent_token' => $consent_token,
   ];
 
   require_once $_SERVER['DOCUMENT_ROOT'] . '/inc/footer.inc.php';
@@ -71,7 +73,8 @@ $oauth2_server->handleAuthorizeRequest($request, $response, $is_authorized, $_SE
 if ($is_authorized) {
   if ($mcp_client !== null && $response->getStatusCode() == 302) {
     // What the agent may do beyond reading: the unticked-by-default checkboxes of the consent page
-    $mcp_module->agents->recordConnect($mcp_client->clientId, \Mailcow\Mcp\Model\Grant::fromConsent($_POST), $mcp_redirect_uri);
+    $mcp_module->agents->recordConnect($mcp_client->clientId, \Mailcow\Mcp\Model\Grant::fromConsent($_POST), $mcp_redirect_uri,
+      $_SESSION['dual-login']['username'] ?? null);
   }
   unset($_SESSION['oauth2_request']);
   if ($GLOBALS['OAUTH2_FORGET_SESSION_AFTER_LOGIN'] === true) {

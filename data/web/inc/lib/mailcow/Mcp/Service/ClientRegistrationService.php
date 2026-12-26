@@ -30,7 +30,8 @@ class ClientRegistrationService
     private const MAX_REDIRECT_URIS = 10;
     /** `oauth_clients`.`redirect_uri` is VARCHAR(2000), the URIs are stored space separated */
     private const MAX_REDIRECT_LENGTH = 2000;
-    private const BLOCKED_SCHEMES = ['javascript', 'data', 'file', 'vbscript', 'about', 'blob', 'ftp', 'ws', 'wss'];
+    private const BLOCKED_SCHEMES = ['javascript', 'data', 'file', 'vbscript', 'about', 'blob', 'ftp', 'ws', 'wss',
+        'intent', 'search', 'search-ms', 'shell'];
     private const LOOPBACK_HOSTS = ['localhost', '127.0.0.1', '[::1]', '::1'];
 
     /**
@@ -195,7 +196,7 @@ class ClientRegistrationService
             return false;
         }
         $scheme = strtolower($parts['scheme']);
-        if (!preg_match('/^[a-z][a-z0-9+.-]*$/', $scheme) || in_array($scheme, self::BLOCKED_SCHEMES, true)) {
+        if (!preg_match('/^(?!ms-)[a-z][a-z0-9+.-]*$/', $scheme) || in_array($scheme, self::BLOCKED_SCHEMES, true)) {
             return false;
         }
         $host = strtolower((string)($parts['host'] ?? ''));

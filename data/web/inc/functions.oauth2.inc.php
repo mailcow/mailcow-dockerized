@@ -84,6 +84,12 @@ function oauth2($_action, $_type, $_data = null) {
               return false;
             }
             if (isset($_data['revoke_tokens'])) {
+              // A client of the MCP server: the permissions and mail logins of its agents end too
+              $stmt = $pdo->prepare("SELECT `client_id` FROM `mcp_clients` JOIN `oauth_clients` USING (`client_id`) WHERE `id` = :id");
+              $stmt->execute(array(':id' => $id));
+              if ($mcp_client = $stmt->fetchColumn()) {
+                \Mailcow\Mcp\McpModule::fromGlobals()->agents->disconnectAll($mcp_client);
+              }
               $stmt = $pdo->prepare("DELETE FROM `oauth_access_tokens`
                 WHERE `client_id` IN (
                   SELECT `client_id` FROM `oauth_clients` WHERE `id` = :id
@@ -161,7 +167,7 @@ function oauth2($_action, $_type, $_data = null) {
             $stmt = $pdo->prepare("SELECT `client_id` FROM `mcp_clients` JOIN `oauth_clients` USING (`client_id`) WHERE `id` = :id");
             $stmt->execute(array(':id' => $id));
             if ($mcp_client = $stmt->fetchColumn()) {
-              \Mailcow\Mcp\McpModule::fromGlobals()->agents->remove($mcp_client);
+              \Mailcow\Mcp\McpModule::fromGlobals()->agents->disconnectAll($mcp_client, true);
               continue;
             }
             $stmt = $pdo->prepare("DELETE FROM `oauth_clients`

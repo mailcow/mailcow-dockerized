@@ -33,7 +33,7 @@ use PDO;
  *   McpModule::tokenService($pdo, $redis)->mailLogin(...);                           // mailcowauth.php
  *   McpModule::internalApi($pdo, $redis)->handle($body);                             // mcp-internal/index.php
  *
- * $config: enabled (SKIP_MCP is not y), issuer (public base URL), allowed_redirect_hosts
+ * $config: enabled (SKIP_MCP=n), issuer (public base URL), allowed_redirect_hosts
  * (MCP_ALLOWED_REDIRECT_HOSTS), remote_ip (for the audit log).
  */
 class McpModule
@@ -74,10 +74,21 @@ class McpModule
         ];
     }
 
-    /** The MCP server runs unless SKIP_MCP=y (mailcow.conf); unset means skipped, the feature is opt-in */
+    /** The feature is opt-in: the MCP server runs only with SKIP_MCP=n (mailcow.conf) */
     public static function isEnabled(array $env): bool
     {
-        return !preg_match('/^([yY][eE][sS]|[yY])+$/', (string)($env['SKIP_MCP'] ?? 'y'));
+        return in_array(strtolower(trim((string)($env['SKIP_MCP'] ?? ''))), ['n', 'no'], true);
+    }
+
+    /**
+     * What the form of the consent page has to send back. It is bound to the session, to the user and to the request that
+     * the page showed, so a consent counts only if it was given there. $session is $_SESSION.
+     */
+    public static function consentToken(array &$session, string $clientId, string $redirectUri): string
+    {
+        $session['oauth2_consent_key'] ??= bin2hex(random_bytes(32));
+        return hash_hmac('sha256', implode("\0", [(string)($session['mailcow_cc_username'] ?? ''), $clientId, $redirectUri]),
+            $session['oauth2_consent_key']);
     }
 
     /**

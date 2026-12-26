@@ -48,6 +48,7 @@
           <button class="btn btn-success" name="authorized" type="submit" value="1">{{ lang.oauth2.permit }}</button>
           <a href="#" class="btn btn-secondary" onclick="window.history.back()" role="button">{{ lang.oauth2.deny }}</a>
           <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+          <input type="hidden" name="consent_token" value="{{ consent_token }}">
         </div>
       </div>
     </form>

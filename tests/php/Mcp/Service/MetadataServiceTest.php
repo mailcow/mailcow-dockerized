@@ -31,8 +31,24 @@ class MetadataServiceTest extends TestCase
     public function testTheMcpServerIsOptIn(): void
     {
         $this->assertFalse(McpModule::isEnabled([]));
-        $this->assertFalse(McpModule::isEnabled(['SKIP_MCP' => 'y']));
-        $this->assertFalse(McpModule::isEnabled(['SKIP_MCP' => 'yes']));
-        $this->assertTrue(McpModule::isEnabled(['SKIP_MCP' => 'n']));
+        foreach (['y', 'Y ', 'yy', 'true', '1', ''] as $value) {
+            $this->assertFalse(McpModule::isEnabled(['SKIP_MCP' => $value]));
+        }
+        foreach (['n', 'No', 'n '] as $value) {
+            $this->assertTrue(McpModule::isEnabled(['SKIP_MCP' => $value]));
+        }
+    }
+
+    public function testAConsentIsBoundToTheSessionTheUserAndTheRequest(): void
+    {
+        $session = ['mailcow_cc_username' => 'a@example.org'];
+        $token = McpModule::consentToken($session, 'mcp-1', 'https://claude.ai/cb');
+        $this->assertSame($token, McpModule::consentToken($session, 'mcp-1', 'https://claude.ai/cb'));
+        $this->assertNotSame($token, McpModule::consentToken($session, 'mcp-2', 'https://claude.ai/cb'));
+        $this->assertNotSame($token, McpModule::consentToken($session, 'mcp-1', 'https://evil.example/cb'));
+        $session['mailcow_cc_username'] = 'b@example.org';
+        $this->assertNotSame($token, McpModule::consentToken($session, 'mcp-1', 'https://claude.ai/cb'));
+        $other = ['mailcow_cc_username' => 'a@example.org'];
+        $this->assertNotSame($token, McpModule::consentToken($other, 'mcp-1', 'https://claude.ai/cb'));
     }
 }

@@ -111,6 +111,8 @@ class ClientRegistrationServiceTest extends TestCase
             'percent in host' => [['https://claude%2eai/cb']],
             'host with underscore' => [['https://a_b.example/cb']],
             'bad percent escape' => [['https://a.example/%zz']],
+            'system handler' => [['ms-msdt:/id']],
+            'search handler' => [['search-ms:query=x']],
             'userinfo on a private scheme' => [['cursor://claude.ai@evil/cb']],
             'not a string' => [[42]],
         ];
