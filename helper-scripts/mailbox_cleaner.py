@@ -94,7 +94,11 @@ def main() -> None:
     for user in users:
         # Get all mailboxes for the current user
         logging.info(f"Processing user: '{user}'.")
-        doveadm_output = _run_doveadm_command(args.mailcow_directory, user, ["mailbox", "list"])
+        try:
+            doveadm_output = _run_doveadm_command(args.mailcow_directory, user, ["mailbox", "list"])
+        except subprocess.CalledProcessError:
+            logging.warning(f"Skipping user '{user}' as its mailboxes could not be listed.")
+            continue
         # get all user mailboxes, sorted in reverse order
         mailboxes = sorted([line.rstrip('\n\r') for line in doveadm_output.splitlines() if line.rstrip('\n\r')], reverse=True)
         logging.info(f"User '{user}' has {len(mailboxes)} mailboxes.")
