@@ -25,6 +25,7 @@ class FakeImap:
     def __init__(self, existing: list[int]):
         self.existing = existing
         self.commands: list[tuple] = []
+        self.size, self.raw = 9, {}  # raw: what FETCH returns of a UID
         self.settable: bytes | None = b"(\\Answered \\Flagged \\Deleted \\Seen \\Draft \\*)"
 
     def __enter__(self):
@@ -58,7 +59,9 @@ class FakeImap:
     def uid(self, command, *args):
         self.commands.append((command,) + args)
         if command == "FETCH":
-            return "OK", [(f"1 (UID {u} FLAGS () RFC822.SIZE 9 BODY[HEADER.FIELDS (FROM)] {{2}}".encode(), b"\r\n") for u in args[0].split(",")]
+            assert "BODY" not in args[1] or "BODY.PEEK[]" in args[1] or "]<0.65536>" in args[1]  # headers never without a limit
+            return "OK", [(f"1 (UID {u} FLAGS () RFC822.SIZE {self.size} BODY[HEADER.FIELDS (FROM)]<0> {{2}}".encode(),
+                           self.raw.get(int(u), b"\r\n")) for u in args[0].split(",")]
         if command == "SEARCH" and args[0] == "RETURN":
             return "OK", [None]
         if command == "SEARCH":
@@ -80,6 +83,17 @@ def test_existing_keeps_only_found_uids(mailbox):
 def test_existing_refuses_when_nothing_matches(mailbox):
     with pytest.raises(MailboxError, match="None of these messages are in 'INBOX'"):
         mailbox._existing(FakeImap([1]), "INBOX", ["77-5", "77-6"])
+
+
+def test_headers_are_cut_by_the_mail_server(mailbox, monkeypatch):
+    conn = FakeImap([3, 4])
+    conn.raw = {3: (b"Subject: multipart/multipart/\r\n" + b"To:\r\n" * 20_000)[:65536], 4: b"Subject: fine\r\n\r\n"}
+    monkeypatch.setattr(mailbox, "imap", lambda: conn)
+    fine, cut = mailbox.search()["messages"]
+    assert fine["subject"] == "fine" and "note" not in fine
+    assert cut["subject"] == "multipart/multipart/" and "too long" in cut["note"]
+    conn.size = CONFIG.max_read_bytes + 1
+    assert mailbox.read("INBOX", "77-3")["body_omitted"]
 
 
 def test_uids_of_a_recreated_folder_mean_no_other_message(mailbox, monkeypatch):
@@ -470,10 +484,21 @@ MANY_PARTS = b"Content-Type: multipart/mixed; boundary=b\r\n\r\n" + b"--b\r\n\r\
 DEEP = b"".join(b"Content-Type: multipart/mixed; boundary=b%d\r\n\r\n--b%d\r\n" % (i, i) for i in range(900))
 
 
-@pytest.mark.parametrize("raw", [MANY_PARTS, DEEP, DEEP + b"\r\n" * 500_000], ids=["parts", "depth", "depth and lines"])
+HEAD = b"From: a@example.net\r\n"
+MULTIPART = HEAD + b"Content-Type: multipart/mixed; boundary=b\r\n\r\n--b\r\n"
+
+
+@pytest.mark.parametrize("raw", [
+    MANY_PARTS, MANY_PARTS.replace(b"\r\n", b"\r"), DEEP, DEEP + b"\r\n" * 400_000,
+    HEAD + b"To:\r\n" * 11_000, HEAD + b"a:\r" * 11_000, HEAD + b":\r\n" * 11_000, HEAD + b"X: y\r\n" + b" \r\n" * 11_000,
+    MULTIPART + b"a:\r\n" * 11_000, MULTIPART + (b"a:\r\n" * 100 + b"\r\nx\r\n--b\r\n") * 110,
+    HEAD + b"Content-Type: message/rfc822\r\n\r\n" + b"a:\r\n" * 11_000,
+    HEAD + b"\r\n" + b"\r\n" * 500_001, HEAD + b"\r\n" + b"x\r" * 500_001,
+], ids=["parts", "parts, CR only", "depth", "depth and lines", "headers", "headers, CR only", "headers without a name", "folded header",
+        "headers of a part", "headers of all parts", "headers of an attached message", "lines", "lines, CR only"])
 def test_a_message_crafted_to_keep_the_parser_busy_is_refused_fast(raw):
     started = time.monotonic()
-    with pytest.raises(MailboxError, match="too many parts"):
+    with pytest.raises(MailboxError, match="too many lines or parts"):
         message_view(raw, len(raw), CONFIG)
     assert time.monotonic() - started < 5
 
@@ -576,3 +601,10 @@ def test_reply_takes_only_well_formed_message_ids():
 ])
 def test_read_unfolds_and_decodes_headers(raw, subject):
     assert message_view(raw, len(raw), CONFIG)["subject"] == subject
+
+
+def test_an_address_has_at_most_254_characters():
+    longest = "a" * 242 + "@example.org"
+    assert len(longest) == 254 and _address(f"Bob <{longest}>", "address") == longest
+    with pytest.raises(MailboxError, match="Invalid address"):
+        _address("a" + longest, "address")

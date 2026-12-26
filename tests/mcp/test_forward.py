@@ -181,7 +181,7 @@ def test_too_large_or_too_complex_messages_are_refused(monkeypatch):
     many = b"Content-Type: multipart/mixed; boundary=b\r\n\r\n" + b"--b\r\n\r\nx\r\n"
     nested = b"".join(b"Content-Type: multipart/mixed; boundary=b%d\r\n\r\n--b%d\r\n" % (i, i) for i in range(30)) + b"\r\nx"
     for raw in (many + b"--b\r\n\r\nx\r\n" * 600, many + b"--b\r\n\r\nx\r\n" * 5000, nested):
-        with pytest.raises(MailboxError, match="too many parts"):
+        with pytest.raises(MailboxError, match="too many lines or parts"):
             forward(monkeypatch, raw)
 
 

@@ -90,6 +90,7 @@ def header(msg: Message, name: str) -> str:
     return ""
 
 
+_MAX_ADDRESS = 254  # RFC 5321, erratum 1690. The audit log has room for every recipient of this length.
 _BARE_ADDRESS = re.compile(r"[^@\s<>,;\"()\[\]\\]+@[^@\s<>,;\"()\[\]\\]+")
 
 
@@ -98,28 +99,51 @@ def parse_address(value: str, what: str) -> str:
     if re.search(r"[\x00-\x1f\x7f]", value or ""):
         raise MailboxError(f"Invalid {what} {value!r}")
     parsed = email.utils.getaddresses([value or ""])
-    if len(parsed) != 1 or not _BARE_ADDRESS.fullmatch(parsed[0][1] or ""):
-        raise MailboxError(f"Invalid {what} {value!r}")
+    if len(parsed) != 1 or not _BARE_ADDRESS.fullmatch(parsed[0][1] or "") or len(parsed[0][1]) > _MAX_ADDRESS:
+        raise MailboxError(f"Invalid {what} {value[:300]!r}")
     return parsed[0][1]
 
 
 MESSAGE_ID = re.compile(r"<[^<>\s\"\\]{1,250}>")
 
+# Every line of a message costs the parser far more memory than its size, a header line most of all. A message of 25 MB
+# (Config.max_read_bytes) in base64 has about 430,000 lines.
+_MAX_LINES = 500_000
+_MAX_HEADER_LINES = 10_000  # in the message and all its parts
 _MAX_BOUNDARIES = 10_000
 _MAX_PARTS = 500
 _MAX_DEPTH = 20
-_TOO_COMPLEX = "The message has too many parts to be read here"
+_TOO_COMPLEX = "The message has too many lines or parts to be read here"
+
+
+class _Parser(email.parser.BytesFeedParser):
+    _header_lines = 0
+
+    def _parse_headers(self, lines: list[str]) -> None:
+        """Called with all header lines of the message or of a part, before they are parsed"""
+        self._header_lines += len(lines)
+        if self._header_lines > _MAX_HEADER_LINES:
+            raise MailboxError(_TOO_COMPLEX)
+        super()._parse_headers(lines)
+
+
+def parse_headers(raw: bytes) -> Message:
+    """Parses a header section the mail server cut to a small size (mailbox.HEADER_BYTES)"""
+    return email.parser.BytesHeaderParser(policy=email.policy.compat32).parsebytes(raw)
 
 
 def parse(raw: bytes) -> Message:
     """Parse a message the legacy way (compat32): the modern header parser of the email package takes memory and
     time far beyond the size of crafted headers. Header values are decoded by _decode_header. Messages crafted to keep
-    the parser busy are refused: thousands of parts, or deep nesting (it tests every line against every open part)."""
-    if raw.count(b"\n--") > _MAX_BOUNDARIES or raw.lower().count(b"multipart/") * raw.count(b"\n") > 50_000_000:
+    the parser busy are refused: too many lines or parts, or deep nesting (it tests every line against every open
+    part)."""
+    lines = raw.count(b"\n") + raw.count(b"\r") - raw.count(b"\r\n")  # the parser also ends a line at a lone CR
+    boundaries = raw.count(b"\n--") + raw.count(b"\r--")
+    if lines > _MAX_LINES or boundaries > _MAX_BOUNDARIES or raw.lower().count(b"multipart/") * lines > 50_000_000:
         raise MailboxError(_TOO_COMPLEX)
     try:
         # fed in pieces: message_from_bytes() copies the message into a StringIO, at 4 bytes per character
-        parser = email.parser.BytesFeedParser(policy=email.policy.compat32)
+        parser = _Parser(policy=email.policy.compat32)
         for start in range(0, len(raw), 65536):
             parser.feed(raw[start:start + 65536])
         return parser.close()
@@ -213,8 +237,8 @@ def _body_text(parts: list[Message], max_chars: int) -> tuple[str, list[str], bo
 
 def message_view(raw: bytes, size: int, config: Config) -> dict[str, Any]:
     """What read_email returns of a message of size bytes. Above config.max_read_bytes raw holds only the headers."""
-    msg = parse(raw)
     too_large = size > config.max_read_bytes
+    msg = parse_headers(raw) if too_large else parse(raw)
     parts, attached = ([], []) if too_large else contents(msg)
     body, removed, truncated = _body_text(parts, config.max_body_chars)
     attachments = None if too_large else [
