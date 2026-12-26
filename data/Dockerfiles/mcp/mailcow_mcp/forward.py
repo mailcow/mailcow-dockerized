@@ -24,6 +24,9 @@ _HEADERS = ("From", "Date", "Subject", "To", "Cc")
 _CONTENT_TYPE = re.compile(r"[a-z0-9][a-z0-9!#$&^_.+-]{0,63}/[a-z0-9][a-z0-9!#$&^_.+-]{0,126}")
 _CONTENT_ID = re.compile(r"\s*<([A-Za-z0-9.!#$%&'*+/=?^_{|}~@-]{1,250})>\s*")
 _CID_LINK = re.compile(r"cid:([^\s\"'<>()]{1,300})", re.IGNORECASE)
+# Inline and !important wins over every rule of a style sheet; no elements inside that a rule could hide
+_INTRO_STYLE = ";".join(f"{rule}!important" for rule in (
+    "all:initial", "display:block", "white-space:pre-wrap", "font-family:sans-serif", "color:#000", "background:#fff"))
 _FORWARDED = re.compile(r"(?i)^(fwd|fw|wg)\s*:")
 
 
@@ -46,10 +49,9 @@ def add_original(msg: EmailMessage, original: Message, note: str) -> list[str]:
     msg.set_content(intro + "\n\n".join(_plain(part) for part in texts))
     embedded = set()
     if any(map(is_html, texts)):
-        # In front of the whole original document, not inside it: no markup of the original can hide or change it.
-        # Mail clients read on after the <html> and <body> tags that follow.
-        quoted = (f"<div>{_html(note)}</div><br>" if note else "") + "<div>---------- Forwarded message ----------<br>" + "".join(
-            f"<b>{name}:</b> {_html(value)}<br>" for name, value in fields) + "</div><br>\n"
+        # In front of the whole original document, not inside it: mail clients read on after the <html> and <body> tags
+        # that follow. The style sheets of the original apply here too, so the style resists them.
+        quoted = f'<div style="{_INTRO_STYLE}">{html.escape(intro)}</div>\n'
         markup = "<br>\n".join(text_of(part) if is_html(part) else f"<div>{_html(text_of(part))}</div>" for part in texts)
         msg.add_alternative(quoted + markup, subtype="html", cte="base64")
         related = msg.get_payload()[1]

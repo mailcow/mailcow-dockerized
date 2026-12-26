@@ -178,7 +178,7 @@ http {
         {% if MCP %}
         allow {{ IPV4_NETWORK }}.0/24;
         {% if ENABLE_IPV6 %}
-        allow ::/0;
+        allow {{ IPV6_NETWORK }};
         {% endif %}
         deny all;
         {% endif %}

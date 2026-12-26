@@ -42,8 +42,8 @@ class McpApiController
     public function deleteClients(array $items): bool
     {
         return $this->handle('delete', 'client', ['client_id' => $items], function (array $log) use ($items): bool {
-            $this->clients->requireAdmin();
-            return $this->batch($items, $log, fn(string $id): array => ['mcp_client_removed', self::label($this->clients->delete($id))]);
+            $this->agents->requireAdmin();
+            return $this->batch($items, $log, fn(string $id): array => ['mcp_client_removed', self::label($this->agents->remove($id))]);
         });
     }
 

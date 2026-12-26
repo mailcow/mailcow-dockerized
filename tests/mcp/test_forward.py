@@ -90,7 +90,7 @@ def test_forward_keeps_text_html_images_and_attachments(monkeypatch):
     assert plain.startswith("See <below>\nAlice\n\n---------- Forwarded message ----------\nFrom: Carol <carol@example.net>\n")
     assert "The offer ä" in plain
     markup = sent.get_body(("html",)).get_content()
-    assert "See &lt;below&gt;<br>\nAlice" in markup and "<b>From:</b> Carol &lt;carol@example.net&gt;" in markup
+    assert "!important\">See &lt;below&gt;\nAlice\n\n----------" in markup and "From: Carol &lt;carol@example.net&gt;\n" in markup
     assert '<p>The <b>offer</b> ä</p><img src="cid:logo@x">' in markup
     image = next(p for p in sent.walk() if p.get_content_type() == "image/png")
     assert image["Content-ID"] == "<logo@x>" and image.get_payload(decode=True) == PNG and image.get_content_disposition() == "inline"
@@ -170,7 +170,7 @@ def test_headers_of_the_original_cannot_add_headers(monkeypatch):
         assert part["Bcc"] is None and part["X-Evil"] is None
     assert result["accepted"] == ["bob@example.net"]
     assert all("/" not in name and "\n" not in name for name in result["attachments"]) and len(result["attachments"]) == 2
-    assert sent.get_body(("html",)).get_content().startswith("<div>---------- Forwarded message")
+    assert sent.get_body(("html",)).get_content().startswith('<div style="all:initial!important')
 
 
 def test_too_large_or_too_complex_messages_are_refused(monkeypatch):

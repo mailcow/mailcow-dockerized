@@ -37,6 +37,8 @@ class TokenService
 
     /** Most contacts of one search */
     public const MAX_CONTACTS = 50;
+    /** Longest search text of find_contacts, as in server.py */
+    private const MAX_CONTACT_QUERY = 200;
 
     public function __construct(private TokenRepository $tokens, private AuditRepository $audit, private MailLoginStore $logins)
     {
@@ -164,7 +166,7 @@ class TokenService
         if ($info === null) {
             return null;
         }
-        $words = array_slice(preg_split('/[\s,;]+/u', $query, -1, PREG_SPLIT_NO_EMPTY) ?: [], 0, 5);
+        $words = preg_split('/[\s,;]+/u', mb_substr($query, 0, self::MAX_CONTACT_QUERY), -1, PREG_SPLIT_NO_EMPTY) ?: [];
         return $words === [] ? [] : $this->tokens->contacts($info['username'], $words, self::MAX_CONTACTS);
     }
 

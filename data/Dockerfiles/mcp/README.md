@@ -38,12 +38,13 @@ The server is an OAuth 2.1 protected resource. Its authorization server is mailc
 | Authorize (PKCE S256 required for MCP clients) | `/oauth/authorize` |
 | Token | `/oauth/token` |
 
-1. The agent registers itself, or an admin adds a client for it. A client nobody connects within an hour is removed (at
-   most 30 of them per IPv4 /24 or IPv6 /48, 1000 in total). Once a mailbox permitted it, it stays until an admin deletes
-   it, because one client can serve a whole company.
-2. The user logs in to mailcow and permits access on the consent page. It names where the agent returns to first: the
-   agent picks its own name, so the name alone proves nothing. Reading is always allowed; changing mail and sending mail
-   are two checkboxes, unticked by default. To change them later, the user connects the agent again.
+1. The agent registers itself, or an admin adds a client for it. A client nobody connects within an hour is removed, when
+   the next one registers or overnight (at most 30 of them per IPv4 /24 or IPv6 /48, 1000 in total). Once a mailbox
+   permitted it, it stays until an admin deletes it, because one client can serve a whole company.
+2. The user logs in to mailcow (with any 2FA setup or password change that is required) and permits access on the
+   consent page. It names where the agent returns to first: the agent picks its own name, so the name alone proves
+   nothing. Reading is always allowed; changing mail and sending mail are two checkboxes, unticked by default. To change
+   them later, the user connects the agent again.
 3. The agent gets an access token for the MCP server. Tokens of other OAuth2 apps are refused.
 
 A shared mailbox has no login, so no agent either. Renaming a mailbox disconnects its agents.

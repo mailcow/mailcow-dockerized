@@ -194,4 +194,12 @@ class TokenServiceTest extends TestCase
         $this->assertSame([], $this->service()->contacts(self::TOKEN, " , \n"));
         $this->assertNull($this->service()->contacts('not-a-token', 'Anna'));
     }
+
+    public function testContactsMustMatchEveryWord(): void
+    {
+        $this->tokens->method('mailboxToken')->willReturn(self::row());
+        $words = ['one', 'two', 'three', 'four', 'five', 'six', 'seven'];
+        $this->tokens->expects($this->once())->method('contacts')->with('user@example.org', $words, 50)->willReturn([]);
+        $this->service()->contacts(self::TOKEN, implode(' ', $words));
+    }
 }

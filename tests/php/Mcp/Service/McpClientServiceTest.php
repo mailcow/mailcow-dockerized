@@ -7,7 +7,6 @@ namespace Mailcow\Tests\Mcp\Service;
 use Mailcow\Core\AccessDenied;
 use Mailcow\Core\Context;
 use Mailcow\Core\UserError;
-use Mailcow\Dovecot\Service\DovecotService;
 use Mailcow\Mcp\Model\McpClient;
 use Mailcow\Mcp\Repository\McpClientRepository;
 use Mailcow\Mcp\Service\ClientRegistrationService;
@@ -25,31 +24,16 @@ class McpClientServiceTest extends TestCase
         $this->repo = $this->createMock(McpClientRepository::class);
     }
 
-    private function service(Context $context, ?DovecotService $dovecot = null): McpClientService
+    private function service(Context $context): McpClientService
     {
-        return new McpClientService($this->repo, $context, $dovecot ?? $this->createMock(DovecotService::class),
-            new ClientRegistrationService($this->repo));
+        return new McpClientService($this->repo, $context, new ClientRegistrationService($this->repo));
     }
 
-    public function testAdminsListAndDelete(): void
+    public function testAdminsList(): void
     {
         $client = McpClient::fromRow(['client_id' => 'mcp-abc', 'client_name' => 'Claude']);
         $this->repo->method('all')->willReturn([$client]);
-        $this->repo->method('find')->willReturn($client);
-        $this->repo->expects($this->once())->method('delete')->with('mcp-abc');
-        $service = $this->service(FakeContext::admin());
-        $this->assertSame([$client], $service->all());
-        $this->assertSame($client, $service->delete('mcp-abc'));
-    }
-
-    public function testDeleteFlushesTheAuthCacheOfItsMailboxes(): void
-    {
-        $this->repo->method('find')->willReturn(McpClient::fromRow(['client_id' => 'mcp-abc', 'client_name' => 'Claude']));
-        $this->repo->method('usersOf')->with('mcp-abc')->willReturn(['a@example.org', 'b@example.org']);
-        $this->repo->expects($this->once())->method('delete')->with('mcp-abc');
-        $dovecot = $this->createMock(DovecotService::class);
-        $dovecot->expects($this->once())->method('flushAuthCache')->with(['a@example.org', 'b@example.org']);
-        ($this->service(FakeContext::admin(), $dovecot))->delete('mcp-abc');
+        $this->assertSame([$client], $this->service(FakeContext::admin())->all());
     }
 
     public function testOthersSeeNothing(): void
@@ -84,12 +68,5 @@ class McpClientServiceTest extends TestCase
                 $this->addToAssertionCount(1);
             }
         }
-    }
-
-    public function testReadOnlyApiKeyMayNotDelete(): void
-    {
-        $this->repo->expects($this->never())->method('delete');
-        $this->expectException(AccessDenied::class);
-        ($this->service(new Context('admin', 'API', [], false, 'ro')))->delete('mcp-abc');
     }
 }

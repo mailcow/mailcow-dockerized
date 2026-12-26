@@ -58,15 +58,10 @@ def _imap_date(value: str) -> str:
 MESSAGE_UID = r"[1-9][0-9]{0,9}-[1-9][0-9]{0,9}"
 
 
-def _newest(uid_set: str, limit: int) -> list[int]:
-    """The highest UIDs of an ascending IMAP sequence set (2:13,20), highest first"""
-    uids: list[int] = []
-    for item in reversed(uid_set.split(",") if uid_set else []):
-        first, _, last = item.partition(":")
-        uids += range(int(last or first), max(int(first) - 1, int(last or first) - limit), -1)
-        if len(uids) >= limit:
-            break
-    return uids[:limit]
+def _uids(uid_set: str) -> list[int]:
+    """The UIDs of an IMAP sequence set (2:4,20), highest first"""
+    ranges = [item.partition(":") for item in uid_set.split(",")]
+    return sorted((uid for first, _, last in ranges for uid in range(int(first), int(last or first) + 1)), reverse=True)
 
 
 class Mailbox:
@@ -125,12 +120,15 @@ class Mailbox:
         self._settable = (conn.response("PERMANENTFLAGS")[1][-1] or b"").decode().strip("()").lower().split()
         return (conn.response("UIDVALIDITY")[1][0] or b"").decode()
 
-    def _store(self, conn: imaplib.IMAP4_SSL, uid_set: str, change: str, flag: str) -> None:
-        """Sets (+) or removes (-) a flag in the open folder. Dovecot ignores flags the user may not change there (a folder
-        shared read-only) without an error, but names those that can be changed when it opens the folder."""
-        if flag.lower() not in self._settable and (flag.startswith("\\") or "\\*" not in self._settable):
-            raise MailboxError(NOT_ALLOWED)
-        self._ok(conn.uid("STORE", uid_set, f"{change}FLAGS.SILENT", f"({flag})"), "Changing flags")
+    def _store(self, conn: imaplib.IMAP4_SSL, uid_set: str, changes: dict[str, bool]) -> None:
+        """Sets (True) or removes (False) flags in the open folder, all or none. Dovecot ignores flags the user may not
+        change there (a folder shared read-only) without an error, but names those that can be changed when it opens the
+        folder."""
+        for flag in changes:
+            if flag.lower() not in self._settable and (flag.startswith("\\") or "\\*" not in self._settable):
+                raise MailboxError(NOT_ALLOWED)
+        for flag, value in changes.items():
+            self._ok(conn.uid("STORE", uid_set, ("+" if value else "-") + "FLAGS.SILENT", f"({flag})"), "Changing flags")
 
     def _open(self, conn: imaplib.IMAP4_SSL, folder: str, uids: list[str], readonly: bool = True) -> list[int]:
         """Opens the folder, returns the IMAP UIDs of these messages (see MESSAGE_UID)"""
@@ -215,18 +213,20 @@ class Mailbox:
                 conn._encoding = "utf-8"  # noqa: SLF001
                 query = "CHARSET UTF-8 " + query
             try:
-                # ESEARCH (RFC 4731) answers with ranges: a plain list of the UIDs of a large folder exceeds the line
-                # limit of imaplib (1 MB)
-                self._ok(conn.uid("SEARCH", "RETURN", "(COUNT ALL)", query), "Search")
+                # Dovecot keeps the result ($) and returns only its last page (RFC 5182, 5267): the UIDs of all matches in
+                # a large folder can exceed the line limit of imaplib (1 MB)
+                total = int(self._esearch(conn, "(SAVE COUNT)", query, r" COUNT (\d+)") or 0)
+                page = self._esearch(conn, f"(PARTIAL {max(1, total - limit + 1)}:{total})", "$", r" PARTIAL \(\S+ ([\d:,]+)\)") if total else None
             except imaplib.IMAP4.error as exc:
                 raise MailboxError("The search failed, try narrower criteria") from exc
-            answer = (conn.response("ESEARCH")[1][0] or b"").decode()
-            count, uid_set = re.search(r" COUNT (\d+)", answer), re.search(r" ALL ([\d:,]+)", answer)
-            if not count:
-                raise MailboxError("The search failed: unexpected answer of the mail server")
-            total = int(count[1])
-            messages = self._headers(conn, _newest(uid_set[1] if uid_set else "", limit), validity)
+            messages = self._headers(conn, _uids(page) if page else [], validity)
         return {"folder": folder, "total_matches": total, "returned": len(messages), "messages": messages}
+
+    def _esearch(self, conn: imaplib.IMAP4_SSL, returns: str, query: str, wanted: str) -> str | None:
+        """The wanted part of an extended search answer (RFC 4731)"""
+        self._ok(conn.uid("SEARCH", "RETURN", returns, query), "Search")
+        found = re.search(wanted, (conn.response("ESEARCH")[1][0] or b"").decode())
+        return found[1] if found else None
 
     def _headers(self, conn: imaplib.IMAP4_SSL, uids: list[int], validity: str) -> list[dict[str, Any]]:
         if not uids:
@@ -313,9 +313,7 @@ class Mailbox:
             raise MailboxError("Nothing to change: set read and/or flagged")
         with self.imap() as conn:
             uid_set = self._existing(conn, folder, uids)
-            for value, flag in ((read, "\\Seen"), (flagged, "\\Flagged")):
-                if value is not None:
-                    self._store(conn, uid_set, "+" if value else "-", flag)
+            self._store(conn, uid_set, {flag: value for flag, value in (("\\Seen", read), ("\\Flagged", flagged)) if value is not None})
         return uid_set.count(",") + 1
 
     def delete(self, folder: str, uids: list[str], permanent: bool = False) -> tuple[int, str]:
@@ -326,7 +324,7 @@ class Mailbox:
             if trash is not None and trash != folder:
                 self._ok(conn.uid("MOVE", uid_set, self._name(trash)), "Moving to the trash")
                 return count, f"moved to {trash}"
-            self._store(conn, uid_set, "+", "\\Deleted")
+            self._store(conn, uid_set, {"\\Deleted": True})
             self._ok(conn.uid("EXPUNGE", uid_set), "Expunging")
             return count, "deleted permanently"
 
@@ -472,13 +470,13 @@ class Mailbox:
 
     def _submit(self, msg: EmailMessage, sender: str, envelope: list[str]) -> dict[str, Any]:
         """Hands the message to Postfix, returns the refused recipients"""
-        with smtplib.SMTP(self._config.smtp_host, self._config.smtp_port, timeout=60) as smtp:
+        with contextlib.closing(smtplib.SMTP(self._config.smtp_host, self._config.smtp_port, timeout=60)) as smtp:
             smtp.ehlo("mcp-mailcow")
             smtp.starttls(context=internal_tls_context())
             smtp.ehlo("mcp-mailcow")
             try:
                 smtp.login(self.username, self._login)
-                return smtp.send_message(msg, from_addr=sender, to_addrs=envelope)
+                refused = smtp.send_message(msg, from_addr=sender, to_addrs=envelope)
             except smtplib.SMTPAuthenticationError as exc:
                 raise MailboxError("The mail server refused the login for sending: sending is not permitted for this agent"
                                    " or the mailbox has no SMTP access") from exc
@@ -494,12 +492,15 @@ class Mailbox:
                 raise MailboxError(f"The mail server refused all recipients ({', '.join(exc.recipients)}): {'; '.join(reasons)}") from exc
             except smtplib.SMTPException as exc:
                 raise MailboxError(f"Sending failed: {exc}") from exc
+            with contextlib.suppress(smtplib.SMTPException):  # the mail is accepted, whatever Postfix answers to QUIT
+                smtp.quit()
+            return refused
 
     def _flag_original(self, conn: imaplib.IMAP4_SSL, folder: str, uid: str, flag: str) -> bool:
         """Best effort: the mail is sent either way"""
         try:
             [number] = self._open(conn, folder, [uid], readonly=False)
-            self._store(conn, str(number), "+", flag)
+            self._store(conn, str(number), {flag: True})
             return True
         except (MailboxError, imaplib.IMAP4.error, OSError):
             return False

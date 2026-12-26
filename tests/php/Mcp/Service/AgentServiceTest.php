@@ -72,6 +72,36 @@ class AgentServiceTest extends TestCase
         (new AgentService($this->clients, $this->audit, FakeContext::user(), $dovecot))->disconnect('mcp-abc');
     }
 
+    public function testAnAdminRemovesAnAgentFromAllItsMailboxes(): void
+    {
+        $users = ['a@example.org', 'b@example.org'];
+        $this->clients->method('find')->willReturn(self::client());
+        $this->clients->method('usersOf')->with('mcp-abc')->willReturn($users);
+        $this->clients->expects($this->once())->method('delete')->with('mcp-abc');
+        $logged = [];
+        $this->audit->method('add')->willReturnCallback(function (AuditEntry $e) use (&$logged): void {
+            $logged[] = [$e->event, $e->username, $e->clientName];
+        });
+        $dovecot = $this->createMock(DovecotService::class);
+        $dovecot->expects($this->once())->method('flushAuthCache')->with($users);
+        $removed = (new AgentService($this->clients, $this->audit, FakeContext::admin(), $dovecot))->remove('mcp-abc');
+        $this->assertSame('Claude', $removed->clientName);
+        $this->assertSame([['disconnect', 'a@example.org', 'Claude'], ['disconnect', 'b@example.org', 'Claude']], $logged);
+    }
+
+    public function testOnlyAdminsWithWriteAccessRemoveAgents(): void
+    {
+        $this->clients->expects($this->never())->method('delete');
+        foreach ([FakeContext::user(), FakeContext::domainAdmin(), new Context('admin', 'API', [], false, 'ro')] as $context) {
+            try {
+                $this->service($context)->remove('mcp-abc');
+                $this->fail('AccessDenied expected');
+            } catch (AccessDenied) {
+                $this->addToAssertionCount(1);
+            }
+        }
+    }
+
     public function testRenamingAMailboxEndsItsAgents(): void
     {
         $this->clients->expects($this->once())->method('renameUser')->with('old@example.org', 'new@example.org');

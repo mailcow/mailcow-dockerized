@@ -4,15 +4,18 @@ from __future__ import annotations
 
 import imaplib
 import json
+import re
+import smtplib
 import time
 import tracemalloc
 import unicodedata
+from email.message import EmailMessage
 
 import pytest
 
 from mailcow_mcp.config import Config
 from mailcow_mcp.html_text import html_to_text_details, strip_invisible
-from mailcow_mcp.mailbox import Mailbox, _newest, _quote
+from mailcow_mcp.mailbox import Mailbox, _quote, _uids
 from mailcow_mcp.message import MESSAGE_ID, MailboxError, UNTRUSTED_NOTE, message_view, parse_address as _address
 
 CONFIG = Config.from_env({"SKIP_MCP": "n", "MAILCOW_HOSTNAME": "mail.example.org"})
@@ -45,8 +48,12 @@ class FakeImap:
             return code, [b"77"]
         if code == "PERMANENTFLAGS":
             return code, [self.settable]
-        uids = ",".join(map(str, self.existing))
-        return code, [f'(TAG "A1") UID COUNT {len(self.existing)}{" ALL " + uids if uids else ""}'.encode()]
+        [_, _, returns, query] = self.commands[-1]
+        if returns == "(SAVE COUNT)":
+            return code, [f'(TAG "A1") UID COUNT {len(self.existing)}'.encode()]
+        first, last = map(int, re.fullmatch(r"\(PARTIAL (\d+):(\d+)\)", returns).groups())
+        assert query == "$"
+        return code, [f'(TAG "A1") UID PARTIAL ({first}:{last} {",".join(map(str, self.existing[first - 1:last])) or "NIL"})'.encode()]
 
     def uid(self, command, *args):
         self.commands.append((command,) + args)
@@ -165,6 +172,9 @@ def test_flags_the_user_may_not_change_are_errors(mailbox, monkeypatch):
         assert mailbox._flag_original(conn, "A", "77-3", "\\Answered") is False
         assert len([c for c in conn.commands if c[0] in ("STORE", "EXPUNGE")]) == stored
     conn.settable = b"(\\Seen)"
+    with pytest.raises(MailboxError, match="No right to change"):
+        mailbox.set_flags("A", ["77-3"], read=True, flagged=True)
+    assert len([c for c in conn.commands if c[0] in ("STORE", "EXPUNGE")]) == stored  # nothing changed, not half of it
     assert mailbox.set_flags("A", ["77-3"], read=True) == 1
 
 
@@ -181,14 +191,48 @@ def test_search_returns_the_newest_first(mailbox, monkeypatch):
     monkeypatch.setattr(mailbox, "imap", lambda: conn)
     result = mailbox.search("INBOX", limit=2)
     assert result["total_matches"] == 3 and [m["uid"] for m in result["messages"]] == ["77-9", "77-3"]
+    assert [m["uid"] for m in mailbox.search("INBOX", limit=50)["messages"]] == ["77-9", "77-3", "77-2"]
     conn.existing = []
     assert mailbox.search("INBOX")["messages"] == []
 
 
-@pytest.mark.parametrize("uid_set, limit, uids", [
-    ("", 5, []), ("7", 5, [7]), ("2:13,20", 3, [20, 13, 12]), ("1:4294967295", 2, [4294967295, 4294967294]), ("1,3:4", 9, [4, 3, 1])])
-def test_newest(uid_set, limit, uids):
-    assert _newest(uid_set, limit) == uids
+@pytest.mark.parametrize("uid_set, uids", [("7", [7]), ("2:4,20", [20, 4, 3, 2]), ("1,3:4", [4, 3, 1])])
+def test_uids(uid_set, uids):
+    assert _uids(uid_set) == uids
+
+
+class FakeSmtp(smtplib.SMTP):
+    """Accepts the message, then answers 421 to QUIT"""
+    def __init__(self, *_, **__):
+        self.closed = False
+
+    def ehlo(self, name=""):
+        return 250, b""
+
+    def starttls(self, *, context=None):
+        return 220, b""
+
+    def login(self, user, password, *, initial_response_ok=True):
+        return 235, b""
+
+    def send_message(self, *_, **__):
+        return {"eve@example.net": (550, b"no")}
+
+    def docmd(self, cmd, args=""):
+        return 421, b"shutting down"
+
+    def quit(self):
+        raise smtplib.SMTPResponseException(421, b"shutting down")
+
+    def close(self):
+        self.closed = True
+
+
+def test_an_accepted_mail_counts_as_sent_when_quit_fails(mailbox, monkeypatch):
+    smtp = FakeSmtp()
+    monkeypatch.setattr(smtplib, "SMTP", lambda *_, **__: smtp)
+    assert mailbox._submit(EmailMessage(), "alice@example.org", ["bob@example.net", "eve@example.net"]) == {"eve@example.net": (550, b"no")}
+    assert smtp.closed
 
 
 def test_size_of_an_attached_message():

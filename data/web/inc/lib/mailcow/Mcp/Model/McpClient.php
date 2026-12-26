@@ -94,6 +94,7 @@ class McpClient
             'client_id' => $this->clientId,
             'client_name' => $this->clientName,
             'redirect_uris' => $this->redirectUris,
+            'redirect_hosts' => $this->redirectHosts(),
             'token_endpoint_auth_method' => $this->tokenEndpointAuthMethod,
             'active_users' => $this->activeUsers,
             'created' => $this->created,

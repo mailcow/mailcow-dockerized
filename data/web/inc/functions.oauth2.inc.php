@@ -107,7 +107,8 @@ function oauth2($_action, $_type, $_data = null) {
             }
             if (isset($_data['renew_secret'])) {
               $client_secret = bin2hex(random_bytes(12));
-              $stmt = $pdo->prepare("UPDATE `oauth_clients` SET `client_secret` = :client_secret WHERE  `id` = :id");
+              // Public clients (MCP agents) have no secret and could not log in with one
+              $stmt = $pdo->prepare("UPDATE `oauth_clients` SET `client_secret` = :client_secret WHERE  `id` = :id AND `client_secret` IS NOT NULL");
               $stmt->execute(array(
                 ':client_secret' => $client_secret,
                 ':id' => $id
@@ -160,7 +161,7 @@ function oauth2($_action, $_type, $_data = null) {
             $stmt = $pdo->prepare("SELECT `client_id` FROM `mcp_clients` JOIN `oauth_clients` USING (`client_id`) WHERE `id` = :id");
             $stmt->execute(array(':id' => $id));
             if ($mcp_client = $stmt->fetchColumn()) {
-              \Mailcow\Mcp\McpModule::fromGlobals()->clients->delete($mcp_client);
+              \Mailcow\Mcp\McpModule::fromGlobals()->agents->remove($mcp_client);
               continue;
             }
             $stmt = $pdo->prepare("DELETE FROM `oauth_clients`
