@@ -1585,7 +1585,7 @@ function init_db_schema()
           "redirect_uri" => "VARCHAR(2000)",
           "grant_types" => "VARCHAR(80)",
           "scope" => "VARCHAR(4000)",
-          "user_id" => "VARCHAR(80)"
+          "user_id" => "VARCHAR(255)"
         ),
         "keys" => array(
           "primary" => array(
@@ -1601,13 +1601,16 @@ function init_db_schema()
         "cols" => array(
           "access_token" => "VARCHAR(40) NOT NULL",
           "client_id" => "VARCHAR(80) NOT NULL",
-          "user_id" => "VARCHAR(80)",
+          "user_id" => "VARCHAR(255)",
           "expires" => "TIMESTAMP NOT NULL",
           "scope" => "VARCHAR(4000)"
         ),
         "keys" => array(
           "primary" => array(
             "" => array("access_token")
+          ),
+          "key" => array(
+            "user_client" => array("user_id", "client_id", "expires")
           )
         ),
         "attr" => "ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 ROW_FORMAT=DYNAMIC"
@@ -1616,7 +1619,7 @@ function init_db_schema()
         "cols" => array(
           "authorization_code" => "VARCHAR(40) NOT NULL",
           "client_id" => "VARCHAR(80) NOT NULL",
-          "user_id" => "VARCHAR(80)",
+          "user_id" => "VARCHAR(255)",
           "redirect_uri" => "VARCHAR(2000)",
           "expires" => "TIMESTAMP NOT NULL",
           "scope" => "VARCHAR(4000)",
@@ -1635,13 +1638,91 @@ function init_db_schema()
         "cols" => array(
           "refresh_token" => "VARCHAR(40) NOT NULL",
           "client_id" => "VARCHAR(80) NOT NULL",
-          "user_id" => "VARCHAR(80)",
+          "user_id" => "VARCHAR(255)",
           "expires" => "TIMESTAMP NOT NULL",
           "scope" => "VARCHAR(4000)"
         ),
         "keys" => array(
           "primary" => array(
             "" => array("refresh_token")
+          )
+        ),
+        "attr" => "ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 ROW_FORMAT=DYNAMIC"
+      ),
+      // OAuth2 clients of the MCP server (mcp-mailcow), registered via /oauth/register (Mailcow\Mcp)
+      "mcp_clients" => array(
+        "cols" => array(
+          "client_id" => "VARCHAR(80) NOT NULL",
+          "client_name" => "VARCHAR(255) NOT NULL DEFAULT ''",
+          "token_endpoint_auth_method" => "VARCHAR(32) NOT NULL DEFAULT 'client_secret_basic'",
+          "permanent" => "TINYINT(1) NOT NULL DEFAULT '0'",
+          "remote_block" => "VARCHAR(50) DEFAULT NULL",
+          "created" => "DATETIME(0) NOT NULL DEFAULT NOW(0)"
+        ),
+        "keys" => array(
+          "primary" => array(
+            "" => array("client_id")
+          ),
+          "key" => array(
+            "remote_block" => array("remote_block", "created")
+          ),
+          "fkey" => array(
+            "fk_mcp_clients_oauth_client" => array(
+              "col" => "client_id",
+              "ref" => "oauth_clients.client_id",
+              "delete" => "CASCADE",
+              "update" => "NO ACTION"
+            )
+          )
+        ),
+        "attr" => "ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 ROW_FORMAT=DYNAMIC"
+      ),
+      // What a mailbox permitted an MCP agent on the consent page beyond reading: change mail, send mail.
+      // No row: read only. Checked by mailcowauth.php (SMTP login of mcp-mailcow) and by mcp-mailcow (tools).
+      "mcp_grants" => array(
+        "cols" => array(
+          "username" => "VARCHAR(255) NOT NULL",
+          "client_id" => "VARCHAR(80) NOT NULL",
+          "can_modify" => "TINYINT(1) NOT NULL DEFAULT '0'",
+          "can_send" => "TINYINT(1) NOT NULL DEFAULT '0'",
+          "modified" => "DATETIME(0) NOT NULL DEFAULT NOW(0) ON UPDATE NOW(0)"
+        ),
+        "keys" => array(
+          "primary" => array(
+            "" => array("username", "client_id")
+          ),
+          "fkey" => array(
+            "fk_mcp_grants_mcp_client" => array(
+              "col" => "client_id",
+              "ref" => "mcp_clients.client_id",
+              "delete" => "CASCADE",
+              "update" => "NO ACTION"
+            )
+          )
+        ),
+        "attr" => "ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 ROW_FORMAT=DYNAMIC"
+      ),
+      // What MCP agents did: connect/disconnect (mailcow UI) and tool calls (mcp-mailcow), see Mailcow\Mcp
+      "mcp_audit_log" => array(
+        "cols" => array(
+          "id" => "BIGINT NOT NULL AUTO_INCREMENT",
+          "username" => "VARCHAR(255) NOT NULL",
+          "client_id" => "VARCHAR(80) DEFAULT NULL",
+          "client_name" => "VARCHAR(255) NOT NULL DEFAULT ''",
+          "event" => "ENUM('connect', 'disconnect', 'tool_call') NOT NULL",
+          "tool" => "VARCHAR(100) DEFAULT NULL",
+          "summary" => "TEXT NOT NULL",
+          "status" => "ENUM('success', 'error', 'denied') NOT NULL DEFAULT 'success'",
+          "remote_ip" => "VARCHAR(50) DEFAULT NULL",
+          "created" => "DATETIME(0) NOT NULL DEFAULT NOW(0)"
+        ),
+        "keys" => array(
+          "primary" => array(
+            "" => array("id")
+          ),
+          "key" => array(
+            "username_created" => array("username", "created"),
+            "created" => array("created")
           )
         ),
         "attr" => "ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 ROW_FORMAT=DYNAMIC"

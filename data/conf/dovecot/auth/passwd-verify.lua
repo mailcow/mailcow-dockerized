@@ -11,7 +11,9 @@ function auth_password_verify(request, password)
     real_rip = request.real_rip,
     -- address of the client, also for proxied connections
     client_ip = request.rip,
-    service = request.service
+    service = request.service,
+    -- port the client connected to on Dovecot, for the MCP port check of mailcowauth.php (0 for SMTP via Postfix)
+    local_port = request.real_lport
   }
   local req_json = json.encode(req)
   local res = {}
@@ -60,6 +62,17 @@ function auth_password_verify(request, password)
   end
 
   if response_json.success == true then
+    if response_json.acl then
+      -- Global ACL that takes rights away from this login only. Dovecot ignores a missing file: then nobody logs in
+      local acl_file = "/etc/dovecot/auth/" .. response_json.acl .. ".acl"
+      local file = io.open(acl_file)
+      if not file then
+        dovecot.i_info("Login refused, ACL file missing: " .. acl_file)
+        return dovecot.auth.PASSDB_RESULT_INTERNAL_FAILURE, "ACL file missing"
+      end
+      file:close()
+      return dovecot.auth.PASSDB_RESULT_OK, "userdb_acl=vfile:" .. acl_file
+    end
     return dovecot.auth.PASSDB_RESULT_OK, ""
   end
 

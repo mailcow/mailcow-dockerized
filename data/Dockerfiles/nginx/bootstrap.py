@@ -67,9 +67,12 @@ def prepare_template_vars():
 
   template_vars = {
     'IPV4_NETWORK': ipv4_network,
+    'IPV6_NETWORK': os.getenv("IPV6_NETWORK", "fd4d:6169:6c63:6f77::/64"),
     'TRUSTED_PROXIES': [item.strip() for item in trusted_proxies.split(",") if item.strip()],
     'SKIP_RSPAMD': os.getenv("SKIP_RSPAMD", "n").lower() in ("y", "yes"),
     'SKIP_SOGO': os.getenv("SKIP_SOGO", "n").lower() in ("y", "yes"),
+    # The MCP server is opt-in: anything but n means skipped
+    'SKIP_MCP': os.getenv("SKIP_MCP", "").strip().lower() not in ("n", "no"),
     'NGINX_USE_PROXY_PROTOCOL': os.getenv("NGINX_USE_PROXY_PROTOCOL", "n").lower() in ("y", "yes"),
     'MAILCOW_HOSTNAME': os.getenv("MAILCOW_HOSTNAME", ""),
     'ADDITIONAL_SERVER_NAMES': [item.strip() for item in additional_server_names.split(",") if item.strip()],

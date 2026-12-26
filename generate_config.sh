@@ -202,7 +202,7 @@ REDISPASS=${MAILCOW_REDISPASS:-$(LC_ALL=C </dev/urandom tr -dc A-Za-z0-9 2> /dev
 # Might be important: This will also change the binding within the container.
 # If you use a proxy within Docker, point it to the ports you set below.
 # Do _not_ use IP:PORT in HTTP(S)_BIND or HTTP(S)_PORT
-# IMPORTANT: Do not use port 8081, 9081, 9082 or 65510!
+# IMPORTANT: Do not use port 8081, 9081, 9082, 9083, 11993 or 65510!
 # Example: HTTP_BIND=1.2.3.4
 # For IPv4 leave it as it is: HTTP_BIND= & HTTPS_PORT=
 # For IPv6 see https://docs.mailcow.email/post_installation/firststeps-ip_bindings/
@@ -339,6 +339,25 @@ SKIP_OLEFY=n
 
 # Skip SOGo: Will disable SOGo integration and therefore webmail, DAV protocols and ActiveSync support (experimental, unsupported, not fully implemented) - y/n
 SKIP_SOGO=n
+
+# Skip the MCP server (mcp-mailcow): lets AI agents such as Claude work with mailboxes - y/n
+# Mailbox users connect an agent with the URL https://MAILCOW_HOSTNAME/mcp and log in with their mailbox.
+# Users see their agents and an audit log under "AI agents".
+SKIP_MCP=y
+
+# Days to keep the MCP audit log (tool calls of AI agents)
+MCP_AUDIT_RETENTION_DAYS=90
+
+# Admins and domain admins logged in as a mailbox may not connect AI agents to it (consent page) - y/n
+MCP_DENY_IMPERSONATED_CONSENT=n
+
+# Hosts AI agents may return to after login, comma separated (e.g. claude.ai,chatgpt.com; localhost covers
+# local agents on any port). Empty: every agent may register.
+#MCP_ALLOWED_REDIRECT_HOSTS=claude.ai
+
+# Public base URL of mailcow for the MCP server and its OAuth metadata, when it differs from
+# https://MAILCOW_HOSTNAME[:HTTPS_PORT] (e.g. behind a reverse proxy). No trailing slash.
+#MCP_BASE_URL=https://mail.example.org
 
 # Skip FTS (Fulltext Search) for Dovecot on low-memory, low-threaded systems or if you simply want to disable it.
 # Dovecot inside mailcow use Flatcurve as FTS Backend.

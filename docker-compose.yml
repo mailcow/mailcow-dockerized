@@ -1,5 +1,5 @@
 # Version of the database schema
-x-db-version: &db_version DB_VERSION=16122026_1435
+x-db-version: &db_version DB_VERSION=26122026_1800
 
 services:
 
@@ -127,6 +127,8 @@ services:
       volumes:
         - ./data/hooks/phpfpm:/hooks:Z
         - ./data/web:/web:z
+        # internal endpoint of mcp-mailcow (nginx port 9083)
+        - ./data/conf/phpfpm/mcp-internal:/mcp-internal:ro,z
         - ./data/conf/rspamd/dynmaps:/dynmaps:ro,z
         - ./data/conf/rspamd/custom/:/rspamd_custom_maps:z
         - ./data/conf/dovecot/auth/mailcowauth.php:/mailcowauth/mailcowauth.php:z
@@ -182,6 +184,12 @@ services:
         - SKIP_CLAMD=${SKIP_CLAMD:-n}
         - SKIP_OLEFY=${SKIP_OLEFY:-n}
         - SKIP_SOGO=${SKIP_SOGO:-n}
+        - SKIP_MCP=${SKIP_MCP:-y}
+        - MCP_BASE_URL=${MCP_BASE_URL:-}
+        - MCP_DENY_IMPERSONATED_CONSENT=${MCP_DENY_IMPERSONATED_CONSENT:-n}
+        - MCP_ALLOWED_REDIRECT_HOSTS=${MCP_ALLOWED_REDIRECT_HOSTS:-}
+        - MCP_AUDIT_RETENTION_DAYS=${MCP_AUDIT_RETENTION_DAYS:-90}
+        - HTTPS_PORT=${HTTPS_PORT:-443}
         - ALLOW_ADMIN_EMAIL_LOGIN=${ALLOW_ADMIN_EMAIL_LOGIN:-n}
         - MASTER=${MASTER:-y}
         - DEV_MODE=${DEV_MODE:-n}
@@ -201,6 +209,8 @@ services:
         ofelia.job-exec.phpfpm_imapsync_oauth_refresh.schedule: "0 * * * * *"
         ofelia.job-exec.phpfpm_imapsync_oauth_refresh.no-overlap: "true"
         ofelia.job-exec.phpfpm_imapsync_oauth_refresh.command: "/bin/bash -c \"[[ $${MASTER} == y ]] && php /crons/imapsync-oauth-refresh.php || exit 0\""
+        ofelia.job-exec.phpfpm_mcp_audit_prune.schedule: "0 0 0 * * *"
+        ofelia.job-exec.phpfpm_mcp_audit_prune.command: "/bin/bash -c \"[[ $${MASTER} == y ]] && php /crons/mcp-audit-prune.php || exit 0\""
       networks:
         mailcow-network:
           aliases:
@@ -428,7 +438,7 @@ services:
         - php-fpm-mailcow
         - sogo-mailcow
         - rspamd-mailcow
-      image: ghcr.io/mailcow/nginx:1.30.9-1
+      image: ghcr.io/mailcow/nginx:1.30.9-2
       dns:
         - ${IPV4_NETWORK:-172.22.1}.254
       environment:
@@ -439,6 +449,7 @@ services:
         - TZ=${TZ}
         - SKIP_SOGO=${SKIP_SOGO:-n}
         - SKIP_RSPAMD=${SKIP_RSPAMD:-n}
+        - SKIP_MCP=${SKIP_MCP:-y}
         - ENABLE_IPV6=${ENABLE_IPV6:-true}
         - HTTP_REDIRECT=${HTTP_REDIRECT:-n}
         - PHPFPMHOST=${PHPFPMHOST:-}
@@ -446,6 +457,7 @@ services:
         - RSPAMDHOST=${RSPAMDHOST:-}
         - REDISHOST=${REDISHOST:-}
         - IPV4_NETWORK=${IPV4_NETWORK:-172.22.1}
+        - IPV6_NETWORK=${IPV6_NETWORK:-fd4d:6169:6c63:6f77::/64}
         - NGINX_USE_PROXY_PROTOCOL=${NGINX_USE_PROXY_PROTOCOL:-n}
         - TRUSTED_PROXIES=${TRUSTED_PROXIES:-}
         - NGINX_MAX_BODY_SIZE=${NGINX_MAX_BODY_SIZE:-128m}
@@ -466,6 +478,10 @@ services:
       restart: always
       networks:
         mailcow-network:
+          aliases:
+            - nginx
+        # The only way in and out for mcp-mailcow
+        mcp-network:
           aliases:
             - nginx
 
@@ -654,6 +670,33 @@ services:
           aliases:
             - olefy
 
+    mcp-mailcow:
+      image: ghcr.io/mailcow/mcp:1.00
+      depends_on:
+        - nginx-mailcow
+      restart: always
+      # No credentials and no database access: for each tool call mcp-mailcow exchanges the caller's MCP access token
+      # at mailcow (internal endpoint) for a short-lived mail login of that mailbox, and logs in to Dovecot and Postfix
+      # as the user with it. It sits on its own internal network with nginx only, which forwards IMAPS and SMTP
+      # port 592 for it (stream block in nginx.conf.j2). No other mailcow container is on that network.
+      environment:
+        - TZ=${TZ}
+        - SKIP_MCP=${SKIP_MCP:-y}
+        - MCP_BASE_URL=${MCP_BASE_URL:-}
+        - MAILCOW_HOSTNAME=${MAILCOW_HOSTNAME}
+        - HTTPS_PORT=${HTTPS_PORT:-443}
+      read_only: true
+      tmpfs:
+        - /tmp
+      cap_drop:
+        - ALL
+      security_opt:
+        - no-new-privileges:true
+      mem_limit: 768m
+      pids_limit: 128
+      networks:
+        - mcp-network
+
     ofelia-mailcow:
       image: mcuadros/ofelia:latest
       restart: always
@@ -686,6 +729,13 @@ networks:
       config:
         - subnet: ${IPV4_NETWORK:-172.22.1}.0/24
         - subnet: ${IPV6_NETWORK:-fd4d:6169:6c63:6f77::/64}
+  # mcp-mailcow and nginx-mailcow only, no route to the internet or to other containers
+  mcp-network:
+    driver: bridge
+    internal: true
+    driver_opts:
+      com.docker.network.bridge.name: br-mailcow-mcp
+    enable_ipv6: false
 
 volumes:
   vmail-vol-1:

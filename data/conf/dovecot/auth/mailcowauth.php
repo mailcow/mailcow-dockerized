@@ -68,12 +68,35 @@ require_once 'functions.acl.inc.php';
 
 
 $isSOGoRequest = $post['real_rip'] == getenv('IPV4_NETWORK') . '.248';
+// mcp-mailcow logs in as the mailbox user with a short-lived mail login it got in exchange for the user's MCP access
+// token (Mailcow\Mcp\Service\TokenService), never with a password or the access token itself. It comes in through its
+// own doors only: Dovecot's MCP port and Postfix port 592. Mail logins work there and nowhere else.
+$mcpService = \Mailcow\Mcp\McpModule::mailLoginService((string)($post['service'] ?? ''), (string)($post['local_port'] ?? ''));
+$isMcpRequest = $mcpService !== null;
 // real_rip is the address that connected to Dovecot (for proxied connections the proxy), client_ip the client (for logs)
 $client_ip = filter_var($post['client_ip'] ?? '', FILTER_VALIDATE_IP) ? $post['client_ip'] : $post['real_rip'];
 $result = false;
 // set when the password is right, but the account does not allow this login
 $denied = false;
-if ($isSOGoRequest) {
+if ($isMcpRequest) {
+  $service = 'MCP-' . strtoupper($mcpService);
+  // The login must belong to exactly this mailbox; SMTP also needs "send mail" permitted on the consent page
+  $mcpGrant = \Mailcow\Mcp\McpModule::isEnabled(getenv()) && is_string($post['password']) && is_string($post['username'])
+    ? \Mailcow\Mcp\McpModule::tokenService($pdo, $redis)->mailLogin($post['username'], $post['password'], $mcpService) : null;
+  $result = $mcpGrant !== null;
+  if ($result) {
+    // Without "change mail" permitted Dovecot itself makes the login read-only (passwd-verify.lua)
+    if ($mcpGrant->dovecotAcl() !== null) {
+      $return['acl'] = $mcpGrant->dovecotAcl();
+    }
+    error_log('MAILCOWAUTH: MCP mail login for user ' . $post['username'] . " with service " . $service);
+  } else {
+    // No password logins on the MCP doors and no fail2ban event for nginx, which forwards them: a refused login is
+    // not a guessed password
+    $denied = true;
+  }
+}
+elseif ($isSOGoRequest) {
   // This is a SOGo Auth request. First check for SSO password.
   $sogo_sso_pass = file_get_contents("/etc/sogo-sso/sogo-sso.pass");
   if ($sogo_sso_pass === $post['password']){
@@ -82,7 +105,7 @@ if ($isSOGoRequest) {
     $result = true;
   }
 }
-if ($result === false){
+if ($result === false && !$isMcpRequest){
   // If it's a SOGo Request, don't check for protocol access
   if ($isSOGoRequest) {
     $service = 'SOGO';
@@ -101,7 +124,7 @@ if ($result === false){
     set_sasl_log($post['username'], $client_ip, $service);
   }
 }
-if ($result === false){
+if ($result === false && !$isMcpRequest){
   // Init Identity Provider
   $iam_provider = identity_provider('init');
   $iam_settings = identity_provider('get');

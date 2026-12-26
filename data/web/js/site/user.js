@@ -390,6 +390,98 @@ jQuery(function($){
       ]
     });
   }
+  function draw_mcp_agent_table() {
+    if ($.fn.DataTable.isDataTable('#mcp_agent_table') ) {
+      $('#mcp_agent_table').DataTable().columns.adjust().responsive.recalc();
+      return;
+    }
+    $('#mcp_agent_table').DataTable({
+      responsive: true,
+      processing: true,
+      serverSide: false,
+      stateSave: false,
+      paging: false,
+      searching: false,
+      info: false,
+      order: [[1, 'asc']],
+      language: lang_datatables,
+      ajax: {
+        type: "GET",
+        url: '/api/v1/get/mcp-agent/all',
+        dataSrc: function(data){
+          if (!Array.isArray(data)) return [];
+          $.each(data, function (i, item) {
+            item.name = escapeHtml(item.client_name || item.client_id);
+            item.hosts = $.map(item.redirect_hosts || [], function(host) { return '<code>' + escapeHtml(host) + '</code>'; }).join(' ');
+            item.connected = item.connected ? escapeHtml(item.connected) : '-';
+            item.last_used = item.last_used ? escapeHtml(item.last_used) : '-';
+            var perms = item.permissions || {};
+            item.perms = '<span class="badge bg-secondary">' + lang.mcp_perm_read + '</span>' +
+              (perms.modify ? ' <span class="badge bg-warning text-dark">' + lang.mcp_perm_modify + '</span>' : '') +
+              (perms.send ? ' <span class="badge bg-danger">' + lang.mcp_perm_send + '</span>' : '');
+            item.action = '<a href="#" data-action="delete_selected" data-id="single-mcp-agent" data-api-url="delete/mcp-agent" data-item="' +
+              encodeURIComponent(item.client_id) + '" class="btn btn-xs btn-danger"><i class="bi bi-plug"></i> ' + lang.mcp_disconnect + '</a>';
+          });
+          return data;
+        }
+      },
+      columns: [
+        { title: '', data: null, searchable: false, orderable: false, defaultContent: '' },
+        { title: lang.mcp_agent, data: 'name', defaultContent: '' },
+        { title: lang.mcp_agent_returns_to, data: 'hosts', defaultContent: '' },
+        { title: lang.mcp_permissions, data: 'perms', defaultContent: '' },
+        { title: lang.mcp_connected, data: 'connected', defaultContent: '' },
+        { title: lang.mcp_last_used, data: 'last_used', defaultContent: '' },
+        { title: lang.action, data: 'action', className: 'dt-sm-head-hidden dt-text-right', orderable: false, defaultContent: '' }
+      ]
+    });
+  }
+  function draw_mcp_audit_table() {
+    if ($.fn.DataTable.isDataTable('#mcp_audit_table') ) {
+      $('#mcp_audit_table').DataTable().columns.adjust().responsive.recalc();
+      return;
+    }
+    var events = {connect: lang.mcp_event_connect, disconnect: lang.mcp_event_disconnect, tool_call: lang.mcp_event_tool_call};
+    var badges = {success: 'bg-success', error: 'bg-warning', denied: 'bg-danger'};
+    $('#mcp_audit_table').DataTable({
+      responsive: true,
+      processing: true,
+      serverSide: false,
+      stateSave: true,
+      pageLength: pagination_size,
+      order: [[1, 'desc']],
+      dom: "<'row'<'col-sm-12 col-md-6'f><'col-sm-12 col-md-6'l>>" +
+           "tr" +
+           "<'row'<'col-sm-12 col-md-5'i><'col-sm-12 col-md-7'p>>",
+      language: lang_datatables,
+      ajax: {
+        type: "GET",
+        url: '/api/v1/get/mcp-audit/all',
+        dataSrc: function(data){
+          if (!Array.isArray(data)) return [];
+          $.each(data, function (i, item) {
+            item.agent = escapeHtml(item.client_name || item.client_id || '-');
+            item.event_text = escapeHtml(events[item.event] || item.event);
+            item.tool = item.tool ? '<code>' + escapeHtml(item.tool) + '</code>' : '';
+            item.summary = escapeHtml(item.summary || '');
+            item.status_badge = '<span class="badge ' + (badges[item.status] || 'bg-secondary') + '">' + escapeHtml(item.status) + '</span>';
+            item.remote_ip = escapeHtml(item.remote_ip || '');
+          });
+          return data;
+        }
+      },
+      columns: [
+        { title: '', data: null, searchable: false, orderable: false, defaultContent: '' },
+        { title: lang.mcp_time, data: 'created', defaultContent: '' },
+        { title: lang.mcp_agent, data: 'agent', defaultContent: '' },
+        { title: lang.mcp_event, data: 'event_text', defaultContent: '' },
+        { title: lang.mcp_tool, data: 'tool', defaultContent: '' },
+        { title: lang.mcp_details, data: 'summary', defaultContent: '' },
+        { title: lang.mcp_status, data: 'status_badge', defaultContent: '' },
+        { title: lang.mcp_ip, data: 'remote_ip', defaultContent: '', responsivePriority: 100 }
+      ]
+    });
+  }
   function draw_app_passwd_table() {
     // just recalc width if instance already exists
     if ($.fn.DataTable.isDataTable('#app_passwd_table') ) {
@@ -681,5 +773,7 @@ jQuery(function($){
   onVisible("[id^=sync_job_table]", () => draw_sync_job_table());
   onVisible("[id^=imapsync_source_table]", () => mailcowImapsync.drawSourceTable(acl_data.syncjobs === 1));
   onVisible("[id^=app_passwd_table]", () => draw_app_passwd_table());
+  onVisible("[id^=mcp_agent_table]", () => draw_mcp_agent_table());
+  onVisible("[id^=mcp_audit_table]", () => draw_mcp_audit_table());
   onVisible("[id^=recent-logins]", () => last_logins('get'));
 });

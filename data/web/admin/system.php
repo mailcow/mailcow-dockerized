@@ -91,6 +91,8 @@ $mbox_templates = mailbox('get', 'mailbox_templates');
 
 $template = 'admin.twig';
 $template_data = [
+  'mcp_enabled' => \Mailcow\Mcp\McpModule::isEnabled(getenv()),
+  'mcp_url' => \Mailcow\Mcp\Service\MetadataService::issuerFromEnv(getenv()) . '/mcp',
   'tfa_data' => $tfa_data,
   'tfa_id' => @$_SESSION['tfa_id'],
   'fido2_cid' => @$_SESSION['fido2_cid'],
