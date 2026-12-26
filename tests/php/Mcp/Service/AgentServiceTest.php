@@ -84,9 +84,28 @@ class AgentServiceTest extends TestCase
         });
         $dovecot = $this->createMock(DovecotService::class);
         $dovecot->expects($this->once())->method('flushAuthCache')->with($users);
-        $removed = (new AgentService($this->clients, $this->audit, FakeContext::admin(), $dovecot))->remove('mcp-abc');
+        $removed = (new AgentService($this->clients, $this->audit, FakeContext::admin(), $dovecot))->disconnectAll('mcp-abc', true);
         $this->assertSame('Claude', $removed->clientName);
         $this->assertSame([['disconnect', 'a@example.org', 'Claude'], ['disconnect', 'b@example.org', 'Claude']], $logged);
+    }
+
+    public function testAnAdminEndsAllSessionsOfAnAgentButKeepsIt(): void
+    {
+        $this->clients->method('find')->willReturn(self::client());
+        $this->clients->method('usersOf')->willReturn(['a@example.org']);
+        $this->clients->expects($this->once())->method('revokeAll')->with('mcp-abc');
+        $this->clients->expects($this->never())->method('delete');
+        $this->audit->expects($this->once())->method('add')->with($this->callback(fn(AuditEntry $e): bool =>
+            $e->event === 'disconnect' && $e->username === 'a@example.org'));
+        $this->service(FakeContext::admin())->disconnectAll('mcp-abc');
+    }
+
+    public function testTheLogNamesTheAdminWhoPermittedAnAgentAsTheUser(): void
+    {
+        $this->clients->method('find')->willReturn(self::client());
+        $this->audit->expects($this->once())->method('add')->with($this->callback(fn(AuditEntry $e): bool =>
+            $e->username === 'user@example.org' && str_ends_with($e->summary, ', by admin, logged in as this mailbox')));
+        $this->service(FakeContext::user())->recordConnect('mcp-abc', new Grant(), 'https://claude.ai/cb', 'admin');
     }
 
     public function testOnlyAdminsWithWriteAccessRemoveAgents(): void
@@ -94,7 +113,7 @@ class AgentServiceTest extends TestCase
         $this->clients->expects($this->never())->method('delete');
         foreach ([FakeContext::user(), FakeContext::domainAdmin(), new Context('admin', 'API', [], false, 'ro')] as $context) {
             try {
-                $this->service($context)->remove('mcp-abc');
+                $this->service($context)->disconnectAll('mcp-abc', true);
                 $this->fail('AccessDenied expected');
             } catch (AccessDenied) {
                 $this->addToAssertionCount(1);

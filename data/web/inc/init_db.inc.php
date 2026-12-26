@@ -1585,7 +1585,7 @@ function init_db_schema()
           "redirect_uri" => "VARCHAR(2000)",
           "grant_types" => "VARCHAR(80)",
           "scope" => "VARCHAR(4000)",
-          "user_id" => "VARCHAR(80)"
+          "user_id" => "VARCHAR(255)"
         ),
         "keys" => array(
           "primary" => array(
@@ -1601,7 +1601,7 @@ function init_db_schema()
         "cols" => array(
           "access_token" => "VARCHAR(40) NOT NULL",
           "client_id" => "VARCHAR(80) NOT NULL",
-          "user_id" => "VARCHAR(80)",
+          "user_id" => "VARCHAR(255)",
           "expires" => "TIMESTAMP NOT NULL",
           "scope" => "VARCHAR(4000)"
         ),
@@ -1619,7 +1619,7 @@ function init_db_schema()
         "cols" => array(
           "authorization_code" => "VARCHAR(40) NOT NULL",
           "client_id" => "VARCHAR(80) NOT NULL",
-          "user_id" => "VARCHAR(80)",
+          "user_id" => "VARCHAR(255)",
           "redirect_uri" => "VARCHAR(2000)",
           "expires" => "TIMESTAMP NOT NULL",
           "scope" => "VARCHAR(4000)",
@@ -1638,7 +1638,7 @@ function init_db_schema()
         "cols" => array(
           "refresh_token" => "VARCHAR(40) NOT NULL",
           "client_id" => "VARCHAR(80) NOT NULL",
-          "user_id" => "VARCHAR(80)",
+          "user_id" => "VARCHAR(255)",
           "expires" => "TIMESTAMP NOT NULL",
           "scope" => "VARCHAR(4000)"
         ),

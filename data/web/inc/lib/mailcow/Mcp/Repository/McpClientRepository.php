@@ -21,6 +21,9 @@ class McpClientRepository extends Repository
             WHERE `t`.`client_id` = `m`.`client_id` AND `t`.`expires` > NOW()) AS `active_users`
         FROM `mcp_clients` `m` JOIN `oauth_clients` `o` ON `o`.`client_id` = `m`.`client_id`";
 
+    /** What an agent holds, the grants first: see whileConnected() */
+    private const SESSIONS = ['mcp_grants', 'oauth_access_tokens', 'oauth_refresh_tokens', 'oauth_authorization_codes'];
+
     /** @return McpClient[] newest first */
     public function all(): array
     {
@@ -107,12 +110,23 @@ class McpClientRepository extends Repository
             ['client_id' => $clientId])->fetchAll(PDO::FETCH_COLUMN);
     }
 
-    /** Deletes the client with all its codes and tokens: every session of the client ends at once */
+    /** Deletes all codes, tokens and permissions of the client: every session of the client ends at once */
+    public function revokeAll(string $clientId): void
+    {
+        $this->deleteFrom(self::SESSIONS, $clientId);
+    }
+
+    /** Deletes the client itself too */
     public function delete(string $clientId): void
     {
-        $this->transaction(function () use ($clientId): void {
-            // The grants first, see whileConnected()
-            foreach (['mcp_grants', 'oauth_access_tokens', 'oauth_refresh_tokens', 'oauth_authorization_codes', 'oauth_clients'] as $table) {
+        $this->deleteFrom([...self::SESSIONS, 'oauth_clients'], $clientId);
+    }
+
+    /** @param string[] $tables */
+    private function deleteFrom(array $tables, string $clientId): void
+    {
+        $this->transaction(function () use ($tables, $clientId): void {
+            foreach ($tables as $table) {
                 $this->query("DELETE FROM `$table` WHERE `client_id` = :client_id", ['client_id' => $clientId]);
             }
         });

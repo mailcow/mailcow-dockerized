@@ -3,12 +3,12 @@
 from __future__ import annotations
 
 import os
-import re
 from dataclasses import dataclass
 
 
-def _yes(value: str | None) -> bool:
-    return bool(re.fullmatch(r"([yY][eE][sS]|[yY])+", (value or "").strip()))
+def is_enabled(skip_mcp: str | None) -> bool:
+    """The MCP server is opt-in: it runs only with SKIP_MCP=n. PHP (McpModule) and nginx (bootstrap.py) decide the same."""
+    return (skip_mcp or "").strip().lower() in ("n", "no")
 
 
 def base_url_from_env(env: dict[str, str]) -> str:
@@ -46,7 +46,6 @@ class Config:
     def from_env(env: dict[str, str] | None = None) -> "Config":
         env = dict(os.environ if env is None else env)
         return Config(
-            # SKIP_MCP unset means skipped: the MCP server is opt-in
-            enabled=not _yes(env.get("SKIP_MCP", "y")),
+            enabled=is_enabled(env.get("SKIP_MCP")),
             base_url=base_url_from_env(env),
         )

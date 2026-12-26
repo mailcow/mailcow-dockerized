@@ -43,7 +43,7 @@ class McpApiController
     {
         return $this->handle('delete', 'client', ['client_id' => $items], function (array $log) use ($items): bool {
             $this->agents->requireAdmin();
-            return $this->batch($items, $log, fn(string $id): array => ['mcp_client_removed', self::label($this->agents->remove($id))]);
+            return $this->batch($items, $log, fn(string $id): array => ['mcp_client_removed', self::label($this->agents->disconnectAll($id, true))]);
         });
     }
 

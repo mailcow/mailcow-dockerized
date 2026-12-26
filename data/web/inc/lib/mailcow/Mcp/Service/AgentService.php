@@ -51,19 +51,19 @@ class AgentService
     }
 
     /**
-     * An admin deletes the client: disconnect() for all its mailboxes.
+     * An admin ends the sessions of an agent for all mailboxes, or deletes it: disconnect() for all its mailboxes.
      *
      * @throws UserError access_denied, mcp_client_unknown
      */
-    public function remove(string $clientId): McpClient
+    public function disconnectAll(string $clientId, bool $delete = false): McpClient
     {
         $this->requireAdmin();
         $client = $this->clients->find($clientId) ?? throw new UserError('mcp_client_unknown', [$clientId]);
         $users = $this->clients->usersOf($clientId);
-        $this->clients->delete($clientId);
+        $delete ? $this->clients->delete($clientId) : $this->clients->revokeAll($clientId);
         $this->flushAuthCache($users);
         foreach ($users as $username) {
-            $this->log($client, AuditEntry::EVENT_DISCONNECT, 'Deleted by an admin', $username);
+            $this->log($client, AuditEntry::EVENT_DISCONNECT, $delete ? 'Deleted by an admin' : 'Disconnected by an admin', $username);
         }
         return $client;
     }
@@ -78,9 +78,9 @@ class AgentService
      * Called after the mailbox user permitted a client on the consent page: stores what the agent may do beyond
      * reading (replacing an earlier choice) and logs it. From now on the client is kept until an admin deletes it.
      * Does nothing for other OAuth2 apps. Like disconnect(), it drops the mailbox from Dovecot's auth cache, so that a
-     * cached SMTP mail login ends when "send mail" is unticked.
+     * cached SMTP mail login ends when "send mail" is unticked. $impersonatedBy is the admin who is logged in as the user.
      */
-    public function recordConnect(string $clientId, Grant $grant, string $redirectUri): void
+    public function recordConnect(string $clientId, Grant $grant, string $redirectUri, ?string $impersonatedBy = null): void
     {
         $client = $this->clients->find($clientId);
         if ($client === null || !$this->isMailboxUser()) {
@@ -89,7 +89,8 @@ class AgentService
         $this->clients->connect($clientId, (string)$this->context->username, $grant);
         $this->flushAuthCache([(string)$this->context->username]);
         $this->log($client, AuditEntry::EVENT_CONNECT, 'Permitted on the consent page: ' . $grant->describe() .
-            ' (redirect to ' . McpClient::returnsTo($redirectUri) . ')');
+            ' (redirect to ' . McpClient::returnsTo($redirectUri) . ')' .
+            ($impersonatedBy === null ? '' : ", by $impersonatedBy, logged in as this mailbox"));
     }
 
     /** Hook of the mailbox rename: agents stay with neither name, the user connects them again */

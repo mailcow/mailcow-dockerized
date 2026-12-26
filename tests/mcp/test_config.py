@@ -3,8 +3,10 @@ from mailcow_mcp.config import Config, base_url_from_env
 
 def test_opt_in():
     assert not Config.from_env({}).enabled
-    assert not Config.from_env({"SKIP_MCP": "y"}).enabled
-    assert Config.from_env({"SKIP_MCP": "n"}).enabled
+    for value in ("y", "Y ", "yy", "true", "1", ""):
+        assert not Config.from_env({"SKIP_MCP": value}).enabled
+    for value in ("n", "No", "n "):
+        assert Config.from_env({"SKIP_MCP": value}).enabled
 
 
 def test_base_url_matches_the_php_issuer():
