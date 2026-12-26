@@ -121,6 +121,10 @@ smtp_tls_protocols = >=TLSv1.2
 lmtp_tls_protocols = >=TLSv1.2
 smtpd_tls_protocols = >=TLSv1.2
 
+# Default list of Postfix 3.10 plus the post-quantum hybrid X25519MLKEM768, which is a default since Postfix 3.11.
+# X25519 stays first to keep the initial ClientHello small, a server that prefers the hybrid will request it.
+tls_eecdh_auto_curves = X25519 X25519MLKEM768 X448 prime256v1 secp384r1 secp521r1
+
 smtpd_tls_security_level = may
 tls_preempt_cipherlist = yes
 tls_ssl_options = NO_COMPRESSION, NO_RENEGOTIATION
