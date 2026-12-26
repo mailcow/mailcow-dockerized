@@ -159,6 +159,8 @@ function app_passwd($_action, $_data = null) {
           ':active' => $active,
           ':id' => $id
         ));
+        // Dovecot would accept the old app password until auth_cache_ttl is over
+        \Mailcow\Dovecot\DovecotModule::create()->dovecot->flushAuthCache(array($is_now['mailbox']));
         $_SESSION['return'][] = array(
           'type' => 'success',
           'log' => array(__FUNCTION__, $_action, $_data_log),
@@ -190,6 +192,8 @@ function app_passwd($_action, $_data = null) {
         }
         $stmt = $pdo->prepare("DELETE FROM `app_passwd` WHERE `id`= :id");
         $stmt->execute(array(':id' => $id));
+        // Dovecot would accept the old app password until auth_cache_ttl is over
+        \Mailcow\Dovecot\DovecotModule::create()->dovecot->flushAuthCache(array($mailbox));
         $_SESSION['return'][] = array(
           'type' => 'success',
           'log' => array(__FUNCTION__, $_action, $_data_log),

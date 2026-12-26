@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Mailcow\Tests\Identity\Service;
 
+use Mailcow\Dovecot\Service\DovecotService;
 use Mailcow\Identity\Directory\Directory;
 use Mailcow\Identity\Directory\DirectoryException;
 use Mailcow\Identity\Legacy\LegacyAccounts;
@@ -31,6 +32,7 @@ class SyncServiceTest extends TestCase
     private TemplateService&MockObject $templates;
     private LegacyAccounts&MockObject $legacy;
     private SogoService&MockObject $sogo;
+    private DovecotService&MockObject $dovecot;
     private array $finished = [];
 
     protected function setUp(): void
@@ -51,6 +53,7 @@ class SyncServiceTest extends TestCase
         $this->templates->method('effective')->willReturn([]);
         $this->legacy = $this->createMock(LegacyAccounts::class);
         $this->sogo = $this->createMock(SogoService::class);
+        $this->dovecot = $this->createMock(DovecotService::class);
     }
 
     public function testRunAppliesThePlan(): void
@@ -60,6 +63,7 @@ class SyncServiceTest extends TestCase
         $this->repo->expects($this->once())->method('setActive')->with('a@example.org', 'keycloak', 2, true);
         $this->legacy->expects($this->once())->method('createMailbox')->with('new@example.org', 'New', 'keycloak', 'Default')->willReturn(null);
         $this->sogo->expects($this->once())->method('refreshStaticView')->with(['a@example.org']);
+        $this->dovecot->expects($this->once())->method('flushAuthCache')->with(['a@example.org']);
         $group = Group::fromRow(['id' => 4, 'name' => 'Sales']);
         $this->groups->method('findByIdpRef')->with('g1')->willReturn($group);
         $this->groups->expects($this->once())->method('syncGroupMembers')->with(4, ['b@example.org', 'new@example.org'])
@@ -101,6 +105,7 @@ class SyncServiceTest extends TestCase
         $this->repo->expects($this->never())->method('setActive');
         $this->legacy->expects($this->never())->method('createMailbox');
         $this->groups->expects($this->never())->method('syncGroupMembers');
+        $this->dovecot->expects($this->never())->method('flushAuthCache');
 
         $run = $this->service($this->listing())->execute(9, 'preview');
 
@@ -180,6 +185,6 @@ class SyncServiceTest extends TestCase
         }
         return new SyncService(Settings::fromArray($settings + ['authsource' => 'keycloak', 'offboarding' => 1, 'import_users' => 1,
             'group_sync' => 1, 'default_template' => 'Default']), fn(): Directory => $directory, $this->repo, $this->runs, new SyncPlanner(),
-            $this->groups, $this->templates, $this->legacy, $this->sogo);
+            $this->groups, $this->templates, $this->legacy, $this->sogo, $this->dovecot);
     }
 }

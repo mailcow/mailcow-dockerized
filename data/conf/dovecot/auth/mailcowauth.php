@@ -65,6 +65,7 @@ require_once 'sessions.inc.php';
 require_once 'functions.mailbox.inc.php';
 require_once 'functions.ratelimit.inc.php';
 require_once 'functions.acl.inc.php';
+require_once 'functions.docker.inc.php';
 
 
 $isSOGoRequest = $post['real_rip'] == getenv('IPV4_NETWORK') . '.248';

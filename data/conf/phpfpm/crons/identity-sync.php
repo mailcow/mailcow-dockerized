@@ -48,6 +48,7 @@ require_once __DIR__ . '/../web/inc/sessions.inc.php';
 require_once __DIR__ . '/../web/inc/functions.mailbox.inc.php';
 require_once __DIR__ . '/../web/inc/functions.ratelimit.inc.php';
 require_once __DIR__ . '/../web/inc/functions.acl.inc.php';
+require_once __DIR__ . '/../web/inc/functions.docker.inc.php';
 
 // The legacy mailbox functions run as admin
 $_SESSION['mailcow_cc_username'] = "admin";

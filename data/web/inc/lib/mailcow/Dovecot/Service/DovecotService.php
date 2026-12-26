@@ -33,7 +33,10 @@ class DovecotService
             'users' => array_values($usernames), 'unsubscribe' => $unsubscribe]));
     }
 
-    /** Drops the cached userdb results, so changed userdb fields apply at the next login instead of after auth_cache_ttl */
+    /**
+     * Drops the cached passdb and userdb results, so changed passwords, disabled mailboxes and changed userdb fields
+     * apply at the next login instead of after auth_cache_ttl
+     */
     public function flushAuthCache(array $usernames): void
     {
         if (!empty($usernames)) {
