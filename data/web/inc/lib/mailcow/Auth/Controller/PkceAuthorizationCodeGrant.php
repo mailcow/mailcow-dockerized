@@ -29,6 +29,12 @@ class PkceAuthorizationCodeGrant extends AuthorizationCode
 
     public function validateRequest(RequestInterface $request, ResponseInterface $response)
     {
+        // code_verifier[]=... is an array, which the parent would pass to preg_match()
+        $verifier = $request->request('code_verifier');
+        if ($verifier !== null && !is_string($verifier)) {
+            $response->setError(400, 'invalid_request', 'The PKCE code verifier parameter is invalid.');
+            return false;
+        }
         if (!parent::validateRequest($request, $response)) {
             $error = self::ERRORS[$response->getParameter('error')] ?? null;
             if ($error !== null) {
@@ -36,7 +42,7 @@ class PkceAuthorizationCodeGrant extends AuthorizationCode
             }
             return false;
         }
-        if (empty($this->authCode['code_challenge']) && $request->request('code_verifier') !== null) {
+        if (empty($this->authCode['code_challenge']) && $verifier !== null) {
             $response->setError(400, 'invalid_grant', 'The authorization code was issued without a PKCE code challenge');
             return false;
         }

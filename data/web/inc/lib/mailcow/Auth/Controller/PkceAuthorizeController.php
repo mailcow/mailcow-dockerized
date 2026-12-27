@@ -28,13 +28,13 @@ class PkceAuthorizeController extends AuthorizeController
     private ?string $codeChallenge = null;
     private ?string $codeChallengeMethod = null;
 
-    /** Replaces the default authorize controller of $server, with the same response types and config */
+    /** Replaces the default authorize controller of $server, with the same config but without the implicit grant */
     public static function forServer(Server $server, AuthorizationCodeInterface&ClientInterface $storage): static
     {
         return new static($storage, static::responseTypesOf($server, $storage), static::configOf($server), $server->getScopeUtil());
     }
 
-    /** The response types OAuth2\Server gives its default authorize controller (code only, no implicit grant) */
+    /** Codes only: PKCE does not protect the implicit grant, so configOf() leaves out allow_implicit */
     protected static function responseTypesOf(Server $server, AuthorizationCodeInterface $storage): array
     {
         return ['code' => new AuthorizationCode($storage, [
@@ -46,7 +46,7 @@ class PkceAuthorizeController extends AuthorizeController
     protected static function configOf(Server $server): array
     {
         $config = [];
-        foreach (['allow_implicit', 'enforce_state', 'require_exact_redirect_uri', 'enforce_pkce'] as $key) {
+        foreach (['enforce_state', 'require_exact_redirect_uri', 'enforce_pkce'] as $key) {
             if ($server->getConfig($key) !== null) {
                 $config[$key] = $server->getConfig($key);
             }
