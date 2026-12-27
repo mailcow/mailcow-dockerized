@@ -849,7 +849,7 @@ if (isset($_GET['query'])) {
           case "mcp-agent":
             switch ($object) {
               case "all":
-                process_get_return(\Mailcow\Mcp\McpModule::fromGlobals()->api->getAgents());
+                process_get_return(\Mailcow\Mcp\McpModule::fromGlobals()->api->getAgents(), false);
               break;
             }
           break;
@@ -857,7 +857,7 @@ if (isset($_GET['query'])) {
           case "mcp-audit":
             switch ($object) {
               default:
-                process_get_return(\Mailcow\Mcp\McpModule::fromGlobals()->api->getAuditLog($object));
+                process_get_return(\Mailcow\Mcp\McpModule::fromGlobals()->api->getAuditLog($object), false);
               break;
             }
           break;
@@ -865,7 +865,7 @@ if (isset($_GET['query'])) {
           case "mcp-client":
             switch ($object) {
               case "all":
-                process_get_return(\Mailcow\Mcp\McpModule::fromGlobals()->api->getClients());
+                process_get_return(\Mailcow\Mcp\McpModule::fromGlobals()->api->getClients(), false);
               break;
             }
           break;

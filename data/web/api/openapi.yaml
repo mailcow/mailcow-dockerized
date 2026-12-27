@@ -8268,7 +8268,7 @@ paths:
       summary: Get the MCP audit log of a mailbox
       description: >-
         The newest 1000 entries of the MCP audit log of one mailbox. Admins
-        only; a mailbox user gets the own entries for the own address, `{}`
+        only; a mailbox user gets the own entries for the own address, `[]`
         otherwise.
       operationId: getMcpAuditLogOfMailbox
       tags:
@@ -8298,7 +8298,7 @@ paths:
       description: >-
         All OAuth2 clients registered for the MCP server (dynamic client
         registration at `/oauth/register`), with the number of mailboxes that
-        hold a valid refresh token. Admins only, `{}` for others.
+        hold a valid refresh token. Admins only, `[]` for others.
       operationId: getMcpClients
       tags:
         - MCP
