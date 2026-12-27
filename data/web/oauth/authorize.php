@@ -6,7 +6,10 @@ if (!isset($_SESSION['mailcow_cc_role'])) {
   header('Location: /?oauth');
   exit;
 }
-// No access for apps before a required 2FA setup or password change is done
+// No access for apps before a required 2FA setup or password change is done, / returns here after it
+if (!empty($_SESSION['pending_tfa_setup']) || !empty($_SESSION['pending_pw_update'])) {
+  $_SESSION['oauth2_request'] = '/oauth/authorize?' . $_SERVER['QUERY_STRING'];
+}
 protect_route();
 
 $request = OAuth2\Request::createFromGlobals();
@@ -60,15 +63,8 @@ if (empty($_SESSION['mailcow_cc_username'])) {
   exit;
 }
 
-if ($consent_denied) {
-  // No code and no audit entry: the client gets access_denied
-  $oauth2_server->handleAuthorizeRequest($request, $response, false, $_SESSION['mailcow_cc_username']);
-  $response->send();
-  exit;
-}
-
 // print the authorization code if the user has authorized your client
-$is_authorized = ($_POST['authorized'] == '1');
+$is_authorized = ($_POST['authorized'] == '1' && $consent_denied === null);
 $oauth2_server->handleAuthorizeRequest($request, $response, $is_authorized, $_SESSION['mailcow_cc_username']);
 if ($is_authorized) {
   if ($mcp_client !== null && $response->getStatusCode() == 302) {
@@ -84,3 +80,6 @@ if ($is_authorized) {
   header('Location: ' . $response->getHttpHeader('Location'));
   exit;
 }
+// Denied: back to the app with error=access_denied and its state
+unset($_SESSION['oauth2_request']);
+$response->send();

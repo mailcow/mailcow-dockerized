@@ -54,7 +54,10 @@ if (isset($_SESSION['mailcow_cc_role'])) {
 		set_tfa($_POST);
 		// After TFA setup during forced enrollment
 		if ($had_pending_tfa_setup && empty($_SESSION['pending_tfa_setup'])) {
-			if ($_SESSION['mailcow_cc_role'] === 'admin') {
+			if (isset($_SESSION['oauth2_request'])) {
+				// An app waits for its authorization, index.php continues with it
+				header("Location: /");
+			} elseif ($_SESSION['mailcow_cc_role'] === 'admin') {
 				header("Location: /admin/dashboard");
 			} elseif ($_SESSION['mailcow_cc_role'] === 'domainadmin') {
 				header("Location: /domainadmin/mailbox");

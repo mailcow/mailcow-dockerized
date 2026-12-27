@@ -2,7 +2,8 @@
 require_once $_SERVER['DOCUMENT_ROOT'] . '/inc/prerequisites.inc.php';
 require_once $_SERVER['DOCUMENT_ROOT'] . '/inc/triggers.user.inc.php';
 
-if (isset($_SESSION['mailcow_cc_role']) && isset($_SESSION['oauth2_request'])) {
+if (isset($_SESSION['mailcow_cc_role']) && isset($_SESSION['oauth2_request']) &&
+    empty($_SESSION['pending_tfa_setup']) && empty($_SESSION['pending_pw_update'])) {
   $oauth2_request = $_SESSION['oauth2_request'];
   unset($_SESSION['oauth2_request']);
   header('Location: ' . $oauth2_request);

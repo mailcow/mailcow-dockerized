@@ -69,7 +69,11 @@ class McpAuthorizeControllerTest extends TestCase
             $response = new Response();
             $this->controller->handleAuthorizeRequest($request, $response, $permitted, 'user@example.org');
             $this->assertSame($uri, $this->controller->effectiveRedirectUri());
-            $this->assertStringStartsWith($uri . ($permitted ? '?code=' : '?'), (string)$response->getHttpHeader('Location'));
+            $location = (string)$response->getHttpHeader('Location');
+            $this->assertStringStartsWith($uri . ($permitted ? '?code=' : '?'), $location);
+            parse_str((string)substr($location, strlen($uri) + 1), $query);
+            $this->assertSame('xyz', $query['state']);
+            $this->assertSame($permitted ? null : 'access_denied', $query['error'] ?? null);
         }
     }
 
