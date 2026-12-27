@@ -111,8 +111,14 @@ def _attach(msg: EmailMessage, part: Message, number: int) -> str:
             return name
     else:
         content = part.get_payload(decode=True) or b""
-        name = _name(part) or f"attachment-{number}" + (".txt" if maintype == "text" else "")
-    charset = part.get_content_charset() if maintype == "text" else None
-    params = {"charset": charset} if charset and re.fullmatch(r"[a-z0-9_.:-]{1,40}", charset) else None
+        calendar = (maintype, subtype) == ("text", "calendar")
+        name = _name(part) or f"attachment-{number}" + (".ics" if calendar else ".txt" if maintype == "text" else "")
+    params = {}
+    if maintype == "text":
+        if (charset := part.get_content_charset()) and re.fullmatch(r"[a-z0-9_.:-]{1,40}", charset):
+            params["charset"] = charset
+        method = part.get_param("method")  # makes a calendar file an invitation, a cancellation, ... (RFC 6047)
+        if subtype == "calendar" and isinstance(method, str) and re.fullmatch(r"[A-Za-z]{1,20}", method):
+            params["method"] = method
     msg.add_attachment(content, maintype, subtype, filename=name, params=params)
     return name

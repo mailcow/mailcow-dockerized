@@ -115,6 +115,22 @@ def test_forward_of_a_message_without_text(monkeypatch):
     assert [p.get_content() for p in sent.iter_attachments()] == [b"%PDF-"] and result["attachments"] == ["attachment-1"]
 
 
+@pytest.mark.parametrize("params, sent_params, name", [
+    ("charset=utf-8; method=REQUEST", {"charset": "utf-8", "method": "REQUEST"}, "attachment-1.ics"),
+    ('method=CANCEL; name="invite.ics"', {"method": "CANCEL"}, "invite.ics"),
+    ('method="REQUEST; x=y"', {}, "attachment-1.ics"),
+    ("method*=utf-8''REQUEST", {}, "attachment-1.ics"),
+])
+def test_a_calendar_invitation_stays_one(monkeypatch, params, sent_params, name):
+    raw = (f"Content-Type: multipart/alternative; boundary=b\r\n\r\n--b\r\n\r\nMeeting\r\n--b\r\nContent-Type: text/calendar; {params}"
+           "\r\n\r\nBEGIN:VCALENDAR\r\nEND:VCALENDAR\r\n--b--").encode()
+    result, sent, _ = forward(monkeypatch, raw)
+    [part] = sent.iter_attachments()
+    assert part.get_content_type() == "text/calendar" and dict(part["Content-Type"].params) == sent_params
+    assert "BEGIN:VCALENDAR" in part.get_payload(decode=True).decode()
+    assert part.get_filename() == name and result["attachments"] == [name]
+
+
 def test_every_text_part_and_every_attachment_is_forwarded(monkeypatch):
     raw = (b"Content-Type: multipart/mixed; boundary=a\r\n\r\n--a\r\n\r\nfirst <b>\r\n--a\r\n"
            b"Content-Type: multipart/alternative; boundary=b\r\n\r\n--b\r\n\r\nold plain\r\n"
