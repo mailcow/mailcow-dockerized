@@ -352,14 +352,15 @@ class Mailbox:
                     conn.subscribe(self._name(new_name + old[len(folder):]))
                     conn.unsubscribe(self._name(old))
 
-    def delete_folder(self, folder: str, with_messages: bool = False) -> int:
-        """Deletes the folder, not its subfolders. Returns how many messages were deleted for good with it."""
+    def delete_folder(self, folder: str, permanent: bool = False) -> int:
+        """Deletes the folder for good, not its subfolders. Returns how many messages it had. IMAP cannot delete a folder
+        only if it is empty (mail may arrive after the count), so an empty one needs permanent too."""
         with self.imap() as conn:
             status = self._ok(conn.status(self._name(folder), "(MESSAGES)"), f"Opening folder {folder!r}")
             messages = int(re.search(rb"MESSAGES (\d+)", status[0])[1])
-            if messages and not with_messages:
-                raise MailboxError(f"{folder!r} has {messages} messages, which would be deleted for good. Move them first, or "
-                                   "confirm with the user and set with_messages")
+            if not permanent:
+                raise MailboxError(f"{folder!r} has {messages} messages. The folder and everything in it would be deleted for "
+                                   "good: move the messages first, or confirm with the user and set permanent")
             self._ok(conn.delete(self._name(folder)), f"Deleting folder {folder!r}")
             conn.unsubscribe(self._name(folder))
             return messages

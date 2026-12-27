@@ -138,22 +138,25 @@ def test_rename_folder_takes_the_subscriptions_along(mailbox, monkeypatch):
     assert calls == []
 
 
-def test_delete_folder_keeps_messages_unless_told_otherwise(mailbox, monkeypatch):
+def test_delete_folder_always_needs_permanent(mailbox, monkeypatch):
     conn, deleted, count = FakeImap([]), [], 2
     monkeypatch.setattr(mailbox, "imap", lambda: conn)
     conn.status = lambda name, what: ("OK", [f"{name} (MESSAGES {count})".encode()])
     conn.delete = lambda name: deleted.append(name) or ("OK", [b""])
     conn.unsubscribe = lambda name: ("OK", [b""])
-    with pytest.raises(MailboxError, match="'Old' has 2 messages, which would be deleted for good"):
-        mailbox.delete_folder("Old")
+    # an empty folder too: a message that arrives after the count would be deleted with it
+    for count in (2, 0):
+        with pytest.raises(MailboxError, match=f"'Old' has {count} messages.*confirm with the user"):
+            mailbox.delete_folder("Old")
     assert deleted == []
+    count = 2
     assert mailbox.delete_folder("Old", True) == 2
     count = 0
-    assert mailbox.delete_folder("Entw\u00fcrfe") == 0
+    assert mailbox.delete_folder("Entw\u00fcrfe", True) == 0
     assert deleted == ['"Old"', '"Entw&APw-rfe"']
     conn.delete = lambda name: ("NO", [b"[NOPERM] Permission denied"])
     with pytest.raises(MailboxError, match="Permission denied"):
-        mailbox.delete_folder("Old")
+        mailbox.delete_folder("Old", True)
 
 
 def test_a_folder_that_only_opens_read_only_refuses_changes(mailbox, monkeypatch):

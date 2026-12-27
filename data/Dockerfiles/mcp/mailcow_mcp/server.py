@@ -330,12 +330,13 @@ def build_server(config: Config, internal: InternalApi | None = None) -> Mailcow
     async def delete_folder(
         ctx: Context,
         folder: Annotated[str, Field(min_length=1, description="Folder name as returned by list_folders")],
-        with_messages: Annotated[bool, Field(description="Also delete the messages in the folder for good. Without it, only an empty folder is deleted")] = False,
+        permanent: Annotated[bool, Field(description="Must be true to delete. Without it nothing is deleted and the answer says how many messages the folder has")] = False,
     ) -> dict[str, Any]:
-        """Delete a mail folder. Its subfolders stay. Confirm with the user first."""
-        return await run_on_mailbox(ctx, "delete_folder", f"folder {folder}" + (", with messages" if with_messages else ""),
-                                    lambda mailbox: {"deleted": folder, "messages": mailbox.delete_folder(folder, with_messages)},
-                                    lambda r: f"deleted with {r['messages']} messages")
+        """Delete a mail folder and all messages in it for good, not to the trash. Its subfolders stay.
+        Confirm with the user first."""
+        return await run_on_mailbox(ctx, "delete_folder", f"folder {folder}" + (", permanent" if permanent else ""),
+                                    lambda mailbox: {"deleted": folder, "messages": mailbox.delete_folder(folder, permanent)},
+                                    lambda r: f"deleted, it had {r['messages']} messages")
 
     @user_tool("find_contacts", READ, "Find contacts")
     async def find_contacts(
