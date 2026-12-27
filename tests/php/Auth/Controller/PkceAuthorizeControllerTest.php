@@ -56,7 +56,7 @@ class PkceAuthorizeControllerTest extends TestCase
         return $query['code'];
     }
 
-    private function token(Server $server, string $code, ?string $verifier): Response
+    private function token(Server $server, string $code, string|array|null $verifier): Response
     {
         $body = ['grant_type' => 'authorization_code', 'code' => $code, 'client_id' => 'app', 'client_secret' => 's',
             'redirect_uri' => self::REDIRECT];
@@ -86,6 +86,17 @@ class PkceAuthorizeControllerTest extends TestCase
         $ok = $this->token($server, $this->authorize($server, $pkce), self::VERIFIER);
         $this->assertSame(200, $ok->getStatusCode());
         $this->assertNotEmpty($ok->getParameter('access_token'));
+    }
+
+    public function testAVerifierThatIsNotAStringIsRefused(): void
+    {
+        // code_verifier[]=... in the body; the library would pass the array to preg_match()
+        $server = $this->server();
+        foreach ([['code_challenge' => self::CHALLENGE, 'code_challenge_method' => 'S256'], []] as $pkce) {
+            $response = $this->token($server, $this->authorize($server, $pkce), [self::VERIFIER]);
+            $this->assertSame(400, $response->getStatusCode());
+            $this->assertSame('invalid_request', $response->getParameter('error'));
+        }
     }
 
     public function testTheChallengeIsStoredWithTheCode(): void
@@ -197,6 +208,18 @@ class PkceAuthorizeControllerTest extends TestCase
         $plain = self::authorizeRequest(['code_challenge' => self::VERIFIER, 'code_challenge_method' => 'plain']);
         $this->assertFalse($controller->validateAuthorizeRequest($plain, $response));
         $this->assertRefused($response);
+    }
+
+    public function testTheImplicitGrantStaysOff(): void
+    {
+        // The controller only issues codes, whatever the server config says
+        $response = new Response();
+        $this->server(['allow_implicit' => true])->handleAuthorizeRequest(
+            self::authorizeRequest(['response_type' => 'token']), $response, true, 'user@example.org');
+        $this->assertSame(302, $response->getStatusCode());
+        parse_str((string)parse_url((string)$response->getHttpHeader('Location'), PHP_URL_QUERY), $query);
+        $this->assertSame('unsupported_response_type', $query['error']);
+        $this->assertStringNotContainsString('access_token', (string)$response->getHttpHeader('Location'));
     }
 
     public function testTheServerConfigIsKept(): void
