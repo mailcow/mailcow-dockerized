@@ -158,18 +158,15 @@ class Mailbox:
             folders.append({"name": imap_utf7.decode(raw), "flags": flags})
         return folders
 
-    def _special(self, conn: imaplib.IMAP4_SSL, use: str, fallbacks: tuple[str, ...]) -> str:
-        """The user's own Sent, Trash, ... folder, never that of a mailbox shared with the user"""
+    def _special(self, conn: imaplib.IMAP4_SSL, use: str) -> list[str]:
+        """The user's own folders for a special use (\\Sent, \\Trash), never those of a mailbox shared with the user. There
+        can be several (Trash, Papierkorb, Deleted Items): the first is the one to use, that is mailcow's own (Trash, Sent)."""
         shared = tuple(self._foreign_namespaces(conn))
-        folders = [folder for folder in self._list(conn) if not (folder["name"] + "/").startswith(shared)]
-        for folder in folders:
-            if use in folder["flags"]:
-                return folder["name"]
-        names = {f["name"].lower(): f["name"] for f in folders}
-        for name in fallbacks:
-            if name.lower() in names:
-                return names[name.lower()]
-        raise MailboxError(f"No {use[1:]} folder found")
+        names = [f["name"] for f in self._list(conn) if (use in f["flags"] or f["name"] == use[1:])
+                 and not (f["name"] + "/").startswith(shared)]
+        if not names:
+            raise MailboxError(f"No {use[1:]} folder found")
+        return sorted(names, key=lambda name: (name != use[1:], name))
 
     def list_folders(self) -> list[dict[str, Any]]:
         with self.imap() as conn:
@@ -299,16 +296,22 @@ class Mailbox:
 
     def _existing(self, conn: imaplib.IMAP4_SSL, folder: str, messages: list[str]) -> str:
         """Opens the folder to change it: the UID set of the requested messages that exist, so counts are true"""
-        uids = self._open(conn, folder, messages, readonly=False)
-        found = self._ok(conn.uid("SEARCH", "UID", ",".join(map(str, uids))), "Searching")
-        existing = sorted({int(u) for u in b" ".join(x for x in found if isinstance(x, bytes)).split()} & set(uids))
-        if not existing:
+        return self._found(conn, folder, ",".join(map(str, self._open(conn, folder, messages, readonly=False))))
+
+    def _found(self, conn: imaplib.IMAP4_SSL, folder: str, uid_set: str, *state: str) -> str:
+        """The messages of the UID set that are in the open folder now, and in this state (SEEN, DELETED, ...)"""
+        data = self._ok(conn.uid("SEARCH", "UID", uid_set, *state), "Searching")
+        found = sorted({int(u) for u in b" ".join(x for x in data if isinstance(x, bytes)).split()} & set(_uids(uid_set)))
+        if not found:
             raise MailboxError(f"None of these messages are in {folder!r}")
-        return ",".join(str(u) for u in existing)
+        return ",".join(map(str, found))
 
     def move(self, folder: str, uids: list[str], target: str) -> int:
+        if folder == target or folder.upper() == target.upper() == "INBOX":
+            raise MailboxError(f"The messages are already in {folder!r}")  # Dovecot would only give them new UIDs
         with self.imap() as conn:
             uid_set = self._existing(conn, folder, uids)
+            # All or none: Dovecot refuses if another mail client has just removed one of them
             self._ok(conn.uid("MOVE", uid_set, self._name(target)), f"Moving to {target!r}")
         return uid_set.count(",") + 1
 
@@ -318,30 +321,36 @@ class Mailbox:
         with self.imap() as conn:
             uid_set = self._existing(conn, folder, uids)
             self._store(conn, uid_set, {flag: value for flag, value in (("\\Seen", read), ("\\Flagged", flagged)) if value is not None})
-        return uid_set.count(",") + 1
+            # Another mail client may have removed some in the meantime, which is no error for STORE
+            changed = self._found(conn, folder, uid_set, *(f"{'' if value else 'UN'}{flag}" for flag, value in
+                                                           (("SEEN", read), ("FLAGGED", flagged)) if value is not None))
+        return changed.count(",") + 1
 
     def delete(self, folder: str, uids: list[str], permanent: bool = False) -> tuple[int, str]:
         with self.imap() as conn:
-            trash = None if permanent else self._special(conn, "\\Trash", ("Trash", "Deleted Items", "Papierkorb"))
+            trash = [] if permanent else self._special(conn, "\\Trash")
             uid_set = self._existing(conn, folder, uids)
-            count = uid_set.count(",") + 1
-            if trash is not None and trash != folder:
-                self._ok(conn.uid("MOVE", uid_set, self._name(trash)), "Moving to the trash")
-                return count, f"moved to {trash}"
+            if trash and folder not in trash:
+                self._ok(conn.uid("MOVE", uid_set, self._name(trash[0])), "Moving to the trash")
+                return uid_set.count(",") + 1, f"moved to {trash[0]}"
             self._store(conn, uid_set, {"\\Deleted": True})
+            uid_set = self._found(conn, folder, uid_set, "DELETED")  # without those another mail client has just removed
             self._ok(conn.uid("EXPUNGE", uid_set), "Expunging")
-            return count, "deleted permanently"
+            return uid_set.count(",") + 1, "deleted permanently"
 
-    def create_folder(self, name: str) -> None:
-        if not name.strip():
+    def create_folder(self, name: str) -> str:
+        """Returns the name of the folder, without the spaces around it"""
+        name = name.strip()
+        if not name:
             raise MailboxError("Folder name is empty")
         with self.imap() as conn:
-            self._ok(conn.create(self._name(name.strip())), f"Creating folder {name!r}")
-            conn.subscribe(self._name(name.strip()))
+            self._ok(conn.create(self._name(name)), f"Creating folder {name!r}")
+            conn.subscribe(self._name(name))
+        return name
 
-    def rename_folder(self, folder: str, new_name: str) -> None:
-        """Renames or moves the folder with its subfolders. Dovecot leaves the subscriptions at the old names, and mail
-        clients that show only subscribed folders would lose them."""
+    def rename_folder(self, folder: str, new_name: str) -> str:
+        """Renames or moves the folder with its subfolders, returns its new name like create_folder. Dovecot leaves the
+        subscriptions at the old names, and mail clients that show only subscribed folders would lose them."""
         new_name = new_name.strip()
         if not new_name:
             raise MailboxError("Folder name is empty")
@@ -351,6 +360,7 @@ class Mailbox:
                 if (old + "/").startswith(folder + "/"):
                     conn.subscribe(self._name(new_name + old[len(folder):]))
                     conn.unsubscribe(self._name(old))
+        return new_name
 
     def delete_folder(self, folder: str, permanent: bool = False) -> int:
         """Deletes the folder for good, not its subfolders. Returns how many messages it had. IMAP cannot delete a folder
@@ -461,7 +471,7 @@ class Mailbox:
         refused = self._submit(msg, sender, envelope)
         saved_to = None
         with contextlib.suppress(MailboxError, imaplib.IMAP4.error, OSError):  # the mail is sent either way
-            sent = self._special(conn, "\\Sent", ("Sent", "Sent Items", "Sent Messages", "Gesendet"))
+            sent = self._special(conn, "\\Sent")[0]
             self._ok(conn.append(self._name(sent), "(\\Seen)", imaplib.Time2Internaldate(dt.datetime.now().astimezone()),
                                  msg.as_bytes()), "Saving to the Sent folder")
             saved_to = sent

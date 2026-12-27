@@ -99,8 +99,8 @@ user, so all mailcow sender restrictions apply.
 
 - Dovecot decides which folders the user can open, and with which rights. That includes folders and mailboxes shared
   with the user (`Shared/...`): the agent can use them like the user can, also move mail there if "change mail" is
-  permitted. Deleted mail goes to the user's own trash. A deleted folder does not: `delete_folder` deletes it and its
-  messages for good, and only if the agent sets `permanent`.
+  permitted. Deleted mail goes to the user's own trash (`Trash`, if there are several); mail deleted there is gone for good.
+  So is a deleted folder with its messages: `delete_folder` only deletes if the agent sets `permanent`.
 - A message UID is `<UIDVALIDITY>-<IMAP UID>`. UIDs of a folder that was deleted and created again are refused.
 - `read_email` returns the text and the names of the attachments, not their content. Links in HTML mail are shown by their
   text only. Of messages above 25 MB it shows the headers. It does not mark the message as read.

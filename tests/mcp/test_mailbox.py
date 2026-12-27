@@ -26,6 +26,7 @@ class FakeImap:
         self.existing = existing
         self.commands: list[tuple] = []
         self.size, self.raw = 9, {}  # raw: what FETCH returns of a UID
+        self.taken_on_store: set[int] = set()  # messages another mail client removes just before a STORE
         self.settable: bytes | None = b"(\\Answered \\Flagged \\Deleted \\Seen \\Draft \\*)"
 
     def __enter__(self):
@@ -62,6 +63,8 @@ class FakeImap:
             assert "BODY" not in args[1] or "BODY.PEEK[]" in args[1] or "]<0.65536>" in args[1]  # headers never without a limit
             return "OK", [(f"1 (UID {u} FLAGS () RFC822.SIZE {self.size} BODY[HEADER.FIELDS (FROM)]<0> {{2}}".encode(),
                            self.raw.get(int(u), b"\r\n")) for u in args[0].split(",")]
+        if command == "STORE":
+            self.existing = [u for u in self.existing if u not in self.taken_on_store]
         if command == "SEARCH" and args[0] == "RETURN":
             return "OK", [None]
         if command == "SEARCH":
@@ -116,7 +119,52 @@ def test_shared_folders_are_used_but_never_as_the_own_trash_or_sent(mailbox, mon
     assert [f["name"] for f in mailbox._list(conn)] == ["Shared/bob@example.org/Trash", "Deleted", "Shared/Sent"]
     assert mailbox.delete("Shared/bob@example.org/INBOX", ["77-3"]) == (1, "moved to Deleted")
     with pytest.raises(MailboxError, match="No Sent folder"):
-        mailbox._special(conn, "\\Sent", ("Sent", "Shared/Sent"))
+        mailbox._special(conn, "\\Sent")
+
+
+def test_of_several_trash_folders_the_one_of_mailcow_is_used(mailbox, monkeypatch):
+    conn = FakeImap([3])
+    monkeypatch.setattr(mailbox, "imap", lambda: conn)
+    lines = [b'(\\Trash) "/" "Deleted Items"', b'(\\Trash) "/" Papierkorb', b'(\\Trash) "/" Trash', b'(\\Sent) "/" Gesendet', b'(\\Sent) "/" Sent']
+    for conn.list in (lambda: ("OK", lines), lambda: ("OK", lines[::-1])):
+        assert mailbox.delete("INBOX", ["77-3"]) == (1, "moved to Trash")
+        assert mailbox._special(conn, "\\Sent") == ["Sent", "Gesendet"]
+        for folder in ("Trash", "Papierkorb", "Deleted Items"):  # in every trash, not from one to the other
+            assert mailbox.delete(folder, ["77-3"]) == (1, "deleted permanently")
+
+
+def test_messages_another_client_removed_meanwhile_are_not_counted(mailbox, monkeypatch):
+    conn = FakeImap([3, 4])
+    monkeypatch.setattr(mailbox, "imap", lambda: conn)
+    conn.taken_on_store = {4}
+    assert mailbox.set_flags("A", ["77-3", "77-4"], read=True, flagged=False) == 1
+    assert conn.commands[-1] == ("SEARCH", "UID", "3,4", "SEEN", "UNFLAGGED")
+    conn.existing = [3, 4]
+    assert mailbox.delete("A", ["77-3", "77-4"], True) == (1, "deleted permanently")
+    assert conn.commands[-2:] == [("SEARCH", "UID", "3,4", "DELETED"), ("EXPUNGE", "3")]
+    conn.existing, conn.taken_on_store = [3, 4], {3, 4}
+    for change in (lambda: mailbox.set_flags("A", ["77-3"], read=True), lambda: mailbox.delete("A", ["77-4"], True)):
+        with pytest.raises(MailboxError, match="None of these messages"):
+            change()
+
+
+@pytest.mark.parametrize("folder, target", [("Projects", "Projects"), ("INBOX", "inbox")])
+def test_a_move_into_the_same_folder_is_refused(mailbox, monkeypatch, folder, target):
+    conn = FakeImap([3])
+    monkeypatch.setattr(mailbox, "imap", lambda: conn)
+    with pytest.raises(MailboxError, match="already in"):
+        mailbox.move(folder, ["77-3"], target)
+    assert conn.commands == []
+
+
+def test_create_folder_returns_the_name_it_created(mailbox, monkeypatch):
+    conn, created = FakeImap([]), []
+    monkeypatch.setattr(mailbox, "imap", lambda: conn)
+    conn.create = lambda name: created.append(name) or ("OK", [b""])
+    conn.subscribe = lambda name: ("OK", [b""])
+    assert mailbox.create_folder(" Events ") == "Events" and created == ['"Events"']
+    with pytest.raises(MailboxError, match="empty"):
+        mailbox.create_folder("  ")
 
 
 def test_rename_folder_takes_the_subscriptions_along(mailbox, monkeypatch):
@@ -126,7 +174,7 @@ def test_rename_folder_takes_the_subscriptions_along(mailbox, monkeypatch):
     conn.lsub = lambda: ("OK", [b'() "/" Old', b'() "/" Old/sub', b'() "/" Older', b'() "/" "My/Old"'])
     conn.subscribe = lambda name: calls.append(("subscribe", name))
     conn.unsubscribe = lambda name: calls.append(("unsubscribe", name))
-    mailbox.rename_folder("Old", " Archive/New ")
+    assert mailbox.rename_folder("Old", " Archive/New ") == "Archive/New"
     assert calls == [("rename", '"Old"', '"Archive/New"'), ("subscribe", '"Archive/New"'), ("unsubscribe", '"Old"'),
                      ("subscribe", '"Archive/New/sub"'), ("unsubscribe", '"Old/sub"')]
     calls.clear()

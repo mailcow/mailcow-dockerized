@@ -273,7 +273,7 @@ def build_server(config: Config, internal: InternalApi | None = None) -> Mailcow
         """Move messages to another folder."""
         return await run_on_mailbox(
             ctx, "move_emails", f"{len(uids)} from {folder} to {target_folder}",
-            lambda mailbox: {"moved": mailbox.move(folder, uids, target_folder), "target_folder": target_folder},
+            lambda mailbox: {"requested": len(set(uids)), "moved": mailbox.move(folder, uids, target_folder), "target_folder": target_folder},
             lambda r: f"{r['moved']} moved")
 
     @user_tool("mark_emails", WRITE, "Mark emails", needs="modify")
@@ -288,7 +288,7 @@ def build_server(config: Config, internal: InternalApi | None = None) -> Mailcow
         marks = ", ".join(f"{'' if value else 'un'}{label}" for label, value in (("read", read), ("flagged", flagged))
                           if value is not None)
         return await run_on_mailbox(ctx, "mark_emails", f"{len(uids)} in {folder}; {marks}",
-                                    lambda mailbox: {"changed": mailbox.set_flags(folder, uids, read, flagged)},
+                                    lambda mailbox: {"requested": len(set(uids)), "changed": mailbox.set_flags(folder, uids, read, flagged)},
                                     lambda r: f"{r['changed']} changed")
 
     @user_tool("delete_emails", DESTRUCTIVE, "Delete emails", needs="modify")
@@ -302,7 +302,7 @@ def build_server(config: Config, internal: InternalApi | None = None) -> Mailcow
         Confirm with the user first."""
         def work(mailbox: Mailbox) -> dict[str, Any]:
             count, result = mailbox.delete(folder, uids, permanent)
-            return {"messages": count, "result": result}
+            return {"requested": len(set(uids)), "messages": count, "result": result}
         return await run_on_mailbox(ctx, "delete_emails", f"{len(uids)} in {folder}" + (", permanent" if permanent else ""),
                                     work, lambda r: f"{r['messages']} {r['result']}")
 
@@ -310,8 +310,7 @@ def build_server(config: Config, internal: InternalApi | None = None) -> Mailcow
     async def create_folder(ctx: Context, name: Annotated[str, Field(min_length=1, max_length=255, description="Folder name, / for subfolders")]) -> dict[str, Any]:
         """Create (and subscribe) a mail folder."""
         def work(mailbox: Mailbox) -> dict[str, Any]:
-            mailbox.create_folder(name)
-            return {"created": name}
+            return {"created": mailbox.create_folder(name)}
         return await run_on_mailbox(ctx, "create_folder", f"folder {name}", work)
 
     @user_tool("rename_folder", WRITE, "Rename a folder", needs="modify")
@@ -322,8 +321,7 @@ def build_server(config: Config, internal: InternalApi | None = None) -> Mailcow
     ) -> dict[str, Any]:
         """Rename a mail folder or move it into another one, with its subfolders and messages. Not between mailboxes."""
         def work(mailbox: Mailbox) -> dict[str, Any]:
-            mailbox.rename_folder(folder, new_name)
-            return {"renamed": folder, "new_name": new_name}
+            return {"renamed": folder, "new_name": mailbox.rename_folder(folder, new_name)}
         return await run_on_mailbox(ctx, "rename_folder", f"folder {folder} to {new_name}", work)
 
     @user_tool("delete_folder", DESTRUCTIVE, "Delete a folder", needs="modify")
