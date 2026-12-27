@@ -29,9 +29,9 @@ class PkceAuthorizeController extends AuthorizeController
     private ?string $codeChallengeMethod = null;
 
     /** Replaces the default authorize controller of $server, with the same response types and config */
-    public static function forServer(Server $server, AuthorizationCodeInterface&ClientInterface $storage): self
+    public static function forServer(Server $server, AuthorizationCodeInterface&ClientInterface $storage): static
     {
-        return new self($storage, self::responseTypesOf($server, $storage), self::configOf($server), $server->getScopeUtil());
+        return new static($storage, static::responseTypesOf($server, $storage), static::configOf($server), $server->getScopeUtil());
     }
 
     /** The response types OAuth2\Server gives its default authorize controller (code only, no implicit grant) */

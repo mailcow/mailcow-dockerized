@@ -73,10 +73,15 @@ class PkceAuthorizeControllerTest extends TestCase
 
         $missing = $this->token($server, $this->authorize($server, $pkce), null);
         $this->assertSame(400, $missing->getStatusCode());
-        $this->assertSame('code_verifier_missing', $missing->getParameter('error'));
+        $this->assertSame('invalid_request', $missing->getParameter('error'));
 
         $wrong = $this->token($server, $this->authorize($server, $pkce), str_repeat('a', 43));
-        $this->assertSame('code_verifier_mismatch', $wrong->getParameter('error'));
+        $this->assertSame(400, $wrong->getStatusCode());
+        $this->assertSame('invalid_grant', $wrong->getParameter('error'));
+        $this->assertStringContainsString('does not match', $wrong->getParameter('error_description'));
+
+        $malformed = $this->token($server, $this->authorize($server, $pkce), 'short');
+        $this->assertSame('invalid_request', $malformed->getParameter('error'));
 
         $ok = $this->token($server, $this->authorize($server, $pkce), self::VERIFIER);
         $this->assertSame(200, $ok->getStatusCode());
@@ -173,6 +178,24 @@ class PkceAuthorizeControllerTest extends TestCase
     {
         $response = new Response();
         $this->assertFalse($this->server()->validateAuthorizeRequest(self::authorizeRequest($pkce), $response));
+        $this->assertRefused($response);
+    }
+
+    public function testTheFactoryKeepsASubclass(): void
+    {
+        $server = $this->server();
+        $s256Only = new class($this->storage) extends PkceAuthorizeController {
+            protected function challengeMethods(string $clientId): array
+            {
+                return ['S256'];
+            }
+        };
+        $controller = $s256Only::forServer($server, $this->storage);
+        $this->assertInstanceOf($s256Only::class, $controller);
+
+        $response = new Response();
+        $plain = self::authorizeRequest(['code_challenge' => self::VERIFIER, 'code_challenge_method' => 'plain']);
+        $this->assertFalse($controller->validateAuthorizeRequest($plain, $response));
         $this->assertRefused($response);
     }
 
