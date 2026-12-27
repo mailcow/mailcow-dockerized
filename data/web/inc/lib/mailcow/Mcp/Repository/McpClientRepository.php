@@ -144,19 +144,19 @@ class McpClientRepository extends Repository
 
     /**
      * Clients the mailbox permitted and currently has a valid access or refresh token of: the agents connected to the mailbox.
-     * connected = first connect in the audit log, last_used = last tool call.
+     * connected = when the mailbox permitted it (connect() stores a new grant), last_used = last tool call since then.
      *
      * @return McpClient[] with connectedAt / lastUsed set
      */
     public function connectedForUser(string $username): array
     {
-        $log = "(SELECT %s(`created`) FROM `mcp_audit_log` `l` WHERE `l`.`username` = :%s AND `l`.`client_id` = `c`.`client_id` AND `l`.`event` = '%s')";
-        $rows = $this->query("SELECT `c`.*, `g`.`can_modify`, `g`.`can_send`,
-                " . sprintf($log, 'MIN', 'u1', 'connect') . " AS `connected`, " . sprintf($log, 'MAX', 'u2', 'tool_call') . " AS `last_used`
-            FROM (" . self::SELECT . ") `c` JOIN `mcp_grants` `g` ON `g`.`client_id` = `c`.`client_id` AND `g`.`username` = :u3
-            WHERE `c`.`client_id` IN (SELECT `client_id` FROM `oauth_refresh_tokens` WHERE `user_id` = :u4 AND `expires` > NOW()
-                UNION SELECT `client_id` FROM `oauth_access_tokens` WHERE `user_id` = :u5 AND `expires` > NOW())
-            ORDER BY `c`.`client_name`, `c`.`client_id`", array_fill_keys(['u1', 'u2', 'u3', 'u4', 'u5'], $username))->fetchAll(PDO::FETCH_ASSOC);
+        $rows = $this->query("SELECT `c`.*, `g`.`can_modify`, `g`.`can_send`, `g`.`modified` AS `connected`,
+                (SELECT MAX(`created`) FROM `mcp_audit_log` `l` WHERE `l`.`username` = :u1 AND `l`.`client_id` = `c`.`client_id`
+                  AND `l`.`event` = 'tool_call' AND `l`.`created` >= `g`.`modified`) AS `last_used`
+            FROM (" . self::SELECT . ") `c` JOIN `mcp_grants` `g` ON `g`.`client_id` = `c`.`client_id` AND `g`.`username` = :u2
+            WHERE `c`.`client_id` IN (SELECT `client_id` FROM `oauth_refresh_tokens` WHERE `user_id` = :u3 AND `expires` > NOW()
+                UNION SELECT `client_id` FROM `oauth_access_tokens` WHERE `user_id` = :u4 AND `expires` > NOW())
+            ORDER BY `c`.`client_name`, `c`.`client_id`", array_fill_keys(['u1', 'u2', 'u3', 'u4'], $username))->fetchAll(PDO::FETCH_ASSOC);
         return array_map([McpClient::class, 'fromRow'], $rows);
     }
 
