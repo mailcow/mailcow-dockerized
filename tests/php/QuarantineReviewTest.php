@@ -1,0 +1,302 @@
+<?php
+
+declare(strict_types=1);
+
+namespace {
+    require_once __DIR__ . '/../../data/web/inc/functions.quarantine.inc.php';
+}
+
+namespace Mailcow\Tests {
+    use PHPUnit\Framework\TestCase;
+
+    class QuarantineReviewFixtureStatement
+    {
+        private $pdo;
+        private $sql;
+        private $rowCount = 0;
+
+        public function __construct($pdo, string $sql)
+        {
+            $this->pdo = $pdo;
+            $this->sql = $sql;
+        }
+
+        public function execute(array $params = []): bool
+        {
+            if (strpos($this->sql, 'SELECT q.`id`') === 0) {
+                return true;
+            }
+            if (strpos($this->sql, 'DELETE FROM `quarantine`') === 0) {
+                $this->rowCount = $this->pdo->deleteRows;
+                return true;
+            }
+            return true;
+        }
+
+        public function fetch(int $mode = 0)
+        {
+            return (strpos($this->sql, 'SELECT q.`id`') === 0) ? $this->pdo->item : false;
+        }
+
+        public function rowCount(): int
+        {
+            return $this->rowCount;
+        }
+    }
+
+    class QuarantineReviewFixturePdo
+    {
+        public array $item;
+        public int $deleteRows = 1;
+        public bool $transaction = false;
+        public bool $committed = false;
+        public bool $rolledBack = false;
+        public int $deletes = 0;
+
+        public function __construct()
+        {
+            $this->item = [
+                'id' => 42,
+                'qhash' => str_repeat('a', 64),
+                'msg' => "Subject: fixture\r\n\r\nbody",
+                'action' => 'reject',
+                'qid' => 'fixture',
+                'sender' => 'sender@example.org',
+                'rcpt' => 'recipient@example.org',
+            ];
+        }
+
+        public function beginTransaction(): bool
+        {
+            $this->transaction = true;
+            return true;
+        }
+
+        public function prepare(string $sql): QuarantineReviewFixtureStatement
+        {
+            if (strpos($sql, 'DELETE FROM `quarantine`') === 0) {
+                $this->deletes++;
+            }
+            return new QuarantineReviewFixtureStatement($this, $sql);
+        }
+
+        public function commit(): bool
+        {
+            $this->committed = true;
+            $this->transaction = false;
+            return true;
+        }
+
+        public function rollBack(): bool
+        {
+            $this->rolledBack = true;
+            $this->transaction = false;
+            return true;
+        }
+
+        public function inTransaction(): bool
+        {
+            return $this->transaction;
+        }
+    }
+
+    class QuarantineReviewTest extends TestCase
+    {
+        private $previousPdo;
+
+        protected function setUp(): void
+        {
+            $this->previousPdo = $GLOBALS['pdo'] ?? null;
+            $_SESSION = [];
+        }
+
+        protected function tearDown(): void
+        {
+            $GLOBALS['pdo'] = $this->previousPdo;
+        }
+
+        public function testEvidenceIsSortedSeparatedAndBounded(): void
+        {
+            $symbols = [
+                ['name' => 'BAYES_SPAM', 'score' => 3.2],
+                ['name' => 'MISSING_MID', 'score' => 1.1],
+                ['name' => 'SUSPICIOUS_URL_IN_SUSPICIOUS_MESSAGE', 'score' => 4.0],
+                ['name' => 'REPLYTO_MX_BROKEN', 'score' => -2.0],
+                ['name' => 'ALLOWLISTED', 'score' => -0.5],
+                ['name' => 'ZERO_SCORE', 'score' => 0],
+                ['name' => '<img src=x onerror=alert(1)>', 'score' => 99],
+                ['name' => 'BROKEN', 'score' => 'not-a-number'],
+                'malformed'
+            ];
+
+            $evidence = \quarantine_review_evidence($symbols, ['BAYES_SPAM' => 'Bayesian spam classification'], 'Other signal');
+
+            self::assertSame(
+                ['SUSPICIOUS_URL_IN_SUSPICIOUS_MESSAGE', 'BAYES_SPAM', 'MISSING_MID'],
+                array_column($evidence['positive'], 'name')
+            );
+            self::assertSame(['REPLYTO_MX_BROKEN', 'ALLOWLISTED'], array_column($evidence['negative'], 'name'));
+            self::assertCount(6, $evidence['all']);
+            self::assertSame('Bayesian spam classification', $evidence['all'][1]['label']);
+            self::assertSame('Other signal', $evidence['all'][0]['label']);
+            self::assertArrayNotHasKey('options', $evidence['all'][0]);
+        }
+
+        public function testNonceIsSessionAndActionBoundAndSingleUseAtDispatch(): void
+        {
+            $hash = str_repeat('a', 64);
+            $nonce = \quarantine_review_nonce($hash, 'spam');
+            self::assertIsString($nonce);
+            self::assertSame(64, strlen($nonce));
+
+            self::assertSame(
+                ['state' => 'show'],
+                \quarantine_review_request_dispatch('GET', $hash, '', 'spam', '')
+            );
+            $delete_nonce = \quarantine_review_nonce($hash, 'delete');
+            self::assertNotSame($nonce, $delete_nonce);
+            self::assertSame(
+                ['state' => 'invalid'],
+                \quarantine_review_request_dispatch('POST', $hash, $hash, 'delete', $nonce)
+            );
+            self::assertSame(
+                ['state' => 'execute', 'action' => 'spam'],
+                \quarantine_review_request_dispatch('POST', $hash, $hash, 'spam', $nonce)
+            );
+            self::assertSame(
+                ['state' => 'invalid'],
+                \quarantine_review_request_dispatch('POST', $hash, $hash, 'spam', $nonce)
+            );
+            self::assertSame(
+                ['state' => 'invalid'],
+                \quarantine_review_request_dispatch('POST', $hash, str_repeat('b', 64), 'delete', $delete_nonce)
+            );
+        }
+
+        public function testRspamdResponsesFailClosedAndAllowAlreadyLearned(): void
+        {
+            self::assertFalse(\quarantine_rspamd_request(
+                'learnspam', 'fixture', null, true, false,
+                static fn() => ['http_code' => 500, 'response' => '{"success":true}']
+            ));
+            self::assertFalse(\quarantine_rspamd_request(
+                'learnspam', 'fixture', null, true, false,
+                static fn() => ['http_code' => 200, 'response' => 'not json']
+            ));
+            self::assertFalse(\quarantine_rspamd_request(
+                'learnspam', 'fixture', null, true, false,
+                static fn() => ['http_code' => 200, 'response' => '{"success":false}']
+            ));
+            self::assertTrue(\quarantine_rspamd_request(
+                'learnspam', 'fixture', null, true, false,
+                static fn() => ['http_code' => 404, 'response' => '{"error":"Message has already learned as spam"}']
+            ));
+            self::assertTrue(\quarantine_rspamd_request(
+                'learnham', 'fixture', null, true, false,
+                static fn() => ['http_code' => 200, 'response' => '{"success":true}']
+            ));
+            self::assertTrue(\quarantine_rspamd_request(
+                'fuzzydel', 'fixture', '11', false, true,
+                static fn() => ['http_code' => 404, 'response' => '{"error":"No content to generate fuzzy for flag 11"}']
+            ));
+            self::assertFalse(\quarantine_rspamd_request(
+                'fuzzydel', 'fixture', '11', false, true,
+                static fn() => ['http_code' => 404, 'response' => '{"error":"fuzzy storage unavailable"}']
+            ));
+        }
+
+        public function testLearningFailurePreservesQuarantineAndDoesNotReportSuccess(): void
+        {
+            $pdo = new QuarantineReviewFixturePdo();
+            $GLOBALS['pdo'] = $pdo;
+            $result = \quarantine_review_action(
+                str_repeat('a', 64),
+                'spam',
+                null,
+                static fn() => ['status' => 'failed', 'code' => 'learning_failed']
+            );
+
+            self::assertSame(['status' => 'failed', 'code' => 'learning_failed'], $result);
+            self::assertSame(0, $pdo->deletes);
+            self::assertTrue($pdo->rolledBack);
+            self::assertFalse($pdo->committed);
+        }
+
+        public function testSmtpFailurePreventsHamLearningAndKeepsQuarantine(): void
+        {
+            $pdo = new QuarantineReviewFixturePdo();
+            $GLOBALS['pdo'] = $pdo;
+            $learnCalled = false;
+            $result = \quarantine_review_action(
+                str_repeat('a', 64),
+                'ham_release',
+                static fn() => ['status' => 'failed', 'code' => 'release_delivery_failed'],
+                static function () use (&$learnCalled): array {
+                    $learnCalled = true;
+                    return ['status' => 'learned', 'fuzzy_warning' => false];
+                }
+            );
+
+            self::assertSame(['status' => 'failed', 'code' => 'release_delivery_failed'], $result);
+            self::assertFalse($learnCalled);
+            self::assertSame(0, $pdo->deletes);
+            self::assertTrue($pdo->rolledBack);
+        }
+
+        public function testAcceptedSmtpWithClassifierOutageDeletesWithoutClaimingHamTraining(): void
+        {
+            $pdo = new QuarantineReviewFixturePdo();
+            $GLOBALS['pdo'] = $pdo;
+            $order = [];
+            $result = \quarantine_review_action(
+                str_repeat('a', 64),
+                'ham_release',
+                static function () use (&$order): array {
+                    $order[] = 'smtp-data-250';
+                    return ['status' => 'sent'];
+                },
+                static function () use (&$order): array {
+                    $order[] = 'rspamd-failure';
+                    return ['status' => 'failed', 'code' => 'learning_failed'];
+                }
+            );
+
+            self::assertSame(['status' => 'released_learning_failed'], $result);
+            self::assertSame(['smtp-data-250', 'rspamd-failure'], $order);
+            self::assertSame(1, $pdo->deletes);
+            self::assertTrue($pdo->committed);
+        }
+
+        public function testDeleteFailureAfterAcceptedSmtpIsExplicitlyNotRetryable(): void
+        {
+            $pdo = new QuarantineReviewFixturePdo();
+            $pdo->deleteRows = 0;
+            $pdo->item['action'] = 'add header';
+            $GLOBALS['pdo'] = $pdo;
+            $releaseCalls = 0;
+            $result = \quarantine_review_action(
+                str_repeat('a', 64),
+                'copy_release',
+                static function () use (&$releaseCalls): array {
+                    $releaseCalls++;
+                    return ['status' => 'sent'];
+                },
+                null
+            );
+
+            self::assertSame(['status' => 'failed', 'code' => 'delivered_not_deleted'], $result);
+            self::assertTrue($pdo->rolledBack);
+            $retry = \quarantine_review_action(
+                str_repeat('a', 64),
+                'copy_release',
+                static function () use (&$releaseCalls): array {
+                    $releaseCalls++;
+                    return ['status' => 'sent'];
+                },
+                null
+            );
+            self::assertSame(['status' => 'failed', 'code' => 'already_delivered'], $retry);
+            self::assertSame(1, $releaseCalls);
+        }
+    }
+}

@@ -830,3 +830,446 @@ function quarantine($_action, $_data = null) {
     break;
   }
 }
+
+function quarantine_review_evidence($symbols, $labels, $fallback) {
+  if (!is_array($symbols)) {
+    $symbols = array();
+  }
+  $normalized = array();
+  foreach ($symbols as $symbol) {
+    if (!is_array($symbol) || !isset($symbol['name']) || !isset($symbol['score']) || !is_numeric($symbol['score'])) {
+      continue;
+    }
+    $name = strtoupper((string)$symbol['name']);
+    if (!preg_match('/^[A-Z0-9_]+$/', $name)) {
+      continue;
+    }
+    $normalized[] = array(
+      'name' => $name,
+      'score' => (float)$symbol['score'],
+      'label' => $labels[$name] ?? $fallback
+    );
+  }
+  usort($normalized, function ($left, $right) {
+    return abs($right['score']) <=> abs($left['score']);
+  });
+  $positive = array_values(array_filter($normalized, function ($symbol) {
+    return $symbol['score'] > 0;
+  }));
+  $negative = array_values(array_filter($normalized, function ($symbol) {
+    return $symbol['score'] < 0;
+  }));
+  return array(
+    'positive' => array_slice($positive, 0, 4),
+    'negative' => array_slice($negative, 0, 4),
+    'all' => $normalized
+  );
+}
+
+/**
+ * Validate the single-POST review action against a session-bound, action-
+ * specific nonce. Each accepted nonce is one-use.
+ */
+function quarantine_review_request_dispatch($method, $hash, $posted_hash, $action, $nonce) {
+  if ($method !== 'POST') {
+    return array('state' => 'show');
+  }
+  if (!is_string($hash) || !preg_match('/^[a-f0-9]{64}$/', $hash) ||
+      !is_string($posted_hash) || !hash_equals($hash, $posted_hash) ||
+      !is_string($action) || !is_string($nonce)) {
+    return array('state' => 'invalid');
+  }
+  if (!in_array($action, array('delete', 'spam', 'ham_release', 'ham_learn', 'copy_release', 'release_only'), true)) {
+    return array('state' => 'invalid');
+  }
+  $expected_nonce = $_SESSION['quarantine_review_nonces'][$hash][$action] ?? '';
+  if (!is_string($expected_nonce) || $expected_nonce === '' || !hash_equals($expected_nonce, $nonce)) {
+    return array('state' => 'invalid');
+  }
+  unset($_SESSION['quarantine_review_nonces'][$hash][$action]);
+  if (empty($_SESSION['quarantine_review_nonces'][$hash])) {
+    unset($_SESSION['quarantine_review_nonces'][$hash]);
+  }
+  return array('state' => 'execute', 'action' => $action);
+}
+
+function quarantine_review_nonce($hash, $action) {
+  if (!is_string($hash) || !preg_match('/^[a-f0-9]{64}$/', $hash) ||
+      !in_array($action, array('delete', 'spam', 'ham_release', 'ham_learn', 'copy_release', 'release_only'), true)) {
+    return false;
+  }
+  if (!isset($_SESSION['quarantine_review_nonces']) || !is_array($_SESSION['quarantine_review_nonces'])) {
+    $_SESSION['quarantine_review_nonces'] = array();
+  }
+  if (!isset($_SESSION['quarantine_review_nonces'][$hash])) {
+    $_SESSION['quarantine_review_nonces'][$hash] = array();
+  }
+  $nonce = bin2hex(random_bytes(32));
+  $_SESSION['quarantine_review_nonces'][$hash][$action] = $nonce;
+  if (count($_SESSION['quarantine_review_nonces']) > 10) {
+    $_SESSION['quarantine_review_nonces'] = array_slice($_SESSION['quarantine_review_nonces'], -10, null, true);
+  }
+  return $nonce;
+}
+
+/**
+ * Load only the fields needed by the loginless quarantine review page.
+ * The bearer hash is deliberately not logged and access requires the same
+ * mailbox quarantine ACL used by the legacy quick actions.
+ */
+function quarantine_review_details($hash, $lock = false, $include_message = false) {
+  global $pdo;
+  if (!is_string($hash) || !preg_match('/^[a-f0-9]{64}$/', $hash)) {
+    return false;
+  }
+  $fields = 'q.`id`, q.`qid`, q.`subject`, q.`score`, q.`action`, q.`symbols`, q.`sender`, q.`rcpt`';
+  if ($include_message) {
+    $fields .= ', q.`msg`';
+  }
+  $stmt = $pdo->prepare('SELECT ' . $fields . '
+    FROM `quarantine` q
+    INNER JOIN `user_acl` ua ON ua.`username` = q.`rcpt` AND ua.`quarantine` = 1
+    INNER JOIN `mailbox` m ON m.`username` = q.`rcpt`
+    WHERE q.`qhash` = :hash
+    LIMIT 1' . ($lock ? ' FOR UPDATE' : ''));
+  $stmt->execute(array(':hash' => $hash));
+  return $stmt->fetch(PDO::FETCH_ASSOC);
+}
+
+/**
+ * Send a quarantined message with the same SMTP delivery formats used by the
+ * regular quarantine release action. Returns false on delivery failure.
+ */
+function quarantine_send_release($row) {
+  global $redis;
+  global $lang;
+  $sender = trim((string)($row['sender'] ?? ''));
+  if (($sender !== '' && !filter_var($sender, FILTER_VALIDATE_EMAIL)) || !filter_var($row['rcpt'], FILTER_VALIDATE_EMAIL)) {
+    return array('status' => 'failed', 'code' => 'invalid_envelope');
+  }
+  $postfix = (!empty(gethostbynamel('postfix'))) ? 'postfix' : 'postfix-mailcow';
+  if (empty(gethostbynamel($postfix))) {
+    return array('status' => 'failed', 'code' => 'postfix_unavailable');
+  }
+  try {
+    $release_format = $redis->Get('Q_RELEASE_FORMAT');
+  }
+  catch (RedisException $e) {
+    return array('status' => 'failed', 'code' => 'release_settings_unavailable');
+  }
+  if ($release_format == 'attachment') {
+    $msg_tmpf = tempnam('/tmp', $row['qid']);
+    if ($msg_tmpf === false) {
+      return array('status' => 'failed', 'code' => 'release_prepare_failed');
+    }
+    if (file_put_contents($msg_tmpf, $row['msg']) === false) {
+      unlink($msg_tmpf);
+      return array('status' => 'failed', 'code' => 'release_prepare_failed');
+    }
+    try {
+      $mail = new PHPMailer(true);
+      $mail->isSMTP();
+      $mail->SMTPDebug = 0;
+      $mail->SMTPOptions = array(
+        'ssl' => array(
+          'verify_peer' => false,
+          'verify_peer_name' => false,
+          'allow_self_signed' => true
+        )
+      );
+      $mail->Host = $postfix;
+      $mail->Port = 590;
+      $mail->Timeout = 5;
+      $mail->SMTPKeepAlive = false;
+      $mail->setFrom(($sender !== '') ? $sender : 'quarantine@localhost');
+      $mail->CharSet = 'UTF-8';
+      $mail->Subject = sprintf($lang['quarantine']['release_subject'], $row['qid']);
+      $mail->addAddress($row['rcpt']);
+      $mail->isHTML(false);
+      $mail->addAttachment($msg_tmpf, $row['qid'] . '.eml');
+      $mail->Body = sprintf($lang['quarantine']['release_body']);
+      $mail->send();
+    }
+    catch (Exception $e) {
+      unlink($msg_tmpf);
+      return array('status' => 'failed', 'code' => 'release_delivery_failed');
+    }
+    unlink($msg_tmpf);
+    return array('status' => 'sent');
+  }
+  if ($release_format !== 'raw') {
+    $release_format = 'raw';
+  }
+  $msg = preg_replace('/^X-Spam-Flag: (.*)/m', 'X-Pre-Release-Spam-Flag: $1', $row['msg']);
+  // Keep the existing raw SMTP release safeguards: rename and dot-stuff.
+  $msg = preg_replace('~^\.~m', '..', $msg);
+  $smtp_connection = @fsockopen($postfix, 590, $errno, $errstr, 2);
+  if (!$smtp_connection) {
+    return array('status' => 'failed', 'code' => 'postfix_unavailable');
+  }
+  stream_set_timeout($smtp_connection, 2);
+  $commands = array(
+    array('220', 'HELO quarantine' . "\r\n"),
+    array('250', 'MAIL FROM: ' . (($sender !== '') ? $sender : '<>') . "\r\n"),
+    array('250', 'RCPT TO: ' . $row['rcpt'] . "\r\n"),
+    array('250', 'DATA' . "\r\n")
+  );
+  foreach ($commands as $step) {
+    if (!quarantine_smtp_expect($smtp_connection, $step[0]) || !quarantine_smtp_write($smtp_connection, $step[1])) {
+      fclose($smtp_connection);
+      return array('status' => 'failed', 'code' => 'release_delivery_failed');
+    }
+  }
+  if (!quarantine_smtp_expect($smtp_connection, '354') || !quarantine_smtp_write($smtp_connection, $msg . "\r\n.\r\n")) {
+    fclose($smtp_connection);
+    return array('status' => 'failed', 'code' => 'release_delivery_failed');
+  }
+  if (!quarantine_smtp_expect($smtp_connection, '250')) {
+    fclose($smtp_connection);
+    return array('status' => 'failed', 'code' => 'release_delivery_failed');
+  }
+  // A 250 after DATA means the message is accepted. QUIT is best-effort; do
+  // not report failure or invite a retry if the peer closes before 221.
+  @quarantine_smtp_write($smtp_connection, "QUIT\r\n");
+  fclose($smtp_connection);
+  return array('status' => 'sent');
+}
+
+function quarantine_smtp_expect($socket, $expected_code) {
+  for ($line_count = 0; $line_count < 5; $line_count++) {
+    $line = fgets($socket, 512);
+    if ($line === false || strlen($line) < 4 || substr($line, 0, 3) !== $expected_code) {
+      return false;
+    }
+    if ($line[3] === ' ') {
+      return true;
+    }
+  }
+  return false;
+}
+
+function quarantine_smtp_write($socket, $data) {
+  $length = strlen($data);
+  $written = 0;
+  while ($written < $length) {
+    $chunk = @fwrite($socket, substr($data, $written));
+    if ($chunk === false || $chunk === 0) {
+      return false;
+    }
+    $written += $chunk;
+  }
+  return true;
+}
+
+/**
+ * Train Rspamd through its trusted Unix socket. The optional fuzzy operations
+ * mirror the existing quarantine learn-ham/learn-spam behavior.
+ */
+function quarantine_rspamd_learn($kind, $message, $requester = null) {
+  if (!in_array($kind, array('spam', 'ham'), true)) {
+    return array('status' => 'failed', 'code' => 'learning_failed');
+  }
+  $endpoint = ($kind === 'spam') ? 'learnspam' : 'learnham';
+  if (!quarantine_rspamd_request($endpoint, $message, null, true, false, $requester)) {
+    return array('status' => 'failed', 'code' => 'learning_failed');
+  }
+  $fuzzy_delete_flag = ($kind === 'spam') ? '13' : '11';
+  $fuzzy_add_flag = ($kind === 'spam') ? '11' : '13';
+  foreach (array(array('fuzzydel', $fuzzy_delete_flag), array('fuzzyadd', $fuzzy_add_flag)) as $fuzzy) {
+    if (!quarantine_rspamd_request($fuzzy[0], $message, $fuzzy[1], false, true, $requester)) {
+      return array('status' => 'learned', 'fuzzy_warning' => true);
+    }
+  }
+  return array('status' => 'learned', 'fuzzy_warning' => false);
+}
+
+function quarantine_rspamd_request($endpoint, $message, $flag = null, $already_learned_is_ok = false, $no_fuzzy_ok = false, $requester = null) {
+  $headers = array('Content-Type: text/plain');
+  if ($flag !== null) {
+    $headers[] = 'Flag: ' . $flag;
+  }
+  if (is_callable($requester)) {
+    $result = $requester($endpoint, $message, $headers);
+    $response = $result['response'] ?? null;
+    $http_code = (int)($result['http_code'] ?? 0);
+    $transport_failed = !empty($result['curl_error']);
+    $failed = $transport_failed || $http_code < 200 || $http_code >= 300;
+  }
+  else {
+    $curl = curl_init();
+    curl_setopt_array($curl, array(
+      CURLOPT_UNIX_SOCKET_PATH => '/var/lib/rspamd/rspamd.sock',
+      CURLOPT_RETURNTRANSFER => true,
+      CURLOPT_POST => true,
+      CURLOPT_CONNECTTIMEOUT_MS => 1000,
+      CURLOPT_TIMEOUT_MS => 3000,
+      CURLOPT_HTTPHEADER => $headers,
+      CURLOPT_URL => 'http://rspamd/' . $endpoint,
+      CURLOPT_POSTFIELDS => $message
+    ));
+    $response = curl_exec($curl);
+    $http_code = (int)curl_getinfo($curl, CURLINFO_HTTP_CODE);
+    $transport_failed = curl_errno($curl) !== 0;
+    $failed = $transport_failed || $http_code < 200 || $http_code >= 300;
+    curl_close($curl);
+  }
+  if ($transport_failed || !is_string($response)) {
+    return false;
+  }
+  $decoded = json_decode($response, true);
+  if (!is_array($decoded)) {
+    return false;
+  }
+  if (isset($decoded['error'])) {
+    $error = (string)$decoded['error'];
+    // Rspamd reports these expected idempotent/no-op outcomes with non-2xx
+    // status codes (e.g. fuzzydel "No content..." is HTTP 404). Do not let
+    // them mask transport errors or unrelated HTTP/API failures.
+    if (!$failed && $http_code >= 200 && $http_code < 300) {
+      return false;
+    }
+    if ($already_learned_is_ok &&
+        in_array($endpoint, array('learnspam', 'learnham'), true) &&
+        stripos($error, 'already learned') !== false) {
+      return true;
+    }
+    if ($no_fuzzy_ok &&
+        in_array($endpoint, array('fuzzydel', 'fuzzyadd'), true) &&
+        $http_code === 404 &&
+        stripos($error, 'No content to generate fuzzy') !== false) {
+      return true;
+    }
+    return false;
+  }
+  if ($failed) {
+    return false;
+  }
+  if (isset($decoded['success']) && $decoded['success'] === true) {
+    return true;
+  }
+  return false;
+}
+
+/**
+ * Process a capability-authorized review action. It intentionally accepts no
+ * action via GET. Database deletion is conditional so stale concurrent POSTs
+ * cannot report success after another request removed the item.
+ */
+function quarantine_review_action($hash, $action, $release_transport = null, $learn_transport = null) {
+  global $pdo;
+  $allowed_actions = array('delete', 'spam', 'ham_release', 'ham_learn', 'copy_release', 'release_only');
+  if (!is_string($hash) || !preg_match('/^[a-f0-9]{64}$/', $hash) || !in_array($action, $allowed_actions, true)) {
+    return array('status' => 'failed', 'code' => 'invalid_action');
+  }
+  if (in_array($action, array('ham_release', 'copy_release', 'release_only'), true) &&
+      !empty($_SESSION['quarantine_review_delivered'][$hash])) {
+    return array('status' => 'failed', 'code' => 'already_delivered');
+  }
+  $delivered = false;
+  try {
+    $pdo->beginTransaction();
+    // Lock just this authorized item while bounded external operations run;
+    // delete by both row ID and bearer hash before releasing the transaction.
+    $stmt = $pdo->prepare('SELECT q.`id`, q.`qhash`, q.`msg`, q.`action`, q.`qid`, q.`sender`, q.`rcpt`
+      FROM `quarantine` q
+      INNER JOIN `user_acl` ua ON ua.`username` = q.`rcpt` AND ua.`quarantine` = 1
+      INNER JOIN `mailbox` m ON m.`username` = q.`rcpt`
+      WHERE q.`qhash` = :hash
+      LIMIT 1 FOR UPDATE');
+    $stmt->execute(array(':hash' => $hash));
+    $item = $stmt->fetch(PDO::FETCH_ASSOC);
+    if ($item === false) {
+      $pdo->rollBack();
+      return array('status' => 'failed', 'code' => 'not_available');
+    }
+    if (($action === 'ham_release' && $item['action'] !== 'reject') ||
+        ($action === 'copy_release' && $item['action'] === 'reject')) {
+      $pdo->rollBack();
+      return array('status' => 'failed', 'code' => 'action_not_applicable');
+    }
+
+    if ($action === 'delete') {
+      $stmt = $pdo->prepare('DELETE FROM `quarantine` WHERE `id` = :id AND `qhash` = :hash');
+      $stmt->execute(array(':id' => $item['id'], ':hash' => $hash));
+      if ($stmt->rowCount() !== 1) {
+        $pdo->rollBack();
+        return array('status' => 'failed', 'code' => 'already_handled');
+      }
+      $pdo->commit();
+      return array('status' => 'deleted', 'trained' => false);
+    }
+
+    if ($action === 'spam' || $action === 'ham_learn') {
+      $learn = is_callable($learn_transport)
+        ? $learn_transport(($action === 'spam') ? 'spam' : 'ham', $item['msg'])
+        : quarantine_rspamd_learn(($action === 'spam') ? 'spam' : 'ham', $item['msg']);
+      if ($learn['status'] !== 'learned') {
+        $pdo->rollBack();
+        return array('status' => 'failed', 'code' => 'learning_failed');
+      }
+      if ($action === 'ham_learn') {
+        $pdo->commit();
+        return array('status' => 'learned_ham', 'fuzzy_warning' => $learn['fuzzy_warning']);
+      }
+      $stmt = $pdo->prepare('DELETE FROM `quarantine` WHERE `id` = :id AND `qhash` = :hash');
+      $stmt->execute(array(':id' => $item['id'], ':hash' => $hash));
+      if ($stmt->rowCount() !== 1) {
+        $pdo->rollBack();
+        return array('status' => 'failed', 'code' => 'learned_not_deleted');
+      }
+      $pdo->commit();
+      return array('status' => 'learned_spam_deleted', 'fuzzy_warning' => $learn['fuzzy_warning']);
+    }
+
+    $release = is_callable($release_transport) ? $release_transport($item) : quarantine_send_release($item);
+    if ($release['status'] !== 'sent') {
+      $pdo->rollBack();
+      return array('status' => 'failed', 'code' => $release['code']);
+    }
+    $delivered = true;
+    if (!isset($_SESSION['quarantine_review_delivered']) || !is_array($_SESSION['quarantine_review_delivered'])) {
+      $_SESSION['quarantine_review_delivered'] = array();
+    }
+    $_SESSION['quarantine_review_delivered'][$hash] = $action;
+    if (count($_SESSION['quarantine_review_delivered']) > 10) {
+      $_SESSION['quarantine_review_delivered'] = array_slice($_SESSION['quarantine_review_delivered'], -10, null, true);
+    }
+    if (session_status() === PHP_SESSION_ACTIVE) {
+      session_write_close();
+    }
+    // Delivery is complete at the SMTP DATA 250 (or PHPMailer send success).
+    // Learning happens after delivery so a classifier outage cannot block it.
+    $learn = array('status' => 'not_requested', 'fuzzy_warning' => false);
+    if ($action === 'ham_release') {
+      $learn = is_callable($learn_transport)
+        ? $learn_transport('ham', $item['msg'])
+        : quarantine_rspamd_learn('ham', $item['msg']);
+    }
+    $stmt = $pdo->prepare('DELETE FROM `quarantine` WHERE `id` = :id AND `qhash` = :hash');
+    $stmt->execute(array(':id' => $item['id'], ':hash' => $hash));
+    if ($stmt->rowCount() !== 1) {
+      $pdo->rollBack();
+      return array('status' => 'failed', 'code' => 'delivered_not_deleted');
+    }
+    $pdo->commit();
+    if ($action === 'ham_release' && $learn['status'] !== 'learned') {
+      return array('status' => 'released_learning_failed');
+    }
+    if ($action === 'ham_release') {
+      return array('status' => 'released_ham', 'fuzzy_warning' => $learn['fuzzy_warning']);
+    }
+    if ($action === 'copy_release') {
+      return array('status' => 'copy_released');
+    }
+    return array('status' => 'released');
+  }
+  catch (Throwable $e) {
+    if ($pdo->inTransaction()) {
+      $pdo->rollBack();
+    }
+    if ($delivered) {
+      return array('status' => 'failed', 'code' => 'delivered_not_deleted');
+    }
+    return array('status' => 'failed', 'code' => 'storage_or_transport_failed');
+  }
+}

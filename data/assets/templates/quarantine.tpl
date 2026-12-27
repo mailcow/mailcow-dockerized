@@ -55,11 +55,7 @@
     {% endif %}
     <td class="mob">{{ line.created }}</td>
     {% if quarantine_acl == 1 %}
-      {% if line.action == "reject" %}
-        <td class="fixed"><a href="https://{{ hostname }}/qhandler/release/{{ line.qhash }}">Release to inbox</a> | <a href="https://{{ hostname }}/qhandler/delete/{{ line.qhash }}">delete</a></td>
-      {% else %}
-        <td class="fixed"><a href="https://{{ hostname }}/qhandler/release/{{ line.qhash }}">Send copy to inbox</a> | <a href="https://{{ hostname }}/qhandler/delete/{{ line.qhash }}">delete</a></td>
-      {% endif %}
+      <td class="fixed"><a href="https://{{ hostname }}/qhandler/review/{{ line.qhash }}">Review message</a></td>
     {% endif %}
     </tr>
     {% endfor %}
