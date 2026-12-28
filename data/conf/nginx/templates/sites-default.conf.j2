@@ -87,6 +87,7 @@ location ^~ /.well-known/mta-sts.txt {
 
 rewrite ^/.well-known/caldav$ /SOGo/dav/ permanent;
 rewrite ^/.well-known/carddav$ /SOGo/dav/ permanent;
+rewrite ^/.well-known/change-password$ /?change_password redirect;
 
 
 location / {

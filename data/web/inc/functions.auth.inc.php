@@ -867,3 +867,15 @@ function ldap_mbox_login($user, $pass, $extra = null){
 
   return 'user';
 }
+
+function idn_to_ascii_username($username) {
+  $at = strrpos($username, '@');
+  if ($at === false || preg_match('/^[\x00-\x7f]*$/', $username) === 1) {
+    return $username;
+  }
+  $domain = idn_to_ascii(substr($username, $at + 1), 0, INTL_IDNA_VARIANT_UTS46);
+  if ($domain === false) {
+    return $username;
+  }
+  return substr($username, 0, $at + 1) . $domain;
+}

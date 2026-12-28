@@ -496,8 +496,12 @@ class GroupService
         if ($at === false || $at === 0) {
             return null;
         }
+        $local = substr($value, 0, $at);
+        if (preg_match('/^[a-z0-9.!#$%&\'*+\/=?^_`{|}~-]+$/', $local) !== 1) {
+            return null;
+        }
         $domain = idn_to_ascii(substr($value, $at + 1), 0, INTL_IDNA_VARIANT_UTS46);
-        $address = substr($value, 0, $at) . '@' . $domain;
+        $address = $local . '@' . $domain;
         return ($domain !== false && filter_var($address, FILTER_VALIDATE_EMAIL)) ? $address : null;
     }
 

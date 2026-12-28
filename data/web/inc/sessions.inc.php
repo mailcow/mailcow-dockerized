@@ -163,37 +163,30 @@ function session_check() {
     );
     return false;
   }
-  // Check if this is a POST request (form-encoded or JSON)
-  $is_post_request = !empty($_POST) || (
-    isset($_SERVER['CONTENT_TYPE']) &&
-    strpos($_SERVER['CONTENT_TYPE'], 'application/json') !== false
-  );
-
-  if ($is_post_request) {
-    // Skip CSRF check for DataTables server-side processing endpoints
-    // These are read-only operations (equivalent to GET) authenticated by session
-    $is_search_endpoint = (
-      isset($_GET['query']) &&
-      preg_match('#^search/(domain|mailbox)$#', $_GET['query'])
-    );
-
-    if (!$is_search_endpoint && !empty($_POST)) {
-      if ($_SESSION['CSRF']['TOKEN'] != $_POST['csrf_token']) {
-        $_SESSION['return'][] = array(
-          'type' => 'warning',
-          'msg' => 'session_token'
-        );
-        return false;
-      }
-      unset($_POST['csrf_token']);
-      $_SESSION['CSRF']['TOKEN'] = bin2hex(random_bytes(32));
-      $_SESSION['CSRF']['TIME'] = time();
-    }
+  if (!session_unsafe_method()) {
+    return true;
   }
+  $token = $_SERVER['HTTP_X_CSRF_TOKEN'] ?? $_POST['csrf_token'] ?? '';
+  if (!is_string($token) || !hash_equals((string)$_SESSION['CSRF']['TOKEN'], $token)) {
+    $_SESSION['return'][] = array(
+      'type' => 'warning',
+      'msg' => 'session_token'
+    );
+    return false;
+  }
+  unset($_POST['csrf_token']);
   return true;
 }
 
+function session_unsafe_method() {
+  return !in_array($_SERVER['REQUEST_METHOD'] ?? 'GET', array('GET', 'HEAD', 'OPTIONS'), true);
+}
+
 if (isset($_SESSION['mailcow_cc_role']) && session_check() === false) {
+  if (session_unsafe_method() && empty($_POST) && empty($_FILES)) {
+    http_response_code(403);
+    exit();
+  }
   $_POST = array();
   $_FILES = array();
 }

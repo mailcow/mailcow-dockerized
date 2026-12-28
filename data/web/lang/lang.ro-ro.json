@@ -37,7 +37,7 @@
         "add_domain_only": "Adaugă numai domeniu",
         "add_domain_restart": "Adaugă un domeniu și repornește SOGo",
         "alias_address": "Adresă/e alias",
-        "alias_address_info": "<small>Adresă/e de email completă/e sau @example.com, pentru a prinde toate mesajele pentru un domeniu (separate prin virgulă). <bnumai domenii mailcow</b>.</small>",
+        "alias_address_info": "<small>Adresă/e de email completă/e sau @example.com, pentru a prinde toate mesajele pentru un domeniu (separate prin virgulă). <b>numai domenii mailcow</b>.</small>",
         "alias_domain": "Domeniu alias",
         "alias_domain_info": "<small>Doar nume de domenii valide (separate prin virgulă).</small>",
         "app_name": "Nume aplicație",
@@ -301,7 +301,7 @@
         "to_top": "Înapoi la început",
         "transport_dest_format": "Sintaxa: exemplu.org, .example.org, *, box@example.org (mai multe valori pot fi separate prin virgulă)",
         "transport_maps": "Hărți de transport",
-        "transports_hint": "→ O intrare a hărții de transport <b>suprascrie</b> o hartă de transport dependentă de expeditor</b>.<br>\n→ Setările pentru politica TLS de ieșire per-utilizator sunt ignorate și pot fi impuse numai prin intrările hărții politicii TLS.<br>\n→ Serviciul de transport pentru transporturi definite este întotdeauna \"smtp:\".<br>\n→ Adresele care se potrivesc cu \"/localhost$/\" vor fi întotdeauna transportate prin \"local:\", prin urmare, o destinație \"*\" nu se va aplica acelor adrese.<br>\n→ Pentru a determina datele de identificare pentru un hop următor \"[host]:25\", Postfix <b>întotdeauna</b> interoghează pentru \"host\" înainte de a căuta \"[host]:25\". Acest comportament face imposibilă folosirea în același timp a \"host\" și \"[host]:25\".",
+        "transports_hint": "→ O intrare a hărții de transport <b>suprascrie</b> o hartă de transport dependentă de expeditor.<br>\n→ Setările pentru politica TLS de ieșire per-utilizator sunt ignorate și pot fi impuse numai prin intrările hărții politicii TLS.<br>\n→ Serviciul de transport pentru transporturi definite este întotdeauna \"smtp:\".<br>\n→ Adresele care se potrivesc cu \"/localhost$/\" vor fi întotdeauna transportate prin \"local:\", prin urmare, o destinație \"*\" nu se va aplica acelor adrese.<br>\n→ Pentru a determina datele de identificare pentru un hop următor \"[host]:25\", Postfix <b>întotdeauna</b> interoghează pentru \"host\" înainte de a căuta \"[host]:25\". Acest comportament face imposibilă folosirea în același timp a \"host\" și \"[host]:25\".",
         "transport_test_rcpt_info": "→ Utilizează null@hosted.mailcow.de pentru a testa retransmisia către o destinație străină.",
         "ui_footer": "Subsol (HTML permis)",
         "ui_header_announcement": "Anunțuri",
@@ -490,8 +490,7 @@
         "dns_records_data": "Date corecte",
         "dns_records_name": "Nume",
         "dns_records_status": "Stare curentă",
-        "dns_records_type": "Tip",
-        "optional": "Această înregistrare este opțională."
+        "dns_records_type": "Tip"
     },
     "edit": {
         "acl": "ACL (Permisiune)",
@@ -894,7 +893,7 @@
         "alias_domain_removed": "Domeniul alias %s a fost eliminat",
         "alias_modified": "Modificările adresei alias %s au fost salvate",
         "alias_removed": "Aliasul %s a fost eliminat",
-        "aliasd_added": "A fost adăugat domeniul alias %s (%d)",
+        "aliasd_added": "A fost adăugat domeniul alias %s",
         "aliasd_modified": "Modificările domeniului alias %s au fost salvate",
         "app_links": "Modificări salvate în link-urile aplicației",
         "app_passwd_added": "A fost adăugată noua parolă a aplicației",
@@ -960,8 +959,7 @@
         "verified_totp_login": "Autentificarea TOTP verificată",
         "verified_webauthn_login": "Autentificarea WebAuthn verificată",
         "verified_fido2_login": "Conectare FIDO2 verificată",
-        "verified_yotp_login": "Autentificarea Yubico OTP verificată",
-        "domain_add_dkim_available": "O cheie DKIM deja a existat"
+        "verified_yotp_login": "Autentificarea Yubico OTP verificată"
     },
     "tfa": {
         "api_register": "%s utilizează API-ul Yubico Cloud. Obțineți o cheie API pentru cheia dvs. de <a href=\"https://upgrade.yubico.com/getapikey/\" target=\"_blank\">aici</a>",
@@ -1171,6 +1169,7 @@
     },
     "warning": {
         "cannot_delete_self": "Nu se poate șterge utilizatorul conectat",
+        "domain_add_dkim_available": "O cheie DKIM deja a existat",
         "domain_added_sogo_failed": "Domeniul a fost adăugat, dar nu a reușit să repornească SOGo, verifică jurnalele serverului.",
         "dovecot_restart_failed": "Restartarea Dovecot a eșuat, verificați jurnalul",
         "fuzzy_learn_error": "Eroare de învățare fuzzy hash: %s",

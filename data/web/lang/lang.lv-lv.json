@@ -253,8 +253,7 @@
         "dns_records_data": "Pareizi dati",
         "dns_records_name": "Nosaukums",
         "dns_records_status": "Pašreizējais stāvoklis",
-        "dns_records_type": "Tips",
-        "optional": "Šis ieraksts nav obligāts."
+        "dns_records_type": "Tips"
     },
     "edit": {
         "active": "Aktīvs",

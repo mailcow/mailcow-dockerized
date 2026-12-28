@@ -31,6 +31,9 @@ class BanManagerTest(unittest.TestCase):
   def active(self):
     return self.r.hgetall('F2B_ACTIVE_BANS')
 
+  def sources(self):
+    return self.r.hgetall('F2B_ACTIVE_BAN_SOURCES')
+
   def test_bans_after_max_attempts(self):
     self.attempts('203.0.113.1', 2)
     self.assertEqual(self.active(), {})
@@ -50,6 +53,20 @@ class BanManagerTest(unittest.TestCase):
     self.attempts('203.0.113.2', 2)
     self.attempts('2001:db8::1', 3)
     self.assertEqual(set(self.active()), {'203.0.113.0/24', '2001:db8::/64'})
+
+  def test_ban_stores_the_address_that_caused_it(self):
+    self.configure(netban_ipv4=24, netban_ipv6=64)
+    self.attempts('203.0.113.1', 1)
+    self.attempts('203.0.113.77', 2)
+    self.attempts('2001:db8::5', 3)
+    self.assertEqual(self.sources(), {'203.0.113.0/24': '203.0.113.77', '2001:db8::/64': '2001:db8::5'})
+
+  def test_source_is_stored_before_the_ban(self):
+    keys = []
+    hset = self.r.hset
+    self.r.hset = lambda key, field, value: (keys.append(key), hset(key, field, value))
+    self.attempts('203.0.113.1', 3)
+    self.assertEqual(keys, ['F2B_ACTIVE_BAN_SOURCES', 'F2B_ACTIVE_BANS'])
 
   def test_further_attempts_of_a_banned_network_are_ignored(self):
     self.attempts('203.0.113.1', 3)
@@ -113,6 +130,16 @@ class BanManagerTest(unittest.TestCase):
     self.assertEqual(self.r.hgetall('F2B_QUEUE_UNBAN'), {})
     self.assertEqual(self.tables.rules, set())
 
+  def test_lifted_bans_drop_their_source(self):
+    self.attempts('203.0.113.1', 3)
+    self.attempts('198.51.100.1', 3)
+    self.r.hset('F2B_QUEUE_UNBAN', '203.0.113.1/32', 1)
+    self.bans.purge()
+    self.assertEqual(self.sources(), {'198.51.100.1/32': '198.51.100.1'})
+    self.clock.now += 61
+    self.bans.purge()
+    self.assertEqual(self.sources(), {})
+
   def test_unban_queue_with_containing_network(self):
     self.attempts('203.0.113.1', 3)
     self.attempts('203.0.113.2', 3)
@@ -147,6 +174,15 @@ class BanManagerTest(unittest.TestCase):
     self.bans.restore()
     self.assertEqual(self.bans.banned, {'203.0.113.1/32'})
     self.assertEqual(self.tables.rules, set())
+
+  def test_restore_drops_sources_without_active_ban(self):
+    self.r.hset('F2B_ACTIVE_BANS', '203.0.113.0/24', str(int(self.clock.now + 60)))
+    self.r.hset('F2B_ACTIVE_BANS', '198.51.100.0/24', str(int(self.clock.now - 1)))
+    self.r.hset('F2B_ACTIVE_BAN_SOURCES', '203.0.113.0/24', '203.0.113.7')
+    self.r.hset('F2B_ACTIVE_BAN_SOURCES', '198.51.100.0/24', '198.51.100.7')
+    self.r.hset('F2B_ACTIVE_BAN_SOURCES', '192.0.2.0/24', '192.0.2.7')
+    self.bans.restore()
+    self.assertEqual(self.sources(), {'203.0.113.0/24': '203.0.113.7'})
 
   def test_denylist(self):
     self.bans.set_denylist(['198.51.100.0/24', '203.0.113.5', 'nonsense'])

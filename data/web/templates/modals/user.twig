@@ -373,6 +373,32 @@
     </div>
   </div>
 </div><!-- temp alias modal -->
+<!-- temp alias edit modal -->
+<div class="modal fade" id="tempAliasEditModal" tabindex="-1" role="dialog" aria-labelledby="tempAliasEditModalLabel">
+  <div class="modal-dialog modal-lg" role="document">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h3 class="modal-title">{{ lang.user.edit }}: <span id="temp_alias_edit_address"></span></h3>
+        <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+      </div>
+      <div class="modal-body">
+        <form class="form-horizontal" data-cached-form="false" data-id="tempaliasedit" role="form" method="post" autocomplete="off">
+          <div class="row mb-4">
+            <label class="control-label col-sm-3" for="temp_alias_edit_description">{{ lang.user.description }}</label>
+            <div class="col-sm-5">
+              <input type="text" id="temp_alias_edit_description" class="form-control" name="description" autocomplete="off">
+            </div>
+          </div>
+          <div class="row">
+            <div class="offset-sm-3 col-sm-9">
+              <button class="btn btn-xs-lg d-block d-sm-inline btn-success" id="temp_alias_edit_save" data-action="edit_selected" data-id="tempaliasedit" data-api-url='edit/time_limited_alias' data-api-attr='{}' href="#">{{ lang.user.save }}</button>
+            </div>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+</div><!-- temp alias edit modal -->
 <!-- sieve filter modal -->
 <div class="modal fade" id="userFilterModal" tabindex="-1" role="dialog">
   <div class="modal-dialog modal-lg" role="document">

@@ -191,6 +191,7 @@ $(document).ready(function() {
     $.ajax({
       url: "/inc/ajax/sieve_validation.php",
       type: "post",
+      headers: {"X-CSRF-Token": csrf_token},
       data: { script: script },
       complete: function(data) {
         var response = (data.responseText);
@@ -489,6 +490,7 @@ jQuery(function($){
         type: "POST",
         url: "/api/v1/search/domain",
         contentType: "application/json",
+        headers: {"X-CSRF-Token": csrf_token},
         processData: false,
         data: function(d) {
           return JSON.stringify(d);
@@ -926,6 +928,7 @@ jQuery(function($){
         type: "POST",
         url: "/api/v1/search/mailbox",
         contentType: "application/json",
+        headers: {"X-CSRF-Token": csrf_token},
         processData: false,
         data: function(d) {
           return JSON.stringify(d);

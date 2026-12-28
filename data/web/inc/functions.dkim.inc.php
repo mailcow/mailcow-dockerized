@@ -328,10 +328,7 @@ function dkim($_action, $_data = null, $privkey = false) {
           continue;
         }
         try {
-          $selector = $redis->hGet('DKIM_SELECTORS', $domain);
-          $redis->hDel('DKIM_PUB_KEYS', $domain);
-          $redis->hDel('DKIM_PRIV_KEYS', $selector . '.' . $domain);
-          $redis->hDel('DKIM_SELECTORS', $domain);
+          dkim_delete_key($domain);
         }
         catch (RedisException $e) {
           $_SESSION['return'][] = array(
@@ -354,4 +351,12 @@ function dkim_key_name_taken($dkim_selector, $domain) {
   global $redis;
   return $redis->hExists('DKIM_PRIV_KEYS', $dkim_selector . '.' . $domain)
     && $redis->hGet('DKIM_SELECTORS', $domain) !== $dkim_selector;
+}
+function dkim_delete_key($domain) {
+  global $redis;
+  $selector = $redis->hGet('DKIM_SELECTORS', $domain);
+  $removed = $redis->hDel('DKIM_PUB_KEYS', $domain);
+  $redis->hDel('DKIM_PRIV_KEYS', $selector . '.' . $domain);
+  $redis->hDel('DKIM_SELECTORS', $domain);
+  return $removed > 0;
 }

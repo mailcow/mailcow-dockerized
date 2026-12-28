@@ -3,8 +3,8 @@ import time
 
 
 class BanManager:
-  """Failed attempts and automatic bans (Redis F2B_ACTIVE_BANS: network => expiry), the denylist (F2B_PERM_BANS)
-  and the allowlist. Every firewall change runs under lock, which also guards the other firewall work of netfilter
+  """Failed attempts and automatic bans (Redis F2B_ACTIVE_BANS: network => expiry, F2B_ACTIVE_BAN_SOURCES:
+  network => address whose attempts caused the ban), the denylist (F2B_PERM_BANS) and the allowlist. Every firewall change runs under lock, which also guards the other firewall work of netfilter
   (chains, SNAT), because the backends must not run in parallel."""
 
   def __init__(self, r, tables, options, logger, lock, clock=time.time):
@@ -46,6 +46,8 @@ class BanManager:
       ban_time = self.options.ban_time(counter['ban_counter'])
       self.logger.logCrit('Banning %s for %d minutes' % (net, ban_time / 60))
       # Redis first: a firewall rule without expiry would never be lifted
+      # the source is written before the ban, watchdog looks it up as soon as the ban appears
+      self.r.hset('F2B_ACTIVE_BAN_SOURCES', net, str(ip))
       self.r.hset('F2B_ACTIVE_BANS', net, int(round(now + ban_time)))
       self.banned.add(net)
       if options['manage_external'] != 1:
@@ -62,6 +64,7 @@ class BanManager:
         if normalized not in self.denied:
           self.remove([normalized])
       self.r.hdel('F2B_ACTIVE_BANS', net)
+      self.r.hdel('F2B_ACTIVE_BAN_SOURCES', net)
       self.r.hdel('F2B_QUEUE_UNBAN', net)
       if net in self.banned:
         self.banned.discard(net)
@@ -123,6 +126,10 @@ class BanManager:
         self.banned.add(net)
         self.counter(net)
         restored.append(net)
+      # sources of bans that expired or were removed while netfilter was down
+      stale = [net for net in self.r.hkeys('F2B_ACTIVE_BAN_SOURCES') if net not in self.banned]
+      if stale:
+        self.r.hdel('F2B_ACTIVE_BAN_SOURCES', *stale)
       if restored and self.options.values['manage_external'] != 1:
         self.apply(restored)
     if restored:
