@@ -3,9 +3,9 @@
 # Version: SOGo-5.12.14
 #
 # Applied security patches:
-# -
+# - SOPE: upstream fixes from the master branch after the 5.12.14 tag
 #
-# To add new patches, modify SOGO_SECURITY_PATCHES ARG below with space-separated commit hashes
+# To add new patches, modify SOGO_SECURITY_PATCHES or SOPE_SECURITY_PATCHES ARG below with space-separated commit hashes
 
 FROM debian:bookworm
 
@@ -14,8 +14,11 @@ LABEL maintainer="The Infrastructure Company GmbH <info@servercow.de>"
 ARG DEBIAN_FRONTEND=noninteractive
 ARG SOGO_VERSION=SOGo-5.12.14
 ARG SOPE_VERSION=SOPE-5.12.14
-# Security patches to apply (space-separated commit hashes)
+# Security patches to apply (space-separated full commit hashes, oldest first)
 ARG SOGO_SECURITY_PATCHES=""
+ARG SOPE_SECURITY_PATCHES="\
+  3f9f2e92f6a50708ab1e357248b5aa71629960b7 \
+  f096112c0b70acd8b21e2b4fe0e8a8e425ea60ab"
 # renovate: datasource=github-releases depName=tianon/gosu versioning=semver-coerced extractVersion=^(?<version>.*)$
 ARG GOSU_VERSION=1.20
 ENV LC_ALL=C
@@ -79,6 +82,12 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
   # Build SOPE
   && git clone --depth 1 --branch ${SOPE_VERSION} https://github.com/Alinto/sope.git /tmp/sope \
   && cd /tmp/sope \
+  && git config user.email "builder@mailcow.local" \
+  && git config user.name "SOGo Builder" \
+  && for patch in ${SOPE_SECURITY_PATCHES}; do \
+       echo "Applying security patch: ${patch}"; \
+       git fetch origin ${patch} && git cherry-pick ${patch} || exit 1; \
+     done \
   && rm -rf .git \
   && . /usr/share/GNUstep/Makefiles/GNUstep.sh \
   && ./configure --prefix=/usr --disable-debug --disable-strip \
@@ -93,7 +102,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
   && git config user.name "SOGo Builder" \
   && for patch in ${SOGO_SECURITY_PATCHES}; do \
        echo "Applying security patch: ${patch}"; \
-       git fetch origin ${patch} && git cherry-pick ${patch}; \
+       git fetch origin ${patch} && git cherry-pick ${patch} || exit 1; \
      done \
   && rm -rf .git \
   && . /usr/share/GNUstep/Makefiles/GNUstep.sh \
