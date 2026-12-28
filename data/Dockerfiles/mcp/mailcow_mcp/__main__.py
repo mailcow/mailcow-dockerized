@@ -17,6 +17,7 @@ from mcp.server.transport_security import TransportSecuritySettings
 
 from .auth import SCOPE
 from .config import Config
+from .limits import MAX_CONNECTIONS, MAX_REQUEST_BYTES
 from .server import build_server
 
 
@@ -26,6 +27,7 @@ def build_app(config: Config) -> Starlette:
         streamable_http_path="/mcp",
         stateless_http=True,
         json_response=True,
+        max_request_body_size=MAX_REQUEST_BYTES,
         # Behind nginx, which also answers for ADDITIONAL_SERVER_NAMES; every call needs a token
         transport_security=TransportSecuritySettings(enable_dns_rebinding_protection=False),
         host="0.0.0.0",
@@ -60,7 +62,7 @@ def main() -> None:
             time.sleep(3600)
     logging.getLogger(__name__).info("MCP server for %s", config.resource_url)
     uvicorn.run(build_app(config), host="0.0.0.0", port=config.listen_port, proxy_headers=False,
-                log_level=config.log_level.lower(), access_log=False)
+                limit_concurrency=MAX_CONNECTIONS, log_level=config.log_level.lower(), access_log=False)
 
 
 if __name__ == "__main__":

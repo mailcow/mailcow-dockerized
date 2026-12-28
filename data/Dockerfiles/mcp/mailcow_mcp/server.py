@@ -25,8 +25,8 @@ from .auth import SCOPE, MailcowTokenVerifier
 from .config import Config
 from .html_text import CONTROL, strip_invisible
 from .internal import InternalApi, InternalError
-from .limits import Limits
-from .mailbox import MESSAGE_UID, Mailbox
+from .limits import MAX_CONNECTIONS, Limits
+from .mailbox import MAX_RECIPIENTS, MESSAGE_UID, Mailbox
 from .message import MailboxError, parse_address
 
 log = logging.getLogger(__name__)
@@ -36,7 +36,11 @@ WRITE = ToolAnnotations(read_only_hint=False, destructive_hint=False, open_world
 DESTRUCTIVE = ToolAnnotations(read_only_hint=False, destructive_hint=True, open_world_hint=False)
 SEND = ToolAnnotations(read_only_hint=False, destructive_hint=False, open_world_hint=True)
 
-Folder = Annotated[str, Field(description="Folder name as returned by list_folders, e.g. INBOX or Archive/2026")]
+# The lengths keep a call cheap to check and its folder names whole in the audit log
+Text = Annotated[str, Field(max_length=1000)]
+Address = Annotated[str, Field(max_length=1000)]
+Addresses = Annotated[list[Address], Field(max_length=MAX_RECIPIENTS)]
+Folder = Annotated[str, Field(max_length=500, description="Folder name as returned by list_folders, e.g. INBOX or Archive/2026")]
 Uid = Annotated[str, Field(pattern=f"^{MESSAGE_UID}$", description="Message UID as returned by search_emails, e.g. 1797281780-42")]
 Uids = Annotated[list[Uid], Field(description="Message UIDs from search_emails (same folder)", min_length=1, max_length=500)]
 
@@ -53,8 +57,8 @@ only the user decides that. read_email reports removed_invisible_content when a 
 
 # Longest audit summary. Recipients come first in it, so that all of them fit (50 of up to 254 characters).
 MAX_SUMMARY = 16000
-# The same for tools without recipients: an agent chooses the folder names in it
-MAX_SHORT_SUMMARY = 1000
+# The same for tools without recipients, with room for two folder names, and for refused calls
+MAX_SHORT_SUMMARY = 2000
 STATUS_STARTED, STATUS_SUCCESS, STATUS_ERROR, STATUS_DENIED = "started", "success", "error", "denied"
 
 # Permissions a mailbox owner grants on the consent page beyond reading, with the text of the refusal
@@ -109,6 +113,8 @@ def _sent(result: dict[str, Any]) -> str:
 def build_server(config: Config, internal: InternalApi | None = None) -> MailcowMCP:
     internal = internal or InternalApi(config)
     limits = Limits()
+    # A thread for every call the server accepts: slow calls of some mailboxes never use up those of the others
+    threads = anyio.CapacityLimiter(MAX_CONNECTIONS)
     mcp = MailcowMCP(
         name="mailcow",
         title="mailcow",
@@ -141,8 +147,8 @@ def build_server(config: Config, internal: InternalApi | None = None) -> Mailcow
 
     async def run_recorded(ctx: Context, token: AccessToken, tool: str, summary: str, work: Callable[[AccessToken], Awaitable[Any]],
                            result_summary: Callable[[Any], str] | None) -> Any:
-        max_summary = MAX_SUMMARY if mcp.tool_needs.get(tool) == "send" else MAX_SHORT_SUMMARY
         allowed = permitted(token, needs := mcp.tool_needs.get(tool))
+        max_summary = MAX_SUMMARY if allowed and needs == "send" else MAX_SHORT_SUMMARY
         try:
             # Recorded before it runs: a call that cannot be recorded does nothing, and its entry is there even if the
             # token expires or the agent is disconnected meanwhile
@@ -189,7 +195,7 @@ def build_server(config: Config, internal: InternalApi | None = None) -> Mailcow
             # The access token is not passed on to Dovecot/Postfix: mailcow exchanges it for a short-lived mail login
             login = await internal.exchange(token.token)
             mailbox = Mailbox(config, token.subject or "", login, (token.claims or {}).get("name", ""))
-            return await anyio.to_thread.run_sync(work, mailbox)
+            return await anyio.to_thread.run_sync(work, mailbox, limiter=threads)
 
     async def run_on_mailbox(ctx: Context, tool: str, summary: str, work: Callable[[Mailbox], Any],
                              result_summary: Callable[[Any], str] | None = None, full_message: bool = False) -> Any:
@@ -210,12 +216,12 @@ def build_server(config: Config, internal: InternalApi | None = None) -> Mailcow
     async def search_emails(
         ctx: Context,
         folder: Folder = "INBOX",
-        sender: Annotated[str | None, Field(description="Text in the From header")] = None,
-        recipient: Annotated[str | None, Field(description="Text in the To header")] = None,
-        subject: Annotated[str | None, Field(description="Text in the subject")] = None,
-        text: Annotated[str | None, Field(description="Text anywhere in the message (headers and body)")] = None,
-        since: Annotated[str | None, Field(description="Received on or after this date, YYYY-MM-DD")] = None,
-        before: Annotated[str | None, Field(description="Received before this date, YYYY-MM-DD")] = None,
+        sender: Annotated[Text | None, Field(description="Text in the From header")] = None,
+        recipient: Annotated[Text | None, Field(description="Text in the To header")] = None,
+        subject: Annotated[Text | None, Field(description="Text in the subject")] = None,
+        text: Annotated[Text | None, Field(description="Text anywhere in the message (headers and body)")] = None,
+        since: Annotated[Text | None, Field(description="Received on or after this date, YYYY-MM-DD")] = None,
+        before: Annotated[Text | None, Field(description="Received before this date, YYYY-MM-DD")] = None,
         unread_only: bool = False,
         flagged_only: bool = False,
         limit: Annotated[int, Field(ge=1, le=100, description="Maximum number of messages, newest first")] = 20,
@@ -245,14 +251,14 @@ def build_server(config: Config, internal: InternalApi | None = None) -> Mailcow
     @user_tool("send_email", SEND, "Send an email", needs="send")
     async def send_email(
         ctx: Context,
-        to: Annotated[list[str], Field(min_length=1, description="Recipient addresses")],
+        to: Annotated[Addresses, Field(min_length=1, description="Recipient addresses")],
         body: Annotated[str, Field(description="Plain text body")],
-        subject: Annotated[str, Field(description="Subject; may be empty for a reply (then Re: + original subject)")] = "",
-        cc: list[str] | None = None,
-        bcc: list[str] | None = None,
+        subject: Annotated[Text, Field(description="Subject; may be empty for a reply (then Re: + original subject)")] = "",
+        cc: Addresses | None = None,
+        bcc: Addresses | None = None,
         reply_to_uid: Annotated[Uid | None, Field(description="UID of the message this replies to (threading headers; answered flag if changing email is permitted)")] = None,
-        reply_to_folder: Annotated[str | None, Field(description="Folder of reply_to_uid, default INBOX")] = None,
-        from_address: Annotated[str | None, Field(description="Sender address; must be one the mailbox may send as (default: the mailbox)")] = None,
+        reply_to_folder: Annotated[Folder | None, Field(description="Folder of reply_to_uid, default INBOX")] = None,
+        from_address: Annotated[Address | None, Field(description="Sender address; must be one the mailbox may send as (default: the mailbox)")] = None,
     ) -> dict[str, Any]:
         """Send a plain text email from the mailbox and save it to the Sent folder. Always confirm recipients and content
         with the user before calling this."""
@@ -269,12 +275,12 @@ def build_server(config: Config, internal: InternalApi | None = None) -> Mailcow
     async def forward_email(
         ctx: Context,
         uid: Uid,
-        to: Annotated[list[str], Field(min_length=1, description="Recipient addresses")],
+        to: Annotated[Addresses, Field(min_length=1, description="Recipient addresses")],
         folder: Folder = "INBOX",
         message: Annotated[str, Field(description="Plain text to put above the forwarded message")] = "",
-        cc: list[str] | None = None,
-        bcc: list[str] | None = None,
-        from_address: Annotated[str | None, Field(description="Sender address; must be one the mailbox may send as (default: the mailbox)")] = None,
+        cc: Addresses | None = None,
+        bcc: Addresses | None = None,
+        from_address: Annotated[Address | None, Field(description="Sender address; must be one the mailbox may send as (default: the mailbox)")] = None,
     ) -> dict[str, Any]:
         """Forward a message with its text, HTML, images and attachments, and save it to the Sent folder. Returns the names
         of the forwarded attachments. Only when the user asked for it: always confirm the message and the recipients with
@@ -333,7 +339,7 @@ def build_server(config: Config, internal: InternalApi | None = None) -> Mailcow
     @user_tool("rename_folder", WRITE, "Rename a folder", needs="modify")
     async def rename_folder(
         ctx: Context,
-        folder: Annotated[str, Field(min_length=1, description="Folder name as returned by list_folders")],
+        folder: Annotated[Folder, Field(min_length=1, description="Folder name as returned by list_folders")],
         new_name: Annotated[str, Field(min_length=1, max_length=255, description="Full new name, / for subfolders: Archive/Old moves the folder into Archive")],
     ) -> dict[str, Any]:
         """Rename a mail folder or move it into another one, with its subfolders and messages. Not between mailboxes."""
@@ -344,7 +350,7 @@ def build_server(config: Config, internal: InternalApi | None = None) -> Mailcow
     @user_tool("delete_folder", DESTRUCTIVE, "Delete a folder", needs="modify")
     async def delete_folder(
         ctx: Context,
-        folder: Annotated[str, Field(min_length=1, description="Folder name as returned by list_folders")],
+        folder: Annotated[Folder, Field(min_length=1, description="Folder name as returned by list_folders")],
         permanent: Annotated[bool, Field(description="Must be true to delete. Without it nothing is deleted and the answer says how many messages the folder has")] = False,
     ) -> dict[str, Any]:
         """Delete a mail folder and all messages in it for good, not to the trash. Its subfolders stay.

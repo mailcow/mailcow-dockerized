@@ -16,10 +16,14 @@ from .message import MailboxError
 
 log = logging.getLogger(__name__)
 
-# Tool calls of one mailbox: per minute, and at the same time (each holds one of the 40 worker threads of anyio)
+# Of the whole server: connections at the same time, and the size of a request (the longest email that can be sent)
+MAX_CONNECTIONS = 100
+MAX_REQUEST_BYTES = 1048576
+# Tool calls of one mailbox: per minute, at the same time, and how many more may wait for their turn
 MAX_CALLS_PER_MINUTE = 120
 MAX_PARALLEL_CALLS = 4
-# Full messages parsed at the same time: one can take 200 MB, the container has 768 MB. One per mailbox, so that a
+MAX_WAITING_CALLS = 16
+# Full messages parsed at the same time: one can take 220 MB, the container has 768 MB. One per mailbox, so that a
 # mailbox never holds all of them.
 MAX_FULL_MESSAGES = 2
 # Seconds a call waits for its turn
@@ -57,6 +61,8 @@ class Limits:
     async def call(self, mailbox: str) -> AsyncIterator[None]:
         """One tool call. MailboxError if the mailbox had too many in this minute or its other calls take too long."""
         usage = self._count(mailbox)
+        if usage.active >= MAX_PARALLEL_CALLS + MAX_WAITING_CALLS:
+            raise MailboxError("Too many calls at the same time for this mailbox, wait for the others")
         usage.active += 1
         try:
             async with _turn(usage.calls):

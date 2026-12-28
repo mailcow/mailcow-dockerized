@@ -6,7 +6,7 @@ import anyio
 import pytest
 
 from mailcow_mcp import limits as limits_mod
-from mailcow_mcp.limits import MAX_CALLS_PER_MINUTE, MAX_FULL_MESSAGES, MAX_PARALLEL_CALLS, Limits
+from mailcow_mcp.limits import MAX_CALLS_PER_MINUTE, MAX_FULL_MESSAGES, MAX_PARALLEL_CALLS, MAX_WAITING_CALLS, Limits
 from mailcow_mcp.message import MailboxError
 
 
@@ -66,6 +66,24 @@ def test_a_mailbox_never_holds_all_full_messages():
                 await anyio.wait_all_tasks_blocked()
             assert running == ["alice", "bob"] and len(running) == MAX_FULL_MESSAGES
             tasks.cancel_scope.cancel()
+    anyio.run(main)
+
+
+def test_only_some_calls_may_wait():
+    async def main() -> None:
+        limits, running = Limits(), []
+        async with anyio.create_task_group() as tasks:
+            for _ in range(MAX_PARALLEL_CALLS + MAX_WAITING_CALLS):
+                tasks.start_soon(busy, limits, "alice", running)
+            await anyio.wait_all_tasks_blocked()
+            with pytest.raises(MailboxError, match="same time"):
+                async with limits.call("alice"):
+                    pass
+            async with limits.call("bob"):
+                pass
+            tasks.cancel_scope.cancel()
+        async with limits.call("alice"):
+            pass
     anyio.run(main)
 
 

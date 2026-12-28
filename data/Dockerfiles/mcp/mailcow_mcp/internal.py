@@ -31,7 +31,8 @@ def internal_tls_context() -> ssl.SSLContext:
 class InternalApi:
     def __init__(self, config: Config):
         self._url = config.internal_url
-        self._client = httpx.AsyncClient(verify=internal_tls_context(), timeout=15.0)
+        # Few connections: mailcow's web interface has 15 PHP processes for everything
+        self._client = httpx.AsyncClient(verify=internal_tls_context(), timeout=15.0, limits=httpx.Limits(max_connections=8))
 
     async def _post(self, body: dict[str, Any]) -> tuple[int, Any]:
         try:

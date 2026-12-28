@@ -12,6 +12,7 @@ from mailcow_mcp import server as server_mod
 from mailcow_mcp.__main__ import build_app
 from mailcow_mcp.config import Config
 from mailcow_mcp.internal import InternalError
+from mailcow_mcp.limits import MAX_REQUEST_BYTES
 from mailcow_mcp.message import parse_address
 
 USER_TOKEN = "a" * 40
@@ -241,10 +242,12 @@ def test_only_uids_of_a_search_are_accepted(env, uid):
     assert FakeMailbox.calls == []
 
 
-def test_read_only_tools_change_nothing(env):
+def test_annotations_tell_what_a_tool_changes(env):
     client, _ = env
-    tools = {t["name"]: t for t in rpc(client, USER_TOKEN, "tools/list").json()["result"]["tools"]}
-    assert set(tools["read_email"]["inputSchema"]["properties"]) == {"uid", "folder"}
+    tools = {t["name"]: t["annotations"] for t in rpc(client, USER_TOKEN, "tools/list").json()["result"]["tools"]}
+    changing = MODIFY_TOOLS | {"send_email", "forward_email"}
+    assert {name for name, a in tools.items() if not a["readOnlyHint"]} == changing
+    assert {name for name, a in tools.items() if a["destructiveHint"]} == {"delete_emails", "delete_folder"}
 
 
 def test_send_email_audit_names_every_recipient_by_address(env):
@@ -260,7 +263,7 @@ def test_send_email_audit_names_every_recipient_by_address(env):
     assert summary.endswith("accepted for all")
 
 
-@pytest.mark.parametrize("tool, arguments", [("send_email", {"subject": "s", "body": "b"}), ("forward_email", {"uid": "5-7", "folder": "F" * 9000})])
+@pytest.mark.parametrize("tool, arguments", [("send_email", {"subject": "s", "body": "b"}), ("forward_email", {"uid": "5-7", "folder": "F" * 500})])
 def test_the_audit_log_has_room_for_every_recipient(env, tool, arguments):
     client, db = env
     addresses = [f"{n:02}" + "a" * 240 + "@example.org" for n in range(50)]
@@ -301,9 +304,16 @@ def test_read_only_agents_see_and_use_only_the_read_tools(env):
     names = tool_names(client, READ_ONLY_TOKEN)
     assert names & (MODIFY_TOOLS | {"send_email", "forward_email"}) == set()
     assert {"list_folders", "search_emails", "read_email", "find_contacts", "get_my_account"} <= names
-    for tool, arguments in (("move_emails", {"uids": ["5-1"], "target_folder": "Archive"}),
-                            ("send_email", {"to": ["bob@example.org"], "body": "x"}),
-                            ("forward_email", {"uid": "5-1", "to": ["bob@example.org"]})):
+    refused = {"move_emails": {"uids": ["5-1"], "target_folder": "Archive"},
+               "mark_emails": {"uids": ["5-1"], "read": True},
+               "delete_emails": {"uids": ["5-1"]},
+               "create_folder": {"name": "New"},
+               "rename_folder": {"folder": "Old", "new_name": "New"},
+               "delete_folder": {"folder": "Old", "permanent": True},
+               "send_email": {"to": ["bob@example.org"], "body": "x"},
+               "forward_email": {"uid": "5-1", "to": ["bob@example.org"]}}
+    assert set(refused) == MODIFY_TOOLS | {"send_email", "forward_email"}
+    for tool, arguments in refused.items():
         calls = len(FakeMailbox.calls)
         result = rpc(client, READ_ONLY_TOKEN, "tools/call", {"name": tool, "arguments": arguments}).json()["result"]
         assert result["isError"] is True and "has not allowed this agent" in result["content"][0]["text"]
@@ -361,5 +371,37 @@ def test_calls_above_the_limit_do_nothing_and_fill_no_log(env, monkeypatch):
 
 def test_a_long_folder_name_does_not_fill_the_audit_log(env):
     client, db = env
-    call_tool(client, USER_TOKEN, "read_email", uid="1-1", folder="x" * 100000)
+    call_tool(client, USER_TOKEN, "move_emails", uids=["1-1"], folder="x" * 500, target_folder="y" * 500)
+    assert db.rows[-1][4].endswith("; 1 moved") and "y" * 500 in db.rows[-1][4]
     assert len(db.rows[-1][4]) <= server_mod.MAX_SHORT_SUMMARY
+
+
+@pytest.mark.parametrize("tool, arguments", [
+    ("read_email", {"uid": "1-1", "folder": "x" * 501}),
+    ("search_emails", {"text": "x" * 1001}),
+    ("rename_folder", {"folder": "x" * 501, "new_name": "New"}),
+    ("send_email", {"to": ["x" * 1001 + "@example.org"], "body": "x"}),
+    ("send_email", {"to": ["bob@example.org"] * 51, "body": "x"}),
+    ("send_email", {"to": ["bob@example.org"], "bcc": ["bob@example.org"] * 51, "body": "x"}),
+    ("forward_email", {"uid": "1-1", "to": ["bob@example.org"], "from_address": "x" * 1001}),
+])
+def test_long_arguments_are_refused(env, tool, arguments):
+    client, db = env
+    rows = len(db.rows)
+    assert rpc(client, USER_TOKEN, "tools/call", {"name": tool, "arguments": arguments}).json()["result"]["isError"] is True
+    assert len(db.rows) == rows
+
+
+def test_large_requests_are_refused(env):
+    client, _ = env
+    call = {"name": "send_email", "arguments": {"to": ["bob@example.org"], "body": "x" * (MAX_REQUEST_BYTES - 1000)}}
+    assert not rpc(client, USER_TOKEN, "tools/call", call).json()["result"].get("isError")
+    call["arguments"]["body"] += "x" * 1000
+    assert rpc(client, USER_TOKEN, "tools/call", call).status_code == 413
+
+
+def test_a_refused_call_does_not_fill_the_audit_log(env):
+    client, db = env
+    arguments = {"to": [("a" * 240 + "@example.org")] * 50, "body": "x"}
+    assert rpc(client, READ_ONLY_TOKEN, "tools/call", {"name": "send_email", "arguments": arguments}).json()["result"]["isError"] is True
+    assert len(db.rows[-1][4]) <= server_mod.MAX_SHORT_SUMMARY + 20 and "not permitted" in db.rows[-1][4]
