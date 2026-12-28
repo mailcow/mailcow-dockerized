@@ -68,6 +68,12 @@ class AgentService
         return $client;
     }
 
+    /** The admin allows the logged-in mailbox to use agents (user ACL "mcp"), whoever is logged in as it */
+    public function allowed(): bool
+    {
+        return $this->isMailboxUser() && $this->clients->mayUseAgents((string)$this->context->username);
+    }
+
     /** Issues new tokens for a refresh token or authorization code (oauth/token.php), never while the agent is being disconnected */
     public function issueTokens(string $refreshTokenOrCode, callable $issue): mixed
     {

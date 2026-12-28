@@ -846,6 +846,8 @@ function init_db_schema()
           "quarantine_category" => "TINYINT(1) NOT NULL DEFAULT '1'",
           "app_passwds" => "TINYINT(1) NOT NULL DEFAULT '1'",
           "pw_reset" => "TINYINT(1) NOT NULL DEFAULT '1'",
+          // connect AI agents through the MCP server
+          "mcp" => "TINYINT(1) NOT NULL DEFAULT '1'",
         ),
         "keys" => array(
           "primary" => array(
@@ -2199,6 +2201,7 @@ function init_db_schema()
         "acl_quarantine_notification" => 1,
         "acl_quarantine_category" => 1,
         "acl_app_passwds" => 1,
+        "acl_mcp" => 1,
       )
     );
     $stmt = $pdo->prepare("SELECT id FROM `templates` WHERE `type` = :type AND `template` = :template");
@@ -2231,6 +2234,10 @@ function init_db_schema()
         ":attributes" => json_encode($default_mailbox_template["attributes"])
       ));
     }
+
+    // Templates from before the user ACL "mcp" allow it, as the mailboxes do (default of the column)
+    $pdo->query("UPDATE `templates` SET `attributes` = JSON_SET(`attributes`, '$.acl_mcp', 1)
+      WHERE `type` = 'mailbox' AND JSON_VALUE(`attributes`, '$.acl_mcp') IS NULL;");
 
     // remove old sogo views and triggers
     $pdo->query("DROP TRIGGER IF EXISTS sogo_update_password");

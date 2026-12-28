@@ -43,6 +43,9 @@ elseif ($mcp_client !== null && !$mcp_module->registration->redirectsAllowed($mc
   // MCP_ALLOWED_REDIRECT_HOSTS was set after the client registered
   $consent_denied = 'mcp_redirect_not_allowed';
 }
+elseif ($mcp_client !== null && $_SESSION['mailcow_cc_role'] === 'user' && !$mcp_module->agents->allowed()) {
+  $consent_denied = 'mcp_acl_denied';
+}
 elseif (\Mailcow\Mcp\McpModule::impersonatedConsentDenied(getenv(), $_SESSION, $mcp_client !== null)) {
   // Unless MCP_DENY_IMPERSONATED_CONSENT=n: an admin logged in as this mailbox may not connect an MCP agent to it
   $consent_denied = 'mcp_impersonated_denied';

@@ -47,6 +47,14 @@ class AgentServiceTest extends TestCase
         $this->assertSame(['claude.ai', 'claude.com'], $agents[0]->toAgentArray()['redirect_hosts']);
     }
 
+    public function testTheUserAclDecidesWhoMayUseAgents(): void
+    {
+        $this->clients->method('mayUseAgents')->with('user@example.org')->willReturnOnConsecutiveCalls(true, false);
+        $this->assertTrue($this->service(FakeContext::user())->allowed());
+        $this->assertFalse($this->service(FakeContext::user())->allowed());
+        $this->assertFalse($this->service(FakeContext::admin())->allowed());
+    }
+
     public function testOtherRolesHaveNoAgents(): void
     {
         $this->clients->expects($this->never())->method('connectedForUser');

@@ -23,6 +23,10 @@ MCP_DENY_IMPERSONATED_CONSENT=y
 Then `docker compose up -d`. After a manual `git pull` (without `update.sh`), also run
 `docker compose restart dovecot-mailcow postfix-mailcow php-fpm-mailcow`: they would not listen on the new ports.
 
+Which mailboxes may use agents is a user permission, "Connect AI agents (MCP)", next to the one for app passwords (ACL of
+the mailbox and mailbox templates, `mcp` in the API). It is on by default. Without it a mailbox cannot connect agents, and
+connected ones stop working until it is back.
+
 If you attach nginx-mailcow to further Docker networks (a reverse proxy network, for example), containers there reach
 its ports 9083, 11993 and 592 while the MCP server is on. All three require a valid MCP token or mail login.
 

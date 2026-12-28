@@ -154,6 +154,12 @@ class McpClientRepository extends Repository
             WHERE `permanent` = 0 AND `client_id` = :client_id)", ['client_id' => (string)$clientId]);
     }
 
+    /** The user ACL "mcp": the mailbox may use agents (TokenRepository checks it for every token too) */
+    public function mayUseAgents(string $username): bool
+    {
+        return $this->query("SELECT 1 FROM `user_acl` WHERE `username` = :username AND `mcp` = 1", ['username' => $username])->fetchColumn() !== false;
+    }
+
     /**
      * Clients the mailbox permitted and currently has a valid access or refresh token of: the agents connected to the mailbox.
      * connected = when the mailbox permitted it (connect() stores a new grant), last_used = last tool call since then.

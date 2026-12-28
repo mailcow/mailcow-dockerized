@@ -417,6 +417,9 @@ $(document).ready(function() {
     if (template.acl_pw_reset == 1){
       acl.push("pw_reset");
     }
+    if (template.acl_mcp == 1){
+      acl.push("mcp");
+    }
     $('#user_acl').selectpicker('val', acl);
 
     $('#rl_value').val(template.rl_value);

@@ -7,6 +7,9 @@
       <span class="d-none d-md-block">{{ lang.user.mcp_agents }}</span>
     </div>
     <div id="collapse-tab-McpAgents" class="card-body collapse" data-bs-parent="#user-content">
+      {% if not mcp_allowed %}
+      <div class="alert alert-warning" role="alert">{{ lang.oauth2.mcp_acl_denied }}</div>
+      {% endif %}
       <p>{{ lang.user.mcp_agents_hint|format(mcp_url|e)|raw }}</p>
       <h5 class="mt-4">{{ lang.user.mcp_agents_connected }}</h5>
       <table id="mcp_agent_table" class="table table-striped dt-responsive w-100"></table>

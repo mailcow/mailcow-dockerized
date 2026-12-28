@@ -535,6 +535,7 @@ components:
         - quarantine_category
         - app_passwds
         - pw_reset
+        - mcp
     ProtocolAccessName:
       type: string
       enum:
@@ -7712,6 +7713,7 @@ paths:
                   - quarantine_notification
                   - app_passwds
                   - pw_reset
+                  - mcp
       responses:
         "200":
           $ref: "#/components/responses/WriteResult"
@@ -12512,6 +12514,7 @@ paths:
                     acl_quarantine_notification: 1
                     acl_quarantine_category: 1
                     acl_app_passwds: 1
+                    acl_mcp: 1
                   created: "2026-09-21 10:23:08"
                   modified: null
         "401":
