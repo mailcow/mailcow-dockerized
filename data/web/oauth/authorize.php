@@ -14,6 +14,11 @@ protect_route();
 
 $request = OAuth2\Request::createFromGlobals();
 $response = new OAuth2\Response();
+if (\Mailcow\Mcp\Controller\McpAuthorizeController::hasMalformedParameters($request)) {
+  $response->setError(400, 'invalid_request', 'A parameter is not a string');
+  $response->send();
+  exit;
+}
 
 // Clients of the MCP server get mailbox access, the consent page names them and says so
 $mcp_module = \Mailcow\Mcp\McpModule::fromGlobals();

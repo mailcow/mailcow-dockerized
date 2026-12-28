@@ -117,6 +117,19 @@ class McpAuthorizeControllerTest extends TestCase
         }
     }
 
+    public function testParametersMustBeText(): void
+    {
+        $this->assertFalse(McpAuthorizeController::hasMalformedParameters(new Request(['client_id' => 'legacy', 'other' => ['x']],
+            ['grant_type' => 'refresh_token', 'client_secret' => null, 'expires' => 1])));
+        foreach (['redirect_uri', 'response_type', 'scope', 'state', 'code_challenge'] as $name) {
+            $this->assertTrue(McpAuthorizeController::hasMalformedParameters(new Request([$name => ['x']])), $name);
+        }
+        foreach (['grant_type', 'client_id', 'client_secret', 'code', 'code_verifier', 'refresh_token'] as $name) {
+            $this->assertTrue(McpAuthorizeController::hasMalformedParameters(new Request([], [$name => ['x']])), $name);
+            $this->assertTrue(McpAuthorizeController::hasMalformedParameters(new Request([], [$name => 1])), $name);
+        }
+    }
+
     public function testOtherAppsKeepOptionalPkce(): void
     {
         $this->assertSame(200, $this->validate('legacy')->getStatusCode());

@@ -83,23 +83,25 @@ class McpClientRepository extends Repository
         });
     }
 
-    /**
-     * Runs $issue, which exchanges a refresh token or an authorization code for new tokens, while no one can disconnect
-     * the agent: it holds the grant, which every disconnect deletes first. Otherwise an exchange that read its token just
-     * before the disconnect would store new ones after it. For other OAuth2 apps it just runs.
-     */
-    public function whileConnected(string $refreshTokenOrCode, callable $issue): mixed
+    /** The MCP client and the mailbox a refresh token or an authorization code belongs to, null for other OAuth2 apps */
+    public function ownerOf(string $refreshTokenOrCode): ?array
     {
-        $owner = $this->query("SELECT `user_id`, `client_id` FROM `mcp_clients` JOIN (
+        return $this->query("SELECT `user_id`, `client_id` FROM `mcp_clients` JOIN (
               SELECT `user_id`, `client_id` FROM `oauth_refresh_tokens` WHERE `refresh_token` = :token
               UNION ALL SELECT `user_id`, `client_id` FROM `oauth_authorization_codes` WHERE `authorization_code` = :code) `t` USING (`client_id`)",
-            ['token' => $refreshTokenOrCode, 'code' => $refreshTokenOrCode])->fetch(PDO::FETCH_ASSOC);
-        if (!$owner) {
-            return $issue();
-        }
+            ['token' => $refreshTokenOrCode, 'code' => $refreshTokenOrCode])->fetch(PDO::FETCH_ASSOC) ?: null;
+    }
+
+    /**
+     * Runs $issue, which exchanges a refresh token or an authorization code of $owner for new tokens, while no one can
+     * disconnect the agent: it holds the grant, which every disconnect deletes first. Otherwise an exchange that read its
+     * token just before the disconnect would store new ones after it. Null without a grant: the agent is not connected.
+     */
+    public function whileConnected(array $owner, callable $issue): mixed
+    {
         return $this->transaction(function () use ($owner, $issue): mixed {
-            $this->query("SELECT 1 FROM `mcp_grants` WHERE `username` = :user_id AND `client_id` = :client_id FOR UPDATE", $owner);
-            return $issue();
+            $grant = $this->query("SELECT 1 FROM `mcp_grants` WHERE `username` = :user_id AND `client_id` = :client_id FOR UPDATE", $owner);
+            return $grant->fetchColumn() === false ? null : $issue();
         });
     }
 

@@ -74,10 +74,16 @@ class AgentService
         return $this->isMailboxUser() && $this->clients->mayUseAgents((string)$this->context->username);
     }
 
-    /** Issues new tokens for a refresh token or authorization code (oauth/token.php), never while the agent is being disconnected */
-    public function issueTokens(string $refreshTokenOrCode, callable $issue): mixed
+    /** The agent and mailbox a refresh token or authorization code was issued to, null for other OAuth2 apps */
+    public function ownerOf(string $refreshTokenOrCode): ?array
     {
-        return $this->clients->whileConnected($refreshTokenOrCode, $issue);
+        return $this->clients->ownerOf($refreshTokenOrCode);
+    }
+
+    /** Issues new tokens to an agent (oauth/token.php), never while it is being disconnected. Null if it is not connected */
+    public function issueTokens(array $owner, callable $issue): mixed
+    {
+        return $this->clients->whileConnected($owner, $issue);
     }
 
     /**

@@ -5793,6 +5793,11 @@ function mailbox($_action, $_type, $_data = null, $_extra = null) {
             $stmt->execute(array(
               ':username' => $username
             ));
+            // First: without it an agent gets no new tokens, see McpClientRepository::whileConnected()
+            $stmt = $pdo->prepare("DELETE FROM `mcp_grants` WHERE `username` = :username");
+            $stmt->execute(array(
+              ':username' => $username
+            ));
             $stmt = $pdo->prepare("DELETE FROM `oauth_access_tokens` WHERE `user_id` = :username");
             $stmt->execute(array(
               ':username' => $username
@@ -5802,10 +5807,6 @@ function mailbox($_action, $_type, $_data = null, $_extra = null) {
               ':username' => $username
             ));
             $stmt = $pdo->prepare("DELETE FROM `oauth_authorization_codes` WHERE `user_id` = :username");
-            $stmt->execute(array(
-              ':username' => $username
-            ));
-            $stmt = $pdo->prepare("DELETE FROM `mcp_grants` WHERE `username` = :username");
             $stmt->execute(array(
               ':username' => $username
             ));

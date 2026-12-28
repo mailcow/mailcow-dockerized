@@ -19,6 +19,9 @@ use OAuth2\Storage\ClientInterface;
  */
 class McpAuthorizeController extends PkceAuthorizeController
 {
+    private const PARAMETERS = ['client_id', 'client_secret', 'code', 'code_challenge', 'code_challenge_method', 'code_verifier',
+        'grant_type', 'password', 'redirect_uri', 'refresh_token', 'response_type', 'scope', 'state', 'username'];
+
     public function __construct(ClientInterface $clientStorage, array $responseTypes, array $config, ScopeInterface $scopeUtil,
         private McpClientRepository $mcpClients)
     {
@@ -44,6 +47,19 @@ class McpAuthorizeController extends PkceAuthorizeController
         if ($response->getHttpHeader('Location') !== null && $this->mcpClients->isMcpClient((string)$clientId)) {
             $response->setHttpHeaders(['Cache-Control' => 'no-store']);
             $response->setStatusCode(400);
+        }
+        return false;
+    }
+
+    /** A parameter of the OAuth2 endpoints is no text (redirect_uri[]=..., a JSON number): the library fails on it */
+    public static function hasMalformedParameters(RequestInterface $request): bool
+    {
+        foreach (self::PARAMETERS as $name) {
+            foreach ([$request->query($name), $request->request($name)] as $value) {
+                if ($value !== null && !is_string($value)) {
+                    return true;
+                }
+            }
         }
         return false;
     }
