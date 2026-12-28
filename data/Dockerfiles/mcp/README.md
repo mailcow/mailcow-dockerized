@@ -80,18 +80,21 @@ With `MCP_ALLOWED_REDIRECT_HOSTS` set, add `chatgpt.com` or `vertexaisearch.clou
 - **Own ports.** `mailcowauth.php` accepts mail logins only on Dovecot port 11993 and Postfix port 592, only for the mailbox
   they were issued for, and only while the agent is connected. Passwords are refused there. No port is published.
 - **Permissions are enforced by the mail servers,** not only by mcp-mailcow. Without "change mail", Dovecot makes the
-  login read-only, in the user's own and in shared folders (`data/conf/dovecot/auth/mcp-read*.acl`; with "send mail", mail
-  can be added, for the copy in Sent). Without "send mail", there is no login at Postfix.
+  login read-only, in the user's own and in shared folders (`data/conf/dovecot/auth/mcp-read*.acl`). With "send mail", the
+  login can also add mail, to any folder: the ACL cannot name Sent only. Without "change mail", that copy stays unread.
+  Subscriptions of folders are not covered by ACLs. Without "send mail", there is no login at Postfix.
 - **Own network.** mcp-mailcow shares an internal network with nginx only, which forwards the two mail ports. nginx's
-  public ports and its internal ports 8081, 9081 and 9082 refuse it. As in every Docker network, it can still reach
+  public ports and its internal ports 8081, 9081 and 9082 refuse it, own server blocks on other ports do not. As in every Docker network, it can still reach
   services that listen on all addresses of the host itself, unless a firewall blocks them.
 - **What a compromised mcp-mailcow could do:** use the mailboxes whose agents are calling it and the folders shared
   with them, but no others, and only with the permissions of those agents. It could do so without audit entries,
   or with a false client address in them.
 - **Limits per mailbox,** for all its agents together, so that no user can keep the server from the others: 120 tool calls
-  a minute, 4 at the same time, 1 of them reading a full message (`mailcow_mcp/limits.py`). More calls at the same time wait
-  up to a minute. Calls refused by a limit do nothing and are not in the audit log.
-- **Disconnecting** an agent, or deleting it as an admin, ends its access at once. Changing the password does not: like
+  a minute, 4 at the same time, 1 of them reading a full message (`mailcow_mcp/limits.py`). Up to 16 more calls wait for
+  their turn, for up to a minute. Calls refused by a limit do nothing. They are not in the audit log, except those that
+  waited too long to read a full message. A request can have up to 1 MB.
+- **Disconnecting** an agent, or deleting it as an admin, refuses every new call at once; a call that is running ends as
+  usual. Changing the password does not: like
   app passwords, agents stay connected until they are disconnected. When a token only expires, a login
   Dovecot already verified stays usable for up to 5 minutes.
 
@@ -128,7 +131,7 @@ they send, move or delete mail.
 
 Every tool call that runs, connect and disconnect is logged with user, agent, tool, result and client IP, without message
 contents. For sent mail, all recipients are listed. A call is recorded before it runs and gets its result afterwards; if
-it cannot be recorded, it does not run. Entries older than `MCP_AUDIT_RETENTION_DAYS` are deleted once a day, and those
+it cannot be recorded, it does not run. The pages show the newest 1,000 entries. Entries older than `MCP_AUDIT_RETENTION_DAYS` are deleted once a day, and those
 of a mailbox together with the mailbox.
 
 - Users: *User settings → AI agents* shows the connected agents (and disconnects them) and the log of the own mailbox.
