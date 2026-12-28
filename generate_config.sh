@@ -37,6 +37,7 @@ if [[ $docker_version -lt 24 ]]; then
   exit 1
 fi
 
+get_compose_type
 detect_bad_asn
 
 ### If generate_config.sh is started with --dev or -d it will not check out nightly or master branch and will keep on the current branch
