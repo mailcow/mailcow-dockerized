@@ -165,6 +165,18 @@ http {
     }
     {% endfor %}
 
+    {% if MCP and MCP_NETWORK_ADDRESS %}
+    # The public ports refuse mcp-mailcow, whatever host name it asks for: the servers above trust X-Forwarded-For from
+    # private networks. Only mcp-network leads to this address, published ports use the one on the mailcow network.
+    server {
+        listen {{ MCP_NETWORK_ADDRESS }}:{{ HTTP_PORT }};
+        listen {{ MCP_NETWORK_ADDRESS }}:{{ HTTPS_PORT }} ssl;
+        ssl_reject_handshake on;
+        server_name _;
+        return 444;
+    }
+    {% endif %}
+
     # With the MCP server on, the three internal servers below are for the mailcow network only. mcp-mailcow, which
     # shares its own network (mcp-network, IPv4 only) with nginx, must not reach them: 9082 trusts the service, port
     # and client address it is sent.

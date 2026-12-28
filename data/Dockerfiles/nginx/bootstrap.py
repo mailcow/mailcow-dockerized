@@ -1,6 +1,7 @@
 import filecmp
 import os
 import re
+import socket
 import subprocess
 from jinja2 import Environment, FileSystemLoader
 
@@ -55,6 +56,14 @@ def acme_cert_dir(ssl_dir):
       continue
   return None
 
+def mcp_network_address():
+  # the address of this container on mcp-network, by its alias there (docker-compose.yml)
+  try:
+    return socket.gethostbyname("nginx-mcp")
+  except OSError as e:
+    print(f"The address on mcp-network is unknown, mcp-mailcow can reach the public ports: {e}")
+    return None
+
 def prepare_template_vars():
   ipv4_network = os.getenv("IPV4_NETWORK", "172.22.1")
   additional_server_names = os.getenv("ADDITIONAL_SERVER_NAMES", "")
@@ -85,6 +94,8 @@ def prepare_template_vars():
     'HTTP_REDIRECT': os.getenv("HTTP_REDIRECT", "n").lower() in ("y", "yes"),
     'NGINX_MAX_BODY_SIZE': max_body_size,
   }
+
+  template_vars['MCP_NETWORK_ADDRESS'] = None if template_vars['SKIP_MCP'] else mcp_network_address()
 
   ssl_dir = '/etc/ssl/mail/'
   acme_dir = acme_cert_dir(ssl_dir)

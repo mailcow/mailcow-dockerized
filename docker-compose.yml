@@ -484,6 +484,8 @@ services:
         mcp-network:
           aliases:
             - nginx
+            # only here: bootstrap.py finds its address on this network by this name
+            - nginx-mcp
 
     acme-mailcow:
       depends_on:

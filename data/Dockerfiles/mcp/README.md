@@ -83,11 +83,11 @@ With `MCP_ALLOWED_REDIRECT_HOSTS` set, add `chatgpt.com` or `vertexaisearch.clou
   login read-only, in the user's own and in shared folders (`data/conf/dovecot/auth/mcp-read*.acl`; with "send mail", mail
   can be added, for the copy in Sent). Without "send mail", there is no login at Postfix.
 - **Own network.** mcp-mailcow shares an internal network with nginx only, which forwards the two mail ports. nginx's
-  internal ports 8081, 9081 and 9082 refuse it. As in every Docker network, it can still reach services that listen on
-  all addresses of the host itself, unless a firewall blocks them.
+  public ports and its internal ports 8081, 9081 and 9082 refuse it. As in every Docker network, it can still reach
+  services that listen on all addresses of the host itself, unless a firewall blocks them.
 - **What a compromised mcp-mailcow could do:** use the mailboxes whose agents are calling it and the folders shared
-  with them, but no others, and only with the permissions of those agents. It could do so without audit entries, and send
-  nginx a false client address (`X-Forwarded-For` is trusted from private networks), which affects logs and bans.
+  with them, but no others, and only with the permissions of those agents. It could do so without audit entries,
+  or with a false client address in them.
 - **Limits per mailbox,** for all its agents together, so that no user can keep the server from the others: 120 tool calls
   a minute, 4 at the same time, 1 of them reading a full message (`mailcow_mcp/limits.py`). More calls at the same time wait
   up to a minute. Calls refused by a limit do nothing and are not in the audit log.
