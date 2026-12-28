@@ -44,12 +44,29 @@ class McpAuthorizeControllerTest extends TestCase
         return $response;
     }
 
-    /** Refusals are the authorization error response: a redirect to the client with error=invalid_request */
-    private function assertRefused(Response $response): void
+    /** No redirect: anyone can register an MCP client, and the user has not permitted it yet (RFC 9700 4.11.2) */
+    private function assertRefused(Response $response, string $error = 'invalid_request'): void
     {
+        $this->assertSame(400, $response->getStatusCode());
+        $this->assertNull($response->getHttpHeader('Location'));
+        $this->assertSame($error, $response->getParameter('error'));
+        $this->assertNotEmpty($response->getParameter('error_description'));
+    }
+
+    public function testNoInvalidRequestOfAnMcpClientRedirects(): void
+    {
+        $pkce = ['code_challenge' => self::CHALLENGE, 'code_challenge_method' => 'S256'];
+        $this->assertRefused($this->validate('mcp-abc', ['response_type' => 'nonsense'] + $pkce));
+        $this->assertRefused($this->validate('mcp-abc', ['response_type' => 'token'] + $pkce), 'unsupported_response_type');
+        $this->assertRefused($this->validate('mcp-abc', ['scope' => 'admin'] + $pkce), 'invalid_scope');
+        $this->assertRefused($this->validate('mcp-abc', ['code_challenge' => 'short', 'code_challenge_method' => 'S256']));
+    }
+
+    public function testOtherAppsStillGetTheirErrors(): void
+    {
+        $response = $this->validate('legacy', ['scope' => 'admin']);
         $this->assertSame(302, $response->getStatusCode());
-        $this->assertStringStartsWith('https://claude.ai/cb?', (string)$response->getHttpHeader('Location'));
-        $this->assertSame('invalid_request', $response->getParameter('error'));
+        $this->assertStringStartsWith('https://app.example/cb?', (string)$response->getHttpHeader('Location'));
     }
 
     public function testMcpClientsMustSendS256(): void

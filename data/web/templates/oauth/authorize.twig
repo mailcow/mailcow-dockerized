@@ -4,7 +4,10 @@
 <div class="card">
   <div class="card-header">{{ lang.oauth2.authorize_app }}</div>
   <div class="card-body">
-    {% if mailcow_cc_role == 'user' %}
+    {% if request_error %}
+    <div class="alert alert-danger" role="alert">{{ lang.oauth2.mcp_request_invalid }}</div>
+    <p class="text-muted">{{ request_error }}</p>
+    {% elseif mailcow_cc_role == 'user' %}
     {% if mcp_client %}
     <p>{{ lang.oauth2.mcp_ask_permission|format(mcp_client.returns_to|e, mcp_client.name|e)|raw }}</p>
     <p class="text-warning">{{ lang.oauth2.mcp_name_hint }}</p>

@@ -14,8 +14,9 @@ use Mailcow\Mcp\Repository\McpClientRepository;
  *
  * The endpoint is public by design: a registered client gets nothing until a mailbox user logs in and
  * permits it on the consent page. To keep the table small, clients nobody connected are deleted
- * after UNUSED_HOURS (connected ones stay until an admin deletes them), one network may hold
- * MAX_UNUSED_PER_BLOCK of them, and their number is capped ($maxClients).
+ * after UNUSED_HOURS (connected ones stay until an admin deletes them), one public network may hold
+ * MAX_UNUSED_PER_BLOCK of them, and their number is capped ($maxClients). At the cap a new client replaces the oldest
+ * one of the network that holds the most: whoever fills the table pushes out their own clients, and keeps no one out.
  *
  * Every client gets response type `code`, grant types authorization code + refresh token and scope `profile`,
  * whatever it asks for (the response says so, RFC 7591 3.2.1). PKCE S256 is enforced on the authorize request
@@ -80,8 +81,14 @@ class ClientRegistrationService
     /** All redirect URIs of the client lead to allowed targets (clients registered before the list was set) */
     public function redirectsAllowed(McpClient $client): bool
     {
-        foreach ($client->redirectUris as $uri) {
-            if (!self::isAllowedRedirect($uri, $this->allowedRedirectHosts)) {
+        return self::allRedirectsAllowed($client->redirectUris, $this->allowedRedirectHosts);
+    }
+
+    /** @param string[] $uris */
+    public static function allRedirectsAllowed(array $uris, ?array $allowed): bool
+    {
+        foreach ($uris as $uri) {
+            if (!self::isAllowedRedirect($uri, $allowed)) {
                 return false;
             }
         }
@@ -98,14 +105,13 @@ class ClientRegistrationService
         $client = $this->client($metadata);
         $this->repo->deleteUnused(self::UNUSED_HOURS);
         $block = self::block($remoteIp);
-        if ($block !== null && $this->repo->countUnused($block) >= self::MAX_UNUSED_PER_BLOCK) {
+        // A private address may be the Docker gateway or a proxy that stands for every client: no limit of its own
+        if ($block !== null && self::isPublic($block) && $this->repo->countUnused($block) >= self::MAX_UNUSED_PER_BLOCK) {
             throw new RegistrationError('invalid_client_metadata', 'Too many registrations, try again later');
         }
-        // Only clients nobody connected count: agents in use never keep new ones out
+        // Only clients nobody connected count and go: agents in use stay, and never keep new ones out
         if ($this->repo->countUnused() >= $this->maxClients) {
-            error_log('MCP client registration refused: ' . $this->maxClients . ' unused clients registered within the last '
-                . self::UNUSED_HOURS . ' hour(s)');
-            throw new RegistrationError('invalid_client_metadata', 'The server does not accept new clients at the moment');
+            $this->repo->evictUnused();
         }
         $this->repo->insert($client, $block);
         return $client;
@@ -136,6 +142,11 @@ class ClientRegistrationService
         $client->clientId = 'mcp-' . bin2hex(random_bytes(12));
         $client->clientSecret = ($client->tokenEndpointAuthMethod === McpClient::AUTH_NONE) ? null : bin2hex(random_bytes(24));
         return $client;
+    }
+
+    private static function isPublic(string $block): bool
+    {
+        return filter_var(strstr($block, '/', true), FILTER_VALIDATE_IP, FILTER_FLAG_GLOBAL_RANGE) !== false;
     }
 
     /** The /24 of an IPv4 address or the /48 of an IPv6 address; null for no IP */

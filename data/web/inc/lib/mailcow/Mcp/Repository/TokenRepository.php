@@ -19,12 +19,13 @@ class TokenRepository extends Repository
      * the agent was disconnected may store new tokens afterwards.
      */
     private const MAILBOX_TOKEN = "SELECT `t`.`user_id`, `t`.`client_id`, UNIX_TIMESTAMP(`t`.`expires`) AS `expires_ts`,
-              `c`.`client_name`, `m`.`name`,
+              `c`.`client_name`, `o`.`redirect_uri`, `m`.`name`,
               COALESCE(JSON_VALUE(`m`.`attributes`, '$.imap_access'), '1') AS `imap_access`,
               COALESCE(JSON_VALUE(`m`.`attributes`, '$.smtp_access'), '1') AS `smtp_access`,
               `g`.`can_modify`, `g`.`can_send`
             FROM `oauth_access_tokens` `t`
             JOIN `mcp_clients` `c` ON `c`.`client_id` = `t`.`client_id`
+            JOIN `oauth_clients` `o` ON `o`.`client_id` = `t`.`client_id`
             JOIN `mailbox` `m` ON `m`.`username` = `t`.`user_id` AND `m`.`active` = '1'
               AND COALESCE(JSON_VALUE(`m`.`attributes`, '$.shared'), '0') != '1'
             JOIN `domain` `d` ON `d`.`domain` = `m`.`domain` AND `d`.`active` = '1'

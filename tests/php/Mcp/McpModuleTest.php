@@ -31,9 +31,10 @@ class McpModuleTest extends TestCase
             'YES' => [['MCP_DENY_IMPERSONATED_CONSENT' => 'YES'], true],
             'n' => [['MCP_DENY_IMPERSONATED_CONSENT' => 'n'], false],
             'no' => [['MCP_DENY_IMPERSONATED_CONSENT' => 'no'], false],
-            'empty' => [['MCP_DENY_IMPERSONATED_CONSENT' => ''], false],
-            'unset' => [[], false],
-            'other text' => [['MCP_DENY_IMPERSONATED_CONSENT' => 'yesterday'], false],
+            'empty' => [['MCP_DENY_IMPERSONATED_CONSENT' => ''], true],
+            'unset' => [[], true],
+            'NO' => [['MCP_DENY_IMPERSONATED_CONSENT' => ' NO '], false],
+            'other text' => [['MCP_DENY_IMPERSONATED_CONSENT' => 'nope'], true],
         ];
     }
 
@@ -43,10 +44,10 @@ class McpModuleTest extends TestCase
         $this->assertSame($expected, McpModule::denyImpersonatedConsent($env));
     }
 
-    public function testOptionOffKeepsTheConsentOfAnImpersonatedMailbox(): void
+    public function testOnlyOptionOffKeepsTheConsentOfAnImpersonatedMailbox(): void
     {
         $this->assertFalse(McpModule::impersonatedConsentDenied(self::OFF, self::IMPERSONATED, true));
-        $this->assertFalse(McpModule::impersonatedConsentDenied([], self::IMPERSONATED, true));
+        $this->assertTrue(McpModule::impersonatedConsentDenied([], self::IMPERSONATED, true));
     }
 
     public function testOptionOnRefusesAnMcpClientForAnAdminLoggedInAsMailbox(): void

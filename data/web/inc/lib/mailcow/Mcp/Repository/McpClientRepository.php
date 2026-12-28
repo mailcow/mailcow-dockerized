@@ -142,6 +142,18 @@ class McpClientRepository extends Repository
             WHERE `permanent` = 0 AND `created` < NOW() - INTERVAL :hours HOUR)", ['hours' => $hours]);
     }
 
+    /** Deletes the oldest client nobody connected of the network that holds the most of them */
+    public function evictUnused(): void
+    {
+        $clientId = $this->query("SELECT `m`.`client_id` FROM `mcp_clients` `m`
+            JOIN (SELECT `remote_block` FROM `mcp_clients` WHERE `permanent` = 0
+              GROUP BY `remote_block` ORDER BY COUNT(*) DESC, MIN(`created`) LIMIT 1) `b` ON `b`.`remote_block` <=> `m`.`remote_block`
+            WHERE `m`.`permanent` = 0 ORDER BY `m`.`created`, `m`.`client_id` LIMIT 1")->fetchColumn();
+        // Still unused: a mailbox may have connected it meanwhile
+        $this->query("DELETE FROM `oauth_clients` WHERE `client_id` IN (SELECT `client_id` FROM `mcp_clients`
+            WHERE `permanent` = 0 AND `client_id` = :client_id)", ['client_id' => (string)$clientId]);
+    }
+
     /**
      * Clients the mailbox permitted and currently has a valid access or refresh token of: the agents connected to the mailbox.
      * connected = when the mailbox permitted it (connect() stores a new grant), last_used = last tool call since then.

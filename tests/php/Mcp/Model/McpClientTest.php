@@ -44,4 +44,14 @@ class McpClientTest extends TestCase
         $client->clientName = 'Clаude'; // Cyrillic a
         $this->assertTrue($client->nameHasNonAscii());
     }
+
+    public function testTheConsentPageShowsAShortName(): void
+    {
+        $client = new McpClient();
+        foreach (['Claude' => 'Claude', str_repeat('ü', 32) => str_repeat('ü', 32),
+            'Claude (verified and approved by your administrator)' => 'Claude (verified and approved b…'] as $name => $short) {
+            $client->clientName = $name;
+            $this->assertSame($short, $client->shortName());
+        }
+    }
 }

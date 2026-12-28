@@ -13,11 +13,11 @@ SKIP_MCP=n
 #MCP_BASE_URL=https://mail.example.org
 # optional: days to keep the audit log (default 90)
 MCP_AUDIT_RETENTION_DAYS=90
-# optional: only agents that return to these hosts may register (comma separated; localhost covers local
-# agents on any port). Empty: every agent may register.
+# optional: only agents that return to these hosts may register and work (comma separated; localhost covers local
+# agents on any port). Empty: every agent may. Connected agents that return elsewhere lose their access.
 #MCP_ALLOWED_REDIRECT_HOSTS=claude.ai
-# optional: admins logged in as a mailbox ("login as") may not connect agents to it
-MCP_DENY_IMPERSONATED_CONSENT=n
+# admins logged in as a mailbox ("login as") may not connect agents to it (default y)
+MCP_DENY_IMPERSONATED_CONSENT=y
 ```
 
 Then `docker compose up -d`. After a manual `git pull` (without `update.sh`), also run
@@ -39,12 +39,14 @@ The server is an OAuth 2.1 protected resource. Its authorization server is mailc
 | Token | `/oauth/token` |
 
 1. The agent registers itself, or an admin adds a client for it. A client nobody connects within an hour is removed, when
-   the next one registers or overnight (at most 30 of them per IPv4 /24 or IPv6 /48, 1000 in total). Once a mailbox
-   permitted it, it stays until an admin deletes it, because one client can serve a whole company.
+   the next one registers or overnight. There are at most 30 of them per public IPv4 /24 or IPv6 /48 and 1000 in total;
+   then a new one replaces the oldest of the network that has the most. Once a mailbox permitted it, it stays until an
+   admin deletes it, because one client can serve a whole company.
 2. The user logs in to mailcow (with any 2FA setup or password change that is required) and permits access on the
-   consent page. It names where the agent returns to first: the agent picks its own name, so the name alone proves
-   nothing. Reading is always allowed; changing mail and sending mail are two checkboxes, unticked by default. To change
-   them later, the user connects the agent again.
+   consent page. An invalid request ends in an error page and never redirects to the agent: anyone can register one, so
+   mailcow would forward to any address. The consent page names where the agent returns to first: the agent picks its own
+   name, so the name alone proves nothing. Reading is always allowed; changing mail and sending mail are two checkboxes,
+   unticked by default. To change them later, the user connects the agent again.
 3. The agent gets an access token for the MCP server. Tokens of other OAuth2 apps are refused.
 
 A shared mailbox has no login, so no agent either. Renaming a mailbox disconnects its agents.

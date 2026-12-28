@@ -92,12 +92,12 @@ class McpModule
     }
 
     /**
-     * MCP_DENY_IMPERSONATED_CONSENT=y (mailcow.conf, default n): an admin or domain admin logged in as a mailbox
-     * may not connect MCP agents to it. Other OAuth2 apps are not affected.
+     * MCP_DENY_IMPERSONATED_CONSENT (mailcow.conf): an admin or domain admin logged in as a mailbox may not connect MCP
+     * agents to it, unless it is n. Other OAuth2 apps are not affected.
      */
     public static function denyImpersonatedConsent(array $env): bool
     {
-        return (bool)preg_match('/^(y|yes)$/i', trim((string)($env['MCP_DENY_IMPERSONATED_CONSENT'] ?? 'n')));
+        return !in_array(strtolower(trim((string)($env['MCP_DENY_IMPERSONATED_CONSENT'] ?? ''))), ['n', 'no'], true);
     }
 
     /** The session belongs to an admin or domain admin logged in as a mailbox ("dual login") */
@@ -141,7 +141,8 @@ class McpModule
     /** Token checks for mailcowauth.php and the internal endpoint of mcp-mailcow; $redis (\Redis) holds the mail logins */
     public static function tokenService(PDO $pdo, object $redis): TokenService
     {
-        return new TokenService(new TokenRepository($pdo), new AuditRepository($pdo), new MailLoginStore($redis));
+        return new TokenService(new TokenRepository($pdo), new AuditRepository($pdo), new MailLoginStore($redis),
+            ClientRegistrationService::allowedRedirectHostsFromEnv(getenv()));
     }
 
     public static function internalApi(PDO $pdo, object $redis): InternalApiController

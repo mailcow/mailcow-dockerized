@@ -17,6 +17,8 @@ class McpClient
     public const AUTH_NONE = 'none';
     public const AUTH_BASIC = 'client_secret_basic';
     public const AUTH_POST = 'client_secret_post';
+    /** Characters of the name the consent page shows */
+    public const MAX_SHORT_NAME = 32;
 
     public string $clientId = '';
     /** null for public clients (token_endpoint_auth_method none) */
@@ -79,6 +81,13 @@ class McpClient
             $host !== '' => $scheme . '://' . $host,
             default => $scheme . ':',
         };
+    }
+
+    /** The name for the consent page, cut: the agent chose it, and a long one could speak to the user in place of the page */
+    public function shortName(): string
+    {
+        return mb_strlen($this->clientName) <= self::MAX_SHORT_NAME ? $this->clientName
+            : rtrim(mb_substr($this->clientName, 0, self::MAX_SHORT_NAME - 1)) . '…';
     }
 
     /** The name has characters outside printable ASCII, which can imitate other names (e.g. a Cyrillic С in Claude) */

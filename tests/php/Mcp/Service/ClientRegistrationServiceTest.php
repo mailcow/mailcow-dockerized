@@ -165,26 +165,48 @@ class ClientRegistrationServiceTest extends TestCase
         $this->service()->register(['redirect_uris' => ['https://a.example/cb']], '192.0.2.7');
     }
 
-    public function testRefusesNewClientsAboveTheLimit(): void
+    public function testANewClientReplacesAnUnusedOneAtTheLimit(): void
     {
         $this->repo->method('countUnused')->willReturn(5);
-        $this->repo->expects($this->never())->method('insert');
-        $this->expectException(RegistrationError::class);
+        $this->repo->expects($this->once())->method('evictUnused');
+        $this->repo->expects($this->once())->method('insert');
         $this->service(5)->register(['redirect_uris' => ['https://a.example/cb']]);
+    }
+
+    /** Docker can hide all clients behind the address of its gateway: they must not share the limit of one network */
+    #[DataProvider('privateAddresses')]
+    public function testPrivateNetworksHaveNoLimitOfTheirOwn(string $ip): void
+    {
+        $this->repo->expects($this->once())->method('countUnused')->with(null)->willReturn(ClientRegistrationService::MAX_UNUSED_PER_BLOCK);
+        $this->repo->expects($this->once())->method('insert')->with($this->isInstanceOf(McpClient::class), ClientRegistrationService::block($ip));
+        $this->service()->register(['redirect_uris' => ['https://a.example/cb']], $ip);
+    }
+
+    public static function privateAddresses(): array
+    {
+        return [['172.22.1.1'], ['10.0.0.5'], ['192.168.1.7'], ['100.64.3.4'], ['127.0.0.1'], ['fd4d:6169:6c63:6f77::1']];
+    }
+
+    public function testAMappedPublicAddressCounts(): void
+    {
+        $this->repo->method('countUnused')->with('8.8.8.0/24')->willReturn(ClientRegistrationService::MAX_UNUSED_PER_BLOCK);
+        $this->expectException(RegistrationError::class);
+        $this->service()->register(['redirect_uris' => ['https://a.example/cb']], '::ffff:8.8.8.8');
     }
 
     public function testRefusesTooManyUnusedClientsFromOneBlock(): void
     {
-        $this->repo->expects($this->once())->method('countUnused')->with('2001:db8:1::/48')
+        $this->repo->expects($this->once())->method('countUnused')->with('2a01:4f8:1::/48')
             ->willReturn(ClientRegistrationService::MAX_UNUSED_PER_BLOCK);
         $this->repo->expects($this->never())->method('insert');
         $this->expectException(RegistrationError::class);
-        $this->service()->register(['redirect_uris' => ['https://a.example/cb']], '2001:db8:1:ffff::7');
+        $this->service()->register(['redirect_uris' => ['https://a.example/cb']], '2a01:4f8:1:ffff::7');
     }
 
     public function testTheLimitCountsOnlyUnusedClients(): void
     {
         $this->repo->method('countUnused')->willReturn(4);
+        $this->repo->expects($this->never())->method('evictUnused');
         $this->repo->expects($this->once())->method('insert');
         $this->service(5)->register(['redirect_uris' => ['https://a.example/cb']]);
     }

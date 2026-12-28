@@ -29,9 +29,9 @@ class TokenServiceTest extends TestCase
         $this->logins = $this->createMock(MailLoginStore::class);
     }
 
-    private function service(): TokenService
+    private function service(?array $allowedRedirectHosts = null): TokenService
     {
-        return new TokenService($this->tokens, $this->audit, $this->logins);
+        return new TokenService($this->tokens, $this->audit, $this->logins, $allowedRedirectHosts);
     }
 
     /** A mail login issued for user@example.org and mcp-abc */
@@ -44,7 +44,7 @@ class TokenServiceTest extends TestCase
     private static function row(array $override = []): array
     {
         return $override + ['user_id' => 'user@example.org', 'client_id' => 'mcp-abc', 'expires_ts' => '1900000000',
-            'client_name' => 'Claude', 'name' => 'User', 'imap_access' => '1', 'smtp_access' => '1', 'can_modify' => 0, 'can_send' => 0];
+            'client_name' => 'Claude', 'redirect_uri' => 'https://claude.ai/cb https://claude.com/cb', 'name' => 'User', 'imap_access' => '1', 'smtp_access' => '1', 'can_modify' => 0, 'can_send' => 0];
     }
 
     public function testExchangeIssuesAMailLoginForTheTokensMailbox(): void
@@ -107,6 +107,22 @@ class TokenServiceTest extends TestCase
         $this->assertNotNull($service->mailLogin('user@example.org', self::LOGIN, 'smtp'));
         $this->assertNull($service->mailLogin('user@example.org', self::LOGIN, 'smtp'));
         $this->assertNull($service->mailLogin('user@example.org', self::LOGIN, 'smtp'));
+    }
+
+    public function testAShorterAllowListEndsTheAccessOfConnectedAgents(): void
+    {
+        $this->issued();
+        $this->tokens->method('mailboxClient')->willReturn(self::row(['can_send' => 1]));
+        $this->tokens->method('mailboxToken')->willReturn(self::row());
+        $allowed = $this->service(['claude.ai', 'claude.com']);
+        $this->assertNotNull($allowed->introspect(self::TOKEN));
+        $this->assertNotNull($allowed->mailLogin('user@example.org', self::LOGIN, 'imap'));
+        $this->logins->expects($this->never())->method('put');
+        $refused = $this->service(['claude.ai']);
+        $this->assertNull($refused->introspect(self::TOKEN));
+        $this->assertNull($refused->exchange(self::TOKEN));
+        $this->assertNull($refused->mailLogin('user@example.org', self::LOGIN, 'imap'));
+        $this->assertNull($refused->mailLogin('user@example.org', self::LOGIN, 'smtp'));
     }
 
     #[DataProvider('otherServices')]

@@ -31,6 +31,23 @@ class McpAuthorizeController extends PkceAuthorizeController
         return new self($storage, self::responseTypesOf($server, $storage), self::configOf($server), $server->getScopeUtil(), $mcpClients);
     }
 
+    /**
+     * An invalid request of an MCP client ends here, not with a redirect to the client: anyone can register one, and
+     * nobody has permitted it yet, so /oauth/authorize would send users on to any address (RFC 9700 4.11.2).
+     */
+    public function validateAuthorizeRequest(RequestInterface $request, ResponseInterface $response)
+    {
+        if (parent::validateAuthorizeRequest($request, $response)) {
+            return true;
+        }
+        $clientId = $request->query('client_id', $request->request('client_id'));
+        if ($response->getHttpHeader('Location') !== null && $this->mcpClients->isMcpClient((string)$clientId)) {
+            $response->setHttpHeaders(['Cache-Control' => 'no-store']);
+            $response->setStatusCode(400);
+        }
+        return false;
+    }
+
     /** Where this (validated) request returns to; without a redirect_uri parameter the client has exactly one */
     public function effectiveRedirectUri(): string
     {

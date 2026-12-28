@@ -6,6 +6,7 @@ namespace Mailcow\Mcp\Service;
 
 use Mailcow\Mcp\Model\AuditEntry;
 use Mailcow\Mcp\Model\Grant;
+use Mailcow\Mcp\Model\McpClient;
 use Mailcow\Mcp\Repository\AuditRepository;
 use Mailcow\Mcp\Repository\MailLoginStore;
 use Mailcow\Mcp\Repository\TokenRepository;
@@ -40,8 +41,20 @@ class TokenService
     /** Longest search text of find_contacts, as in server.py */
     private const MAX_CONTACT_QUERY = 200;
 
-    public function __construct(private TokenRepository $tokens, private AuditRepository $audit, private MailLoginStore $logins)
+    /** @param string[]|null $allowedRedirectHosts MCP_ALLOWED_REDIRECT_HOSTS, null for anywhere */
+    public function __construct(private TokenRepository $tokens, private AuditRepository $audit, private MailLoginStore $logins,
+                                private ?array $allowedRedirectHosts = null)
     {
+    }
+
+    /**
+     * Every mailbox tool reads the mailbox: without IMAP access a token is of no use. Nor is it if the agent returns to
+     * an address that is no longer allowed: a shorter MCP_ALLOWED_REDIRECT_HOSTS also ends the access of connected agents.
+     */
+    private function isUsable(?array $row): bool
+    {
+        return $row !== null && (string)$row['imap_access'] === '1'
+            && ClientRegistrationService::allRedirectsAllowed(McpClient::fromRow($row)->redirectUris, $this->allowedRedirectHosts);
     }
 
     /**
@@ -78,7 +91,7 @@ class TokenService
             return null;
         }
         $row = $this->tokens->mailboxClient($entry['username'], $entry['client_id']);
-        if ($row === null || (string)$row['imap_access'] !== '1') {
+        if (!$this->isUsable($row)) {
             return null;
         }
         $grant = Grant::fromRow($row);
@@ -96,8 +109,7 @@ class TokenService
     public function introspect(string $token): ?array
     {
         $row = preg_match(self::OAUTH_TOKEN, $token) === 1 ? $this->tokens->mailboxToken($token) : null;
-        // Every mailbox tool reads the mailbox: without IMAP access the token is of no use
-        if ($row === null || (string)$row['imap_access'] !== '1') {
+        if (!$this->isUsable($row)) {
             return null;
         }
         return [

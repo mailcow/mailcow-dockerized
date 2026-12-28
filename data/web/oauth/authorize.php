@@ -15,14 +15,24 @@ protect_route();
 $request = OAuth2\Request::createFromGlobals();
 $response = new OAuth2\Response();
 
-if (!$oauth2_server->validateAuthorizeRequest($request, $response)) {
-  $response->send();
-  exit;
-}
-
 // Clients of the MCP server get mailbox access, the consent page names them and says so
 $mcp_module = \Mailcow\Mcp\McpModule::fromGlobals();
 $mcp_client = $mcp_module->registration->describe((string)$request->query('client_id', $request->request('client_id')));
+
+if (!$oauth2_server->validateAuthorizeRequest($request, $response)) {
+  if ($mcp_client === null) {
+    $response->send();
+    exit;
+  }
+  // Never back to the agent: anyone can register one, see McpAuthorizeController::validateAuthorizeRequest()
+  http_response_code(400);
+  require_once $_SERVER['DOCUMENT_ROOT'] . '/inc/header.inc.php';
+  $template = 'oauth/authorize.twig';
+  $template_data = ['request_error' => (string)$response->getParameter('error_description')];
+  require_once $_SERVER['DOCUMENT_ROOT'] . '/inc/footer.inc.php';
+  exit;
+}
+
 $mcp_redirect_uri = $oauth2_server->getAuthorizeController()->effectiveRedirectUri();
 // Reasons to refuse an MCP client on the consent page (language key of the message), null to ask the user
 $consent_denied = null;
@@ -34,7 +44,7 @@ elseif ($mcp_client !== null && !$mcp_module->registration->redirectsAllowed($mc
   $consent_denied = 'mcp_redirect_not_allowed';
 }
 elseif (\Mailcow\Mcp\McpModule::impersonatedConsentDenied(getenv(), $_SESSION, $mcp_client !== null)) {
-  // MCP_DENY_IMPERSONATED_CONSENT=y: an admin logged in as this mailbox may not connect an MCP agent to it
+  // Unless MCP_DENY_IMPERSONATED_CONSENT=n: an admin logged in as this mailbox may not connect an MCP agent to it
   $consent_denied = 'mcp_impersonated_denied';
 }
 
@@ -45,7 +55,7 @@ if (!isset($_POST['authorized']) || !is_string($_POST['consent_token'] ?? null) 
   $template = 'oauth/authorize.twig';
   $template_data = [
     'mcp_client' => ($mcp_client === null) ? null : [
-      'name' => $mcp_client->clientName,
+      'name' => $mcp_client->shortName(),
       // Where this request returns to, not every address the client registered
       'returns_to' => \Mailcow\Mcp\Model\McpClient::returnsTo($mcp_redirect_uri),
       'name_non_ascii' => $mcp_client->nameHasNonAscii(),

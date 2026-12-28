@@ -348,11 +348,11 @@ adapt_new_options() {
             ;;
         MCP_DENY_IMPERSONATED_CONSENT)
             echo '# Admins and domain admins logged in as a mailbox may not connect AI agents to it (consent page) - y/n' >> mailcow.conf
-            echo 'MCP_DENY_IMPERSONATED_CONSENT=n' >> mailcow.conf
+            echo 'MCP_DENY_IMPERSONATED_CONSENT=y' >> mailcow.conf
             ;;
         MCP_ALLOWED_REDIRECT_HOSTS)
             echo '# Hosts AI agents may return to after login, comma separated (e.g. claude.ai,chatgpt.com; localhost covers' >> mailcow.conf
-            echo '# local agents on any port). Empty: every agent may register.' >> mailcow.conf
+            echo '# local agents on any port). Empty: every agent may. Connected agents that return elsewhere lose their access.' >> mailcow.conf
             echo '#MCP_ALLOWED_REDIRECT_HOSTS=claude.ai' >> mailcow.conf
             ;;
         MCP_BASE_URL)
