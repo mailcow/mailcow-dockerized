@@ -284,10 +284,6 @@ legend {
   margin-left: auto;
 	margin-top: 20px;
 }
-.slave-info {
-  font-weight: bold;
-  color: orange;
-}
 .alert-hr {
   margin:3px 0px;
   border-bottom:1px solid #f5f5f5!important;

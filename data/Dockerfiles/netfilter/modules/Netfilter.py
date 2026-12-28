@@ -156,7 +156,7 @@ class Netfilter:
       self.logger.logInfo('Skipping MAILCOW isolation')
       return
     self.logger.logInfo('Setting MAILCOW isolation')
-    self.tables.create_mailcow_isolation_rule(self.ISOLATION_INTERFACE, self.ISOLATION_PORTS, self.env.get('MAILCOW_REPLICA_IP', ''))
+    self.tables.create_mailcow_isolation_rule(self.ISOLATION_INTERFACE, self.ISOLATION_PORTS)
 
   def resolve(self, entries):
     """Networks of the entries; hostnames are resolved, on DNS errors to their last known addresses"""

@@ -10,7 +10,7 @@ from support import FakeLogger, FakeRedis, FakeTables
 
 
 class NetfilterTest(unittest.TestCase):
-  ENV = {'IPV4_NETWORK': '172.22.1', 'IPV6_NETWORK': 'fd4d:6169:6c63:6f77::/64', 'MAILCOW_REPLICA_IP': ''}
+  ENV = {'IPV4_NETWORK': '172.22.1', 'IPV6_NETWORK': 'fd4d:6169:6c63:6f77::/64'}
 
   def setUp(self):
     self.r = FakeRedis()
@@ -42,10 +42,6 @@ class NetfilterTest(unittest.TestCase):
   def test_isolation_can_be_disabled(self):
     self.create(DISABLE_NETFILTER_ISOLATION_RULE='y').setup()
     self.assertNotIn('isolation', self.tables.names())
-
-  def test_isolation_allows_the_replica(self):
-    self.create(MAILCOW_REPLICA_IP='192.0.2.10').setup()
-    self.assertIn(('isolation', 'br-mailcow', (3306, 6379, 8983, 12345), '192.0.2.10'), self.tables.calls)
 
   def test_shutdown_keeps_the_active_bans(self):
     netfilter = self.create()

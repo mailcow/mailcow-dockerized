@@ -2,7 +2,7 @@ import nftables
 import ipaddress
 
 class NFTables:
-  ISOLATION_COMMENTS = ('mailcow isolation', 'mailcow isolation allow')
+  ISOLATION_COMMENT = 'mailcow isolation'
 
   def __init__(self, chain_name, logger):
     self.chain_name = chain_name
@@ -353,7 +353,7 @@ class NFTables:
 
   def ban_rule_network(self, rule: dict, _family: str):
     # Source network of a ban rule (saddr match and drop), None for every other rule
-    if rule.get("comment") in self.ISOLATION_COMMENTS:
+    if rule.get("comment") == self.ISOLATION_COMMENT:
       return None
     exprs = [expr for expr in rule.get("expr", []) if isinstance(expr, dict)]
     if not any('drop' in expr or 'reject' in expr for expr in exprs):
@@ -422,42 +422,33 @@ class NFTables:
         removed += found
     return [str(network) for network in removed]
 
-  def create_mailcow_isolation_rule(self, _interface:str, _dports:list, _allow:str = ""):
+  def create_mailcow_isolation_rule(self, _interface:str, _dports:list):
     # One rule per port: iptables-nft cannot show an anonymous set, a host that saves and restores the ruleset
     # with iptables-save (e.g. netfilter-persistent) would get a drop for all ports
-    for comment in self.ISOLATION_COMMENTS:
-      for handle in self.get_rules_handle("ip", "filter", self.chain_name, comment):
-        self.delete_filter_rule("ip", self.chain_name, handle)
+    for handle in self.get_rules_handle("ip", "filter", self.chain_name, self.ISOLATION_COMMENT):
+      self.delete_filter_rule("ip", self.chain_name, handle)
 
-    if not self.nft_exec_dict(self.get_isolation_dict(_interface, _dports, self.ISOLATION_COMMENTS[0], {"drop": None})):
+    if not self.nft_exec_dict(self.get_isolation_dict(_interface, _dports)):
       self.logger.logCrit(f"Error adding {self.chain_name} isolation")
-      return False
-
-    # separate, an invalid address must not prevent the drop rules. Inserted last, so they are above them
-    if _allow and not self.nft_exec_dict(self.get_isolation_dict(_interface, _dports, self.ISOLATION_COMMENTS[1], {"accept": None}, _allow)):
-      self.logger.logCrit(f"Error adding {self.chain_name} isolation exception for {_allow}")
       return False
 
     return True
 
-  def get_isolation_dict(self, _interface:str, _dports:list, _comment:str, _verdict:dict, _saddr:str = ""):
+  def get_isolation_dict(self, _interface:str, _dports:list):
     json_command = self.get_base_dict()
     for port in _dports:
-      expr = []
-      if _saddr:
-        expr.append({"match": {"op": "==", "left": {"payload": {"protocol": "ip", "field": "saddr"}}, "right": _saddr}})
-      expr += [
+      expr = [
         {"match": {"op": "!=", "left": {"meta": {"key": "iifname"}}, "right": _interface}},
         {"match": {"op": "==", "left": {"meta": {"key": "oifname"}}, "right": _interface}},
         {"match": {"op": "==", "left": {"payload": {"protocol": "tcp", "field": "dport"}}, "right": int(port)}},
         {"counter": {"packets": 0, "bytes": 0}},
-        _verdict
+        {"drop": None}
       ]
       json_command["nftables"].append({"insert": {"rule": {
         "family": "ip",
         "table": "filter",
         "chain": self.chain_name,
-        "comment": _comment,
+        "comment": self.ISOLATION_COMMENT,
         "expr": expr
       }}})
     return json_command
