@@ -15,6 +15,7 @@ if (!isset($_SESSION['gal']) && $license_cache = $redis->Get('LICENSE_STATUS_CAC
 }
 
 $js_minifier->add('/web/js/site/dashboard.js');
+$js_minifier->add('/web/js/site/message-tracking.js');
 
 // vmail df
 $exec_fields = array('cmd' => 'system', 'task' => 'df', 'dir' => '/var/vmail');
@@ -72,6 +73,7 @@ $template_data = [
   'containers' => $containers,
   'ip_check' => customize('get', 'ip_check'),
   'lang_admin' => json_encode($lang['admin']),
+  'lang_tracking' => json_encode($lang['message_tracking']),
   'lang_debug' => json_encode($lang['debug']),
   'lang_datatables' => json_encode($lang['datatables']),
 ];

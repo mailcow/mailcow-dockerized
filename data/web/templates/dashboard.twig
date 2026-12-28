@@ -7,6 +7,7 @@
     <a class="nav-link dropdown-toggle" data-bs-toggle="dropdown" href="#">{{ lang.debug.logs }}</a>
     <ul class="dropdown-menu">
       <li role="presentation"><span class="dropdown-header fs-6">{{ lang.debug.in_memory_logs }}</span></li>
+      <li role="presentation"><button class="dropdown-item" data-bs-target="#tab-message-tracking" aria-selected="false" aria-controls="tab-message-tracking" role="tab" data-bs-toggle="tab">{{ lang.message_tracking.title }}</button></li>
       <li role="presentation"><button class="dropdown-item" data-bs-target="#tab-postfix-logs" aria-selected="false" aria-controls="tab-postfix-logs" role="tab" data-bs-toggle="tab">Postfix</button></li>
       <li role="presentation"><button class="dropdown-item" data-bs-target="#tab-dovecot-logs" aria-selected="false" aria-controls="tab-dovecot-logs" role="tab" data-bs-toggle="tab">Dovecot</button></li>
       <li role="presentation"><button class="dropdown-item" data-bs-target="#tab-sogo-logs" aria-selected="false" aria-controls="tab-sogo-logs" role="tab" data-bs-toggle="tab">SOGo</button></li>
@@ -238,6 +239,40 @@
                   </div>
               {% endfor %}
             </div>
+          </div>
+        </div>
+      </div>
+
+      <div role="tabpanel" class="tab-pane" id="tab-message-tracking">
+        {% set tr = lang.message_tracking %}
+        <div class="card">
+          <div class="card-header fs-5">{{ tr.title }}</div>
+          <div class="card-body" id="tracking-panel">
+            <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
+              <label for="tracking-count" class="mb-0">{{ tr.lines }}</label>
+              <select id="tracking-count" class="form-select form-select-sm w-auto">
+                <option>1000</option>
+                <option>2500</option>
+                <option selected>5000</option>
+                <option>10000</option>
+              </select>
+              <button type="button" class="btn btn-sm btn-secondary ms-auto" id="tracking-refresh">{{ lang.admin.refresh }}</button>
+            </div>
+            <div id="tracking-window" class="small mb-1 d-flex flex-wrap column-gap-4" role="status"></div>
+            <p class="small text-muted">{{ tr.notice }}</p>
+            <div class="row g-2 mb-3">
+              <div class="col-lg-5">
+                <input type="search" id="tracking-search" class="form-control form-control-sm" autocomplete="off" spellcheck="false" data-formcache-skip placeholder="{{ tr.search }}" aria-label="{{ tr.search }}">
+              </div>
+              {% for name, label in {status: tr.statuses, transport: tr.transports, destination: tr.destinations} %}
+                <div class="col-lg-{{ name == 'destination' ? 3 : 2 }} col-sm-4">
+                  <select id="tracking-{{ name }}" class="form-select form-select-sm" aria-label="{{ label }}">
+                    <option value="">{{ label }}</option>
+                  </select>
+                </div>
+              {% endfor %}
+            </div>
+            <table id="tracking-results" class="table table-striped w-100"></table>
           </div>
         </div>
       </div>
@@ -553,6 +588,7 @@
 
 <script type='text/javascript'>
   var lang = {{ lang_admin|raw }};
+  var lang_tracking = {{ lang_tracking|raw }};
   var lang_debug = {{ lang_debug|raw }};
   var lang_datatables = {{ lang_datatables|raw }};
   var csrf_token = '{{ csrf_token }}';
