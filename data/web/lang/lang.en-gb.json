@@ -1397,6 +1397,8 @@
         "review_error_delivered_delete": "Postfix accepted the message, but the quarantine entry could not be removed. Do not retry the release, or an extra copy may be sent.",
         "review_error_learned_delete": "Rspamd learning completed, but the quarantine entry could not be removed. You can retry the action; Rspamd treats an already-learned message as complete.",
         "review_error_learning": "The spam filter could not be updated. The quarantine entry was kept; no training was reported.",
+        "review_warning_learning_not_performed": "Rspamd did not perform new Bayes training. This can happen, for example, when the message is already confidently assigned to the same class. The quarantine entry is still here. If you want to remove it anyway, choose “Delete without training”.",
+        "review_warning_released_learning_not_performed": "Rspamd did not perform new Bayes training. This can happen, for example, when the message is already confidently assigned to the same class. The message has already been delivered and removed from quarantine; do not retry the release.",
         "review_error_invalid_request": "This form is invalid or expired. Reopen the quarantine review link and try again.",
         "review_evidence": "Why was it quarantined?",
         "review_evidence_explainer": "These are signals used by the filter, not proof that a message is spam or wanted. Some signals can also occur in legitimate mail.",

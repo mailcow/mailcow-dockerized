@@ -1397,6 +1397,8 @@
         "review_error_delivered_delete": "Postfix hat die Nachricht angenommen, aber der Quarantäneeintrag konnte nicht entfernt werden. Bitte die Freigabe nicht erneut ausführen, da sonst eine weitere Kopie gesendet werden könnte.",
         "review_error_learned_delete": "Rspamd hat das Training abgeschlossen, aber der Quarantäneeintrag konnte nicht entfernt werden. Die Aktion kann erneut ausgeführt werden; Rspamd behandelt bereits gelernte Nachrichten als erledigt.",
         "review_error_learning": "Der Spamfilter konnte nicht aktualisiert werden. Der Quarantäneeintrag blieb erhalten; es wird kein Training als erfolgreich gemeldet.",
+        "review_warning_learning_not_performed": "Rspamd hat kein neues Bayes-Training ausgeführt. Das kann zum Beispiel passieren, wenn die Nachricht bereits sicher derselben Kategorie zugeordnet ist. Der Quarantäneeintrag bleibt erhalten. Wenn du sie unabhängig davon entfernen möchtest, wähle „Löschen, ohne zu lernen“.",
+        "review_warning_released_learning_not_performed": "Rspamd hat kein neues Bayes-Training ausgeführt. Das kann zum Beispiel passieren, wenn die Nachricht bereits sicher derselben Kategorie zugeordnet ist. Die Nachricht wurde bereits zugestellt und aus der Quarantäne entfernt; bitte die Freigabe nicht erneut ausführen.",
         "review_error_invalid_request": "Das Formular ist ungültig oder abgelaufen. Bitte öffne den Quarantäne-Prüf-Link erneut.",
         "review_evidence": "Warum wurde die Nachricht zurückgehalten?",
         "review_evidence_explainer": "Dies sind Signale des Filters, kein Beweis dafür, dass eine Nachricht Spam oder erwünscht ist. Manche Signale können auch bei legitimen Nachrichten auftreten.",

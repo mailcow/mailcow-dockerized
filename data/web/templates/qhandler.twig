@@ -20,13 +20,15 @@
           <h1 class="h4 mb-0" id="review-title">{{ lang.quarantine.review_title }}</h1>
         </div>
         <div class="card-body">
-          {% if review_result and review_result.status != 'failed' %}
+          {% if review_result and review_result.status == 'learning_not_performed' %}
+            <div class="alert alert-warning" role="status">{{ review_error }}</div>
+          {% elseif review_result and review_result.status != 'failed' %}
             <div class="alert alert-success" role="status">
               {% if review_result.status == 'learned_spam_deleted' %}
                 {{ lang.quarantine.review_done_spam }}
               {% elseif review_result.status == 'released_ham' %}
                 {{ lang.quarantine.review_done_ham }}
-              {% elseif review_result.status == 'released_learning_failed' %}
+              {% elseif review_result.status == 'released_learning_failed' or review_result.status == 'released_learning_not_performed' %}
                 {{ lang.quarantine.review_done_ham_delivery_only }}
               {% elseif review_result.status == 'learned_ham' %}
                 {{ lang.quarantine.review_done_ham_only }}

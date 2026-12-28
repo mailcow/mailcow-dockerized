@@ -76,6 +76,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
       }
       $review_error = $lang['quarantine'][$error_key];
     }
+    elseif ($review_result['status'] === 'learning_not_performed') {
+      $review_error = $lang['quarantine']['review_warning_learning_not_performed'];
+    }
+    elseif ($review_result['status'] === 'released_learning_not_performed') {
+      $review_error = $lang['quarantine']['review_warning_released_learning_not_performed'];
+    }
     elseif (in_array($review_result['status'], array('released_learning_failed'), true)) {
       $review_error = $lang['quarantine']['review_warning_ham_not_learned'];
     }
@@ -83,7 +89,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
       $review_error = $lang['quarantine']['review_warning_fuzzy'];
     }
   }
-  if ($review_result === null || $review_result['status'] === 'failed') {
+  if ($review_result === null || in_array($review_result['status'], array('failed', 'learning_not_performed'), true)) {
     $review_details = quarantine_review_details($review_hash);
   }
 }

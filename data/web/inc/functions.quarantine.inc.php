@@ -1185,7 +1185,11 @@ function quarantine_rspamd_learn($kind, $message, $requester = null) {
     return array('status' => 'failed', 'code' => 'learning_failed');
   }
   $endpoint = ($kind === 'spam') ? 'learnspam' : 'learnham';
-  if (!quarantine_rspamd_request($endpoint, $message, null, true, false, $requester)) {
+  $bayes_result = quarantine_rspamd_request($endpoint, $message, null, true, false, $requester);
+  if ($bayes_result === 'not_performed') {
+    return array('status' => 'not_performed');
+  }
+  if (!$bayes_result) {
     return array('status' => 'failed', 'code' => 'learning_failed');
   }
   $fuzzy_delete_flag = ($kind === 'spam') ? '13' : '11';
@@ -1231,6 +1235,12 @@ function quarantine_rspamd_request($endpoint, $message, $flag = null, $already_l
   if ($transport_failed || !is_string($response)) {
     return false;
   }
+  // Rspamd 4.3.2 uses HTTP 204 for several no-learning outcomes, including
+  // when all learn conditions deny the classifier. Its controller does not
+  // expose that per-classifier reason reliably, so never report it as success.
+  if ($http_code === 204 && in_array($endpoint, array('learnspam', 'learnham'), true)) {
+    return 'not_performed';
+  }
   $decoded = json_decode($response, true);
   if (!is_array($decoded)) {
     return false;
@@ -1245,7 +1255,7 @@ function quarantine_rspamd_request($endpoint, $message, $flag = null, $already_l
     }
     if ($already_learned_is_ok &&
         in_array($endpoint, array('learnspam', 'learnham'), true) &&
-        stripos($error, 'already learned') !== false) {
+        stripos($error, 'already learned as ' . (($endpoint === 'learnspam') ? 'spam' : 'ham')) !== false) {
       return true;
     }
     if ($no_fuzzy_ok &&
@@ -1318,6 +1328,10 @@ function quarantine_review_action($hash, $action, $release_transport = null, $le
       $learn = is_callable($learn_transport)
         ? $learn_transport(($action === 'spam') ? 'spam' : 'ham', $item['msg'])
         : quarantine_rspamd_learn(($action === 'spam') ? 'spam' : 'ham', $item['msg']);
+      if ($learn['status'] === 'not_performed') {
+        $pdo->rollBack();
+        return array('status' => 'learning_not_performed');
+      }
       if ($learn['status'] !== 'learned') {
         $pdo->rollBack();
         return array('status' => 'failed', 'code' => 'learning_failed');
@@ -1367,6 +1381,9 @@ function quarantine_review_action($hash, $action, $release_transport = null, $le
       return array('status' => 'failed', 'code' => 'delivered_not_deleted');
     }
     $pdo->commit();
+    if ($action === 'ham_release' && $learn['status'] === 'not_performed') {
+      return array('status' => 'released_learning_not_performed');
+    }
     if ($action === 'ham_release' && $learn['status'] !== 'learned') {
       return array('status' => 'released_learning_failed');
     }

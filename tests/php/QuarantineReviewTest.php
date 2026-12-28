@@ -301,6 +301,71 @@ namespace Mailcow\Tests {
             );
         }
 
+        public function testNoContentOutcomeRendersWarningAndKeepsDeleteWithoutTrainingAvailable(): void
+        {
+            $loader = new \Twig\Loader\ChainLoader([
+                new \Twig\Loader\ArrayLoader([
+                    'base.twig' => '<html>{% block content %}{% endblock %}</html>'
+                ]),
+                new \Twig\Loader\FilesystemLoader(__DIR__ . '/../../data/web/templates')
+            ]);
+            $twig = new \Twig\Environment($loader, ['autoescape' => 'html']);
+
+            foreach (['en-gb', 'de-de'] as $locale) {
+                $lang = json_decode(
+                    file_get_contents(__DIR__ . '/../../data/web/lang/lang.' . $locale . '.json'),
+                    true
+                );
+                $warning = $lang['quarantine']['review_warning_learning_not_performed'];
+                $html = $twig->render('qhandler.twig', [
+                    'lang' => $lang,
+                    'mailcow_locale' => $locale,
+                    'csrf_token' => 'synthetic-csrf',
+                    'review_hash' => str_repeat('a', 64),
+                    'review_nonces' => [
+                        'ham_release' => 'synthetic-ham',
+                        'spam' => 'synthetic-spam',
+                        'delete' => 'synthetic-delete'
+                    ],
+                    'review_pending_action' => null,
+                    'review_action_disabled' => false,
+                    'review_result' => ['status' => 'learning_not_performed'],
+                    'review_error' => $warning,
+                    'review_action' => 'spam',
+                    'review_score_thresholds' => false,
+                    'review_details' => [
+                        'subject' => 'Synthetic fixture subject',
+                        'sender' => 'sender@example.test',
+                        'score' => '8.25',
+                        'action' => 'reject',
+                        'action_label' => $lang['quarantine']['review_action_labels']['reject'],
+                        'is_rejected' => true,
+                        'positive_symbols' => [],
+                        'negative_symbols' => [],
+                        'all_symbols' => []
+                    ]
+                ]);
+
+                self::assertStringContainsString('alert-warning', $html);
+                self::assertStringContainsString($warning, $html);
+                self::assertStringContainsString($lang['quarantine']['review_delete'], $html);
+                self::assertStringNotContainsString($lang['quarantine']['review_done_spam'], $html);
+
+                $released_warning = $lang['quarantine']['review_warning_released_learning_not_performed'];
+                $released_html = $twig->render('qhandler.twig', [
+                    'lang' => $lang,
+                    'mailcow_locale' => $locale,
+                    'review_result' => ['status' => 'released_learning_not_performed'],
+                    'review_error' => $released_warning,
+                    'review_details' => null,
+                    'review_action_disabled' => false
+                ]);
+                self::assertStringContainsString($lang['quarantine']['review_done_ham_delivery_only'], $released_html);
+                self::assertStringContainsString($released_warning, $released_html);
+                self::assertStringNotContainsString($lang['quarantine']['review_done_ham'], $released_html);
+            }
+        }
+
         public function testRspamdResponsesFailClosedAndAllowAlreadyLearned(): void
         {
             self::assertFalse(\quarantine_rspamd_request(
@@ -319,9 +384,46 @@ namespace Mailcow\Tests {
                 'learnspam', 'fixture', null, true, false,
                 static fn() => ['http_code' => 404, 'response' => '{"error":"Message has already learned as spam"}']
             ));
+            self::assertFalse(\quarantine_rspamd_request(
+                'learnham', 'fixture', null, true, false,
+                static fn() => ['http_code' => 404, 'response' => '{"error":"Message has already learned as spam"}']
+            ));
+            self::assertTrue(\quarantine_rspamd_request(
+                'learnham', 'fixture', null, true, false,
+                static fn() => ['http_code' => 404, 'response' => '{"error":"Message has already learned as ham"}']
+            ));
             self::assertTrue(\quarantine_rspamd_request(
                 'learnham', 'fixture', null, true, false,
                 static fn() => ['http_code' => 200, 'response' => '{"success":true}']
+            ));
+            self::assertSame('not_performed', \quarantine_rspamd_request(
+                'learnspam', 'fixture', null, true, false,
+                static fn() => ['http_code' => 204, 'response' => '']
+            ));
+            self::assertSame('not_performed', \quarantine_rspamd_request(
+                'learnham', 'fixture', null, true, false,
+                static fn() => ['http_code' => 204, 'response' => '{"success":true}']
+            ));
+            $requested_endpoints = [];
+            self::assertSame(
+                ['status' => 'not_performed'],
+                \quarantine_rspamd_learn(
+                    'spam',
+                    'fixture',
+                    static function (string $endpoint) use (&$requested_endpoints): array {
+                        $requested_endpoints[] = $endpoint;
+                        return ['http_code' => 204, 'response' => ''];
+                    }
+                )
+            );
+            self::assertSame(['learnspam'], $requested_endpoints);
+            self::assertFalse(\quarantine_rspamd_request(
+                'fuzzydel', 'fixture', '11', false, true,
+                static fn() => ['http_code' => 204, 'response' => '']
+            ));
+            self::assertFalse(\quarantine_rspamd_request(
+                'learnspam', 'fixture', null, true, false,
+                static fn() => ['http_code' => 204, 'response' => '', 'curl_error' => true]
             ));
             self::assertTrue(\quarantine_rspamd_request(
                 'fuzzydel', 'fixture', '11', false, true,
@@ -348,6 +450,40 @@ namespace Mailcow\Tests {
             self::assertSame(0, $pdo->deletes);
             self::assertTrue($pdo->rolledBack);
             self::assertFalse($pdo->committed);
+        }
+
+        public function testRspamdNoContentLearningOutcomeKeepsSpamFixtureAndReportsNoSuccess(): void
+        {
+            $pdo = new QuarantineReviewFixturePdo();
+            $GLOBALS['pdo'] = $pdo;
+            $result = \quarantine_review_action(
+                str_repeat('a', 64),
+                'spam',
+                null,
+                static fn() => ['status' => 'not_performed']
+            );
+
+            self::assertSame(['status' => 'learning_not_performed'], $result);
+            self::assertSame(0, $pdo->deletes);
+            self::assertTrue($pdo->rolledBack);
+            self::assertFalse($pdo->committed);
+        }
+
+        public function testRspamdNoContentAfterHamReleaseDoesNotClaimLearningOrResend(): void
+        {
+            $pdo = new QuarantineReviewFixturePdo();
+            $GLOBALS['pdo'] = $pdo;
+            $result = \quarantine_review_action(
+                str_repeat('a', 64),
+                'ham_release',
+                static fn() => ['status' => 'sent'],
+                static fn() => ['status' => 'not_performed']
+            );
+
+            self::assertSame(['status' => 'released_learning_not_performed'], $result);
+            self::assertSame(1, $pdo->deletes);
+            self::assertTrue($pdo->committed);
+            self::assertFalse($pdo->rolledBack);
         }
 
         public function testSmtpFailurePreventsHamLearningAndKeepsQuarantine(): void
