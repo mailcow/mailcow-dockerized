@@ -12,9 +12,10 @@ from typing import Any
 # Characters that render as nothing or reorder text: every format character (category Cf: Unicode tags, bidi controls,
 # zero-width characters) and the variation selectors. Text hidden in them reaches the agent but never the user.
 _INVISIBLE = re.compile("[" + "".join(re.escape(chr(c)) for c in range(sys.maxunicode + 1)
-                                      if unicodedata.category(chr(c)) == "Cf") + "\U000e0100-\U000e01ef]")
-# Removed without counting: common in ordinary mail and hiding nothing (soft hyphen, byte order mark, joiners)
-_HARMLESS_INVISIBLE = "\u00ad\ufeff\u200c\u200d"
+                                      if unicodedata.category(chr(c)) == "Cf") + "\ufe00-\ufe0f\U000e0100-\U000e01ef]")
+# Removed without counting: common in ordinary mail and hiding nothing (soft hyphen, byte order mark, joiners,
+# emoji or text style)
+_HARMLESS_INVISIBLE = "\u00ad\ufeff\u200c\u200d\ufe0e\ufe0f"
 
 
 def strip_invisible(text: str) -> tuple[str, int]:
@@ -42,8 +43,9 @@ _HIDES = re.compile(r"""(?:^|;)(?:
 )""", re.X)
 _FONT_SIZE = re.compile(r";font(?:-size)?:(?:[a-z]+ )*(\d{0,4}(?:\.\d{0,9})?)(px|pt|em|rem|%)?(?![\d.])")
 _TEXT_COLOR = re.compile(r";color:([^;!]*)")
-_BACKGROUND = re.compile(r";background(?:-color)?:(#\w+|rgb\([^;)]*\)|[a-z]+)")
+_BACKGROUND = re.compile(r";background(?:-color)?:(#\w+|(?:rgb|hsl)a?\([^;)]*\)|[a-z]+)")
 _RGB = re.compile(r"rgba?\((\d{1,3})[ ,]+(\d{1,3})[ ,]+(\d{1,3})")
+_HSL = re.compile(r"hsla?\([^;)%]*%[ ,]+(\d{1,3})")  # only the lightness
 _LIGHT = frozenset("aliceblue azure beige cornsilk floralwhite gainsboro ghostwhite honeydew ivory lavender lavenderblush"
                    " lightcyan lightyellow linen mintcream oldlace seashell snow white whitesmoke".split())
 _NO_COLOR = frozenset(("none", "transparent", "inherit", "initial", "unset", "url", "var", ""))
@@ -62,6 +64,8 @@ def _color(value: str) -> Color | None:
         return (int(h[0:2], 16), int(h[2:4], 16), int(h[4:6], 16))
     if m := _RGB.match(value):
         return (int(m[1]), int(m[2]), int(m[3]))
+    if m := _HSL.match(value):
+        return (int(m[1]) * 255 // 100,) * 3
     return value if value.isalpha() and value not in _NO_COLOR else None
 
 
@@ -96,13 +100,14 @@ def _merge(a: Style, b: Style) -> Style:
 
 
 class _TextExtractor(html.parser.HTMLParser):
-    """HTML to text in one pass. Text a mail client might not show is left out and counted in hidden_parts."""
-    SKIP = {"script", "style", "title", "noscript", "template", "svg", "math"}
+    """HTML to text. Text a mail client might not show is left out and counted in hidden_parts."""
+    SKIP = {"script", "style", "title", "noscript", "template", "svg", "math", "iframe", "noframes", "noembed", "dialog",
+            "datalist", "object", "audio", "video", "canvas"}
     BREAK = {"br", "p", "div", "tr", "li", "h1", "h2", "h3", "h4", "h5", "h6", "table", "blockquote", "pre", "hr"}
     VOID = {"area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "param", "source", "track", "wbr"}
     MAX_CSS = 200_000
 
-    def __init__(self) -> None:
+    def __init__(self, rules: dict[str, Style] | None = None) -> None:
         super().__init__(convert_charrefs=True)
         self.parts: list[str] = []
         self.hidden_parts = 0
@@ -111,7 +116,8 @@ class _TextExtractor(html.parser.HTMLParser):
         # Inside a hidden element only its own tag is counted, so no other end tag can end it
         self._hidden_tag, self._hidden_depth = "", 0
         self._css_left = self.MAX_CSS
-        self._rules: dict[str, Style] = {}  # <style> rules by ".class", "#id", tag or "*"
+        self._rules = rules or {}  # by ".class", "#id", tag or "*"
+        self.rules: dict[str, Style] = {}  # what the <style> blocks of this document say
 
     def handle_starttag(self, tag: str, attrs: Any) -> None:
         if tag in self.BREAK:
@@ -121,7 +127,7 @@ class _TextExtractor(html.parser.HTMLParser):
         if self._hidden_depth:
             self._hidden_depth += tag == self._hidden_tag
             return
-        values = {name: value or "" for name, value in attrs}
+        values = {name: value or "" for name, value in reversed(attrs)}  # of an attribute given twice the first counts
         style = self._stack[-1][1]
         if self._rules:
             for key in ("*", tag, *("." + c for c in values.get("class", "").lower().split()), "#" + values.get("id", "").lower()):
@@ -178,7 +184,7 @@ class _TextExtractor(html.parser.HTMLParser):
             if "[" not in last and not re.search(r":(?:hover|focus|active|visited|:)", last):
                 last = last.partition(":")[0]
                 for key in re.findall(r"[.#][\w-]+", last) or [last]:
-                    self._rules[key] = _merge(self._rules.get(key, (False, None, None, None)), style)
+                    self.rules[key] = _merge(self.rules.get(key, (False, None, None, None)), style)
 
     def handle_data(self, data: str) -> None:
         if self._hidden_depth:
@@ -205,6 +211,10 @@ def html_to_text_details(markup: str) -> tuple[str, int, bool]:
     parser = _TextExtractor()
     parser.feed(markup[:MAX_INPUT])
     parser.close()
+    if parser.rules:  # again with them: a rule also applies to what comes before it
+        parser = _TextExtractor(parser.rules)
+        parser.feed(markup[:MAX_INPUT])
+        parser.close()
     text = "".join(parser.parts)
     text = re.sub(r"[ \t\r\f\v]+", " ", text)
     return re.sub(r" ?\n[ \n]*\n+", "\n\n", text).strip(), parser.hidden_parts, len(markup) > MAX_INPUT

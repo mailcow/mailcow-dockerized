@@ -26,7 +26,7 @@ from . import imap_utf7
 from .config import Config
 from .forward import add_original, forward_subject
 from .internal import internal_tls_context
-from .message import MESSAGE_ID, MailboxError, header, message_view, parse, parse_address, parse_headers
+from .message import MESSAGE_ID, TOO_COMPLEX, MailboxError, header, message_view, parse, parse_address, parse_headers
 
 # The headers that are shown or used, cut by the mail server: a sender can put millions of them into one message
 HEADER_BYTES = 65536
@@ -61,6 +61,11 @@ def _uids(uid_set: str) -> list[int]:
     """The UIDs of an IMAP sequence set (2:4,20), highest first"""
     ranges = [item.partition(":") for item in uid_set.split(",")]
     return sorted((uid for first, _, last in ranges for uid in range(int(first), int(last or first) + 1)), reverse=True)
+
+
+def _joined(data: list[Any]) -> bytes:
+    """An answer in one piece: imaplib splits it at a literal (a folder name with a quote)"""
+    return b"".join(b"".join(item) if isinstance(item, tuple) else item for item in data)
 
 
 class Mailbox:
@@ -279,7 +284,10 @@ class Mailbox:
             [number] = self._open(conn, folder, [uid])
             size = self._size_of(conn, number)
             raw = self._fetch_raw(conn, number, HEADERS if size > self._config.max_read_bytes else "BODY.PEEK[]")
-        return {"folder": folder, "uid": uid, **message_view(raw, size, self._config)}
+        try:
+            return {"folder": folder, "uid": uid, **message_view(raw, size, self._config)}
+        except RecursionError:
+            raise MailboxError(TOO_COMPLEX) from None
 
     def _existing(self, conn: imaplib.IMAP4_SSL, folder: str, messages: list[str]) -> str:
         """Opens the folder to change it: the UID set of the requested messages that exist, so counts are true"""
@@ -354,7 +362,7 @@ class Mailbox:
         only if it is empty (mail may arrive after the count), so an empty one needs permanent too."""
         with self.imap() as conn:
             status = self._ok(conn.status(self._name(folder), "(MESSAGES)"), f"Opening folder {folder!r}")
-            messages = int(re.search(rb"MESSAGES (\d+)", status[0])[1])
+            messages = int(re.search(rb"\(MESSAGES (\d+)\)\s*$", _joined(status))[1])  # at the end: the folder name comes first
             if not permanent:
                 raise MailboxError(f"{folder!r} has {messages} messages. The folder and everything in it would be deleted for "
                                    "good: move the messages first, or confirm with the user and set permanent")
@@ -439,7 +447,7 @@ class Mailbox:
                 del original
                 result = self._deliver(conn, msg, sender, envelope)
             except RecursionError:
-                raise MailboxError("The message nests too many parts to be forwarded") from None
+                raise MailboxError(TOO_COMPLEX) from None
             result["attachments"] = attachments
             result["marked_forwarded"] = mark_forwarded and self._flag_original(conn, folder, uid, "$Forwarded")
         return result

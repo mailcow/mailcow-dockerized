@@ -14,14 +14,13 @@ from email.message import EmailMessage, Message
 from email.policy import compat32
 
 from .html_text import CONTROL, html_to_text_details
-from .message import MailboxError, contents, filename_of, header, is_html, text_of
+from .message import MailboxError, charset_of, content_of, content_type_of, contents, filename_of, header, is_html, text_of
 
 log = logging.getLogger(__name__)
 
 # Longest text part (encoded): it is held in several versions, each up to 4 bytes per character
 _MAX_TEXT = 5 * 1048576
 _HEADERS = ("From", "Date", "Subject", "To", "Cc")
-_CONTENT_TYPE = re.compile(r"[a-z0-9][a-z0-9!#$&^_.+-]{0,63}/[a-z0-9][a-z0-9!#$&^_.+-]{0,126}")
 _CONTENT_ID = re.compile(r"\s*<([A-Za-z0-9.!#$%&'*+/=?^_{|}~@-]{1,250})>\s*")
 _CID_LINK = re.compile(r"cid:([^\s\"'<>()]{1,300})", re.IGNORECASE)
 # Inline and !important wins over every rule of a style sheet; no elements inside that a rule could hide
@@ -61,7 +60,7 @@ def add_original(msg: EmailMessage, original: Message, note: str) -> list[str]:
             if cid and cid.group(1) in links and part.get_content_maintype() == "image":
                 embedded.add(id(part))
                 maintype, subtype = _content_type(part)
-                related.add_related(part.get_payload(decode=True) or b"", maintype, subtype, cid=f"<{cid.group(1)}>",
+                related.add_related(content_of(part), maintype, subtype, cid=f"<{cid.group(1)}>",
                                     disposition="inline", filename=_name(part) or None)
     return [_attach(msg, part, number) for number, part in enumerate((p for p in attached if id(p) not in embedded), 1)]
 
@@ -81,11 +80,8 @@ def _plain(part: Message) -> str:
 
 
 def _content_type(part: Message) -> tuple[str, str]:
-    content_type = part.get_content_type()
-    if not _CONTENT_TYPE.fullmatch(content_type) or part.get_content_maintype() in ("multipart", "message"):
-        content_type = "application/octet-stream"
-    maintype, subtype = content_type.split("/")
-    return maintype, subtype
+    maintype, subtype = content_type_of(part).split("/")
+    return ("application", "octet-stream") if maintype in ("multipart", "message") else (maintype, subtype)
 
 
 def _name(part: Message) -> str:
@@ -110,12 +106,12 @@ def _attach(msg: EmailMessage, part: Message, number: int) -> str:
             msg.attach(attached)
             return name
     else:
-        content = part.get_payload(decode=True) or b""
+        content = content_of(part)
         calendar = (maintype, subtype) == ("text", "calendar")
         name = _name(part) or f"attachment-{number}" + (".ics" if calendar else ".txt" if maintype == "text" else "")
     params = {}
     if maintype == "text":
-        if (charset := part.get_content_charset()) and re.fullmatch(r"[a-z0-9_.:-]{1,40}", charset):
+        if (charset := charset_of(part)) and re.fullmatch(r"[a-z0-9_.:-]{1,40}", charset):
             params["charset"] = charset
         method = part.get_param("method")  # makes a calendar file an invitation, a cancellation, ... (RFC 6047)
         if subtype == "calendar" and isinstance(method, str) and re.fullmatch(r"[A-Za-z]{1,20}", method):

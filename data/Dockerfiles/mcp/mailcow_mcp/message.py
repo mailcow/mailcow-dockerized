@@ -91,7 +91,7 @@ def header(msg: Message, name: str) -> str:
 
 
 _MAX_ADDRESS = 254  # RFC 5321, erratum 1690. The audit log has room for every recipient of this length.
-_BARE_ADDRESS = re.compile(r"[^@\s<>,;\"()\[\]\\]+@[^@\s<>,;\"()\[\]\\]+")
+_BARE_ADDRESS = re.compile(r"[^@\s<>,;:\"()\[\]\\]+@[^@\s<>,;:\"()\[\]\\]+")
 
 
 def parse_address(value: str, what: str) -> str:
@@ -113,7 +113,7 @@ _MAX_HEADER_LINES = 10_000  # in the message and all its parts
 _MAX_BOUNDARIES = 10_000
 _MAX_PARTS = 500
 _MAX_DEPTH = 20
-_TOO_COMPLEX = "The message has too many lines or parts to be read here"
+TOO_COMPLEX = "The message has too many lines or parts to be read or forwarded here"
 
 
 class _Parser(email.parser.BytesFeedParser):
@@ -123,7 +123,7 @@ class _Parser(email.parser.BytesFeedParser):
         """Called with all header lines of the message or of a part, before they are parsed"""
         self._header_lines += len(lines)
         if self._header_lines > _MAX_HEADER_LINES:
-            raise MailboxError(_TOO_COMPLEX)
+            raise MailboxError(TOO_COMPLEX)
         super()._parse_headers(lines)
 
 
@@ -140,7 +140,7 @@ def parse(raw: bytes) -> Message:
     lines = raw.count(b"\n") + raw.count(b"\r") - raw.count(b"\r\n")  # the parser also ends a line at a lone CR
     boundaries = raw.count(b"\n--") + raw.count(b"\r--")
     if lines > _MAX_LINES or boundaries > _MAX_BOUNDARIES or raw.lower().count(b"multipart/") * lines > 50_000_000:
-        raise MailboxError(_TOO_COMPLEX)
+        raise MailboxError(TOO_COMPLEX)
     try:
         # fed in pieces: message_from_bytes() copies the message into a StringIO, at 4 bytes per character
         parser = _Parser(policy=email.policy.compat32)
@@ -148,7 +148,7 @@ def parse(raw: bytes) -> Message:
             parser.feed(raw[start:start + 65536])
         return parser.close()
     except RecursionError:
-        raise MailboxError(_TOO_COMPLEX) from None
+        raise MailboxError(TOO_COMPLEX) from None
 
 
 def contents(msg: Message, depth: int = 0) -> tuple[list[Message], list[Message]]:
@@ -159,14 +159,14 @@ def contents(msg: Message, depth: int = 0) -> tuple[list[Message], list[Message]
     if not isinstance(children, list):
         return ([], [msg]) if _is_attachment(msg) else ([msg], [])
     if depth >= _MAX_DEPTH or len(children) > _MAX_PARTS:
-        raise MailboxError(_TOO_COMPLEX)
+        raise MailboxError(TOO_COMPLEX)
     found = [contents(child, depth + 1) for child in children]
     texts, attachments = [t for t, _ in found if t], [part for _, a in found for part in a]
     if msg.get_content_subtype() == "alternative" and texts:
         texts = [next((t for t in reversed(texts) if any(is_html(part) for part in t)), texts[0])]
     shown = [part for t in texts for part in t]
     if len(shown) + len(attachments) > _MAX_PARTS:
-        raise MailboxError(_TOO_COMPLEX)
+        raise MailboxError(TOO_COMPLEX)
     return shown, attachments
 
 
@@ -180,9 +180,32 @@ def _is_attachment(part: Message) -> bool:
             or bool(filename_of(part)))
 
 
+def content_of(part: Message) -> bytes:
+    """The decoded content of a part, empty for one that has parts itself"""
+    try:
+        return part.get_payload(decode=True) or b""
+    except ValueError:  # a NUL in the charset
+        return str(part.get_payload()).encode("ascii", "replace")
+
+
+def charset_of(part: Message) -> str | None:
+    try:
+        return part.get_content_charset()
+    except ValueError:
+        return None
+
+
+_CONTENT_TYPE = re.compile(r"[a-z0-9][a-z0-9!#$&^_.+-]{0,63}/[a-z0-9][a-z0-9!#$&^_.+-]{0,126}")
+
+
+def content_type_of(part: Message) -> str:
+    """The content type of an attachment; the sender can put any text there"""
+    content_type = part.get_content_type()
+    return content_type if _CONTENT_TYPE.fullmatch(content_type) else "application/octet-stream"
+
+
 def text_of(part: Message, max_bytes: int | None = None) -> str:
-    payload = part.get_payload(decode=True)
-    return _decode_bytes(payload[:max_bytes], part.get_content_charset()) if isinstance(payload, bytes) else ""
+    return _decode_bytes(content_of(part)[:max_bytes], charset_of(part))
 
 
 def filename_of(part: Message) -> str:
@@ -212,9 +235,10 @@ def _body_text(parts: list[Message], max_chars: int) -> tuple[str, list[str], bo
     """The text of the parts, what was removed from it, and whether something is missing at the end of a part"""
     texts: list[str] = []
     removed: list[str] = []
-    hidden, cut = 0, False
+    hidden, invisible, cut = 0, 0, False
     for part in parts:
         if sum(map(len, texts)) > max_chars:
+            cut = True
             break
         text = text_of(part, _MAX_TEXT)
         cut |= _size(part) > _MAX_TEXT
@@ -226,8 +250,11 @@ def _body_text(parts: list[Message], max_chars: int) -> tuple[str, list[str], bo
                 log.exception("The HTML of a message could not be converted")
                 text = ""
                 removed.append("an HTML part, which could not be read")
+        # Before the length counts: characters nobody sees must not push the text out of it
+        text, invisible_here = strip_invisible(CONTROL.sub("", text))
+        invisible += invisible_here
         texts.append(text)
-    body, invisible = strip_invisible(CONTROL.sub("", "\n\n".join(texts)[: max_chars * 2]))
+    body = "\n\n".join(texts)
     if hidden:
         removed.append(f"{hidden} hidden HTML text parts")
     if invisible:
@@ -242,7 +269,7 @@ def message_view(raw: bytes, size: int, config: Config) -> dict[str, Any]:
     parts, attached = ([], []) if too_large else contents(msg)
     body, removed, truncated = _body_text(parts, config.max_body_chars)
     attachments = None if too_large else [
-        {"filename": filename_of(p), "content_type": p.get_content_type(), "size": _size(p)} for p in attached]
+        {"filename": filename_of(p), "content_type": content_type_of(p), "size": _size(p)} for p in attached]
     result = {
         "message_id": header(msg, "Message-ID"),
         "date": header(msg, "Date"),
