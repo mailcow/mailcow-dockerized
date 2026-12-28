@@ -735,8 +735,6 @@ networks:
   mcp-network:
     driver: bridge
     internal: true
-    driver_opts:
-      com.docker.network.bridge.name: br-mailcow-mcp
     enable_ipv6: false
 
 volumes:

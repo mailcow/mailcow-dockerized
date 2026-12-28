@@ -211,7 +211,7 @@ for vol in $(docker volume ls -qf name="${CMPS_PRJ}"); do
 
     echo -e "\033[1mCreating consistent backup of MariaDB volume...\033[0m"
     if ! DBROOT="${DBROOT}" docker run --rm \
-      --network $(docker network ls -qf name=${CMPS_PRJ}_) \
+      --network $(docker network ls -qf name=^${CMPS_PRJ}_mailcow-network$) \
       -v $(docker volume ls -qf name=${CMPS_PRJ}_mysql-vol-1):/var/lib/mysql/:ro \
       --entrypoint= \
       -e DBROOT \
@@ -223,7 +223,7 @@ for vol in $(docker volume ls -qf name="${CMPS_PRJ}"); do
     fi
 
     if ! docker run --rm \
-      --network $(docker network ls -qf name=${CMPS_PRJ}_) \
+      --network $(docker network ls -qf name=^${CMPS_PRJ}_mailcow-network$) \
       --entrypoint= \
       -v "${SCRIPT_DIR}/../_tmp_mariabackup":/backup \
       ${SQLIMAGE} mariabackup --prepare --target-dir=/backup 2> /dev/null ; then
