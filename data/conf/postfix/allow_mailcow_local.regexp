@@ -1,1 +1,1 @@
-/^(.+)@mailcow.local/       OK
+/^[^@]+@mailcow\.local$/       OK

@@ -931,7 +931,6 @@
         "delete_filters": "Usunięte filtry: %s",
         "deleted_syncjob": "Usunięte syncjob ID %s",
         "deleted_syncjobs": "Usunięte syncjobs: %s”.",
-        "domain_add_dkim_available": "Klucz DKIM już istniał",
         "dkim_duplicated": "Klucz DKIM dla domeny %s został skopiowany do %s",
         "domain_footer_modified": "Zmiany w stopce domeny %s zostały zapisane",
         "dovecot_restart_success": "Dovecot został pomyślnie zrestartowany",
@@ -1186,6 +1185,7 @@
         "spam_aliases_info": "Alias antyspamowy to tymczasowy adres e-mail, który może być używany do ochrony właściwych adresów pocztowych. <br>Opcjonalnie można ustawić czas wygaśnięcia, po którym alias zostanie automatycznie dezaktywowany, co pozwala skutecznie pozbyć się nadużywanych lub ujawnionych adresów."
     },
     "warning": {
+        "domain_add_dkim_available": "Klucz DKIM już istniał",
         "session_ua": "Nieprawidłowy token formularza: Błąd walidacji User-Agent",
         "cannot_delete_self": "Nie można usunąć zalogowanego użytkownika",
         "domain_added_sogo_failed": "Dodano domenę, ale nie udało się ponownie uruchomić SOGo, sprawdź logi serwera.",
@@ -1269,8 +1269,7 @@
         "dns_records_docs": "Proszę skonsultuj również <a target=\"_blank\" href=\"https://docs.mailcow.email/getstarted/prerequisite-dns\">dokumnetację</a>.",
         "dns_records_name": "Nazwa",
         "dns_records_status": "Aktualny stan",
-        "dns_records_type": "Typ",
-        "optional": "Ten rekord jest opcjonalny."
+        "dns_records_type": "Typ"
     },
     "fido2": {
         "confirm": "Potwierdź",

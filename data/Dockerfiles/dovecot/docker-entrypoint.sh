@@ -177,17 +177,18 @@ for cert_dir in /etc/ssl/mail/*/ ; do
 done
 fi
 
-# Create random master for SOGo sieve features
+# Create random master for SOGo sieve features and the imapsync runner, accepted from localhost and SOGo only
 RAND_USER=$(cat /dev/urandom | tr -dc 'a-z0-9' | fold -w 16 | head -n 1)
 RAND_PASS=$(cat /dev/urandom | tr -dc 'a-z0-9' | fold -w 24 | head -n 1)
-
-if [[ ! -z ${DOVECOT_MASTER_USER} ]] && [[ ! -z ${DOVECOT_MASTER_PASS} ]]; then
-  RAND_USER=${DOVECOT_MASTER_USER}
-  RAND_PASS=${DOVECOT_MASTER_PASS}
-fi
-echo ${RAND_USER}@mailcow.local:{SHA1}$(echo -n ${RAND_PASS} | sha1sum | awk '{print $1}'):::::: > /etc/dovecot/dovecot-master.passwd
+echo ${RAND_USER}@mailcow.local:{SHA1}$(echo -n ${RAND_PASS} | sha1sum | awk '{print $1}')::::::allow_nets=127.0.0.1/32,::1/128,${IPV4_NETWORK}.248/32 > /etc/dovecot/dovecot-master.passwd
 echo ${RAND_USER}@mailcow.local::5000:5000:::: > /etc/dovecot/dovecot-master.userdb
 echo ${RAND_USER}@mailcow.local:${RAND_PASS} > /etc/sogo/sieve.creds
+
+# Master user from mailcow.conf
+if [[ ! -z ${DOVECOT_MASTER_USER} ]] && [[ ! -z ${DOVECOT_MASTER_PASS} ]]; then
+  echo ${DOVECOT_MASTER_USER}@mailcow.local:{SHA1}$(echo -n ${DOVECOT_MASTER_PASS} | sha1sum | awk '{print $1}'):::::: >> /etc/dovecot/dovecot-master.passwd
+  echo ${DOVECOT_MASTER_USER}@mailcow.local::5000:5000:::: >> /etc/dovecot/dovecot-master.userdb
+fi
 
 if [[ -z ${MAILDIR_SUB} ]]; then
   MAILDIR_SUB_SHARED=

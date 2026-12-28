@@ -89,7 +89,9 @@
                     </label>
                     <div class="col-sm-10">
                       <input type="number" name="quota" style="width:100%" min="0" max="{{ (result.max_new_quota / 1048576) }}" value="{{ (result.quota / 1048576) }}" class="form-control">
+                      {% if acl.unlimited_quota == 1 or result.quota == 0 %}
                       <small class="text-muted">0 = ∞</small>
+                      {% endif %}
                     </div>
                   </div>
                   <div class="row mb-2">

@@ -337,8 +337,7 @@
         "dns_records_data": "Korrekte data",
         "dns_records_name": "Navn",
         "dns_records_status": "Nåværende status",
-        "dns_records_type": "Type",
-        "optional": "Denne oppføringen er valgfri."
+        "dns_records_type": "Type"
     },
     "edit": {
         "bcc_dest_format": "BCC-destinasjon må være en enkelt, gyldig epostadresse.<br>Hvis du trenger å sende en kopi til flere adresser, opprett et alias og bruk det her.",

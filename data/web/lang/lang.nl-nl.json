@@ -584,8 +584,7 @@
         "dns_records_data": "Correcte gegevens",
         "dns_records_name": "Naam",
         "dns_records_status": "Huidige staat",
-        "dns_records_type": "Type",
-        "optional": "Deze vermelding is optioneel."
+        "dns_records_type": "Type"
     },
     "edit": {
         "active": "Actief",

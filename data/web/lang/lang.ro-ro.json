@@ -490,8 +490,7 @@
         "dns_records_data": "Date corecte",
         "dns_records_name": "Nume",
         "dns_records_status": "Stare curentă",
-        "dns_records_type": "Tip",
-        "optional": "Această înregistrare este opțională."
+        "dns_records_type": "Tip"
     },
     "edit": {
         "acl": "ACL (Permisiune)",
@@ -960,8 +959,7 @@
         "verified_totp_login": "Autentificarea TOTP verificată",
         "verified_webauthn_login": "Autentificarea WebAuthn verificată",
         "verified_fido2_login": "Conectare FIDO2 verificată",
-        "verified_yotp_login": "Autentificarea Yubico OTP verificată",
-        "domain_add_dkim_available": "O cheie DKIM deja a existat"
+        "verified_yotp_login": "Autentificarea Yubico OTP verificată"
     },
     "tfa": {
         "api_register": "%s utilizează API-ul Yubico Cloud. Obțineți o cheie API pentru cheia dvs. de <a href=\"https://upgrade.yubico.com/getapikey/\" target=\"_blank\">aici</a>",
@@ -1171,6 +1169,7 @@
     },
     "warning": {
         "cannot_delete_self": "Nu se poate șterge utilizatorul conectat",
+        "domain_add_dkim_available": "O cheie DKIM deja a existat",
         "domain_added_sogo_failed": "Domeniul a fost adăugat, dar nu a reușit să repornească SOGo, verifică jurnalele serverului.",
         "dovecot_restart_failed": "Restartarea Dovecot a eșuat, verificați jurnalul",
         "fuzzy_learn_error": "Eroare de învățare fuzzy hash: %s",

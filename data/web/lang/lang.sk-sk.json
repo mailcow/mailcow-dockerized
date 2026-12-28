@@ -507,8 +507,7 @@
         "dns_records_docs": "Pozrite si prosím <a target=\"_blank\" href=\"https://docs.mailcow.email/getstarted/prerequisite-dns\">dokumentáciu</a>.",
         "dns_records_name": "Meno",
         "dns_records_status": "Súčasný stav",
-        "dns_records_type": "Typ",
-        "optional": "Tento záznam je voliteľný."
+        "dns_records_type": "Typ"
     },
     "edit": {
         "acl": "ACL (Oprávnenia)",

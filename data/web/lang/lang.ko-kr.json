@@ -520,8 +520,7 @@
         "dns_records_data": "Correct Data",
         "dns_records_name": "Name",
         "dns_records_status": "Current State",
-        "dns_records_type": "Type",
-        "optional": "This record is optional."
+        "dns_records_type": "Type"
     },
     "edit": {
         "active": "Active",
