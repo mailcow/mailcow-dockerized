@@ -1369,7 +1369,11 @@ if (isset($_GET['query'])) {
                 process_get_return(quarantine('get'), false);
               break;
               default:
-                process_get_return(quarantine('details', $object), false);
+                $qitem = quarantine('details', $object);
+                if (is_array($qitem) && ($_SESSION['mailcow_cc_api_access'] ?? '') == 'ro') {
+                  unset($qitem['qhash']);
+                }
+                process_get_return($qitem, false);
               break;
             }
           break;
