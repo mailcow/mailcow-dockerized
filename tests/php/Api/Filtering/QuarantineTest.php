@@ -31,6 +31,16 @@ class QuarantineTest extends ApiTestCase
         $this->assertSame('[]', $this->get('get/quarantine/34', ['script' => [self::answer('quarantine', ['details'], false)]])->body);
     }
 
+    public function testReadOnlyKeyGetsNoQuarantineToken(): void
+    {
+        $item = ['id' => 33, 'qid' => '8224615004C1', 'msg' => "Subject: You have won\r\n\r\nClick here\r\n", 'qhash' => str_repeat('a', 64)];
+
+        $result = $this->get('get/quarantine/33', ['session' => self::API_RO, 'script' => [self::answer('quarantine', ['details', '33'], $item)]]);
+
+        unset($item['qhash']);
+        $this->assertSame($item, $result->json());
+    }
+
     public function testEditQuarantineItems(): void
     {
         $release = $this->post('edit/qitem', ['items' => ['33', '34'], 'attr' => ['action' => 'release']]);
