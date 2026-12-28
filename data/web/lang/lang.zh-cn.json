@@ -307,7 +307,7 @@
         "transport_dest_format": "正则表达式格式: example.org, .example.org, *, box@example.org (存在多个地址时使用英文逗号分隔)",
         "transport_maps": "传输规则",
         "transport_test_rcpt_info": "&#8226; 使用 null@hosted.mailcow.de 测试中继到国外目标的状况。",
-        "transports_hint": "&#8226; 传输规则条目会<b>覆盖</b>发件人的传输规则条目</b>.<br>\r\n&#8226; 建议使用基于 MX 记录的传输规则条目。<br>\r\n&#8226; 用户的出站 TLS 策略将会被忽略，并且只接受域名的 TLS 策略。<br>\r\n&#8226; 传输服务总是使用 \"smtp:\" 并且会在可能时使用 TLS，并且不支持 Wrapped TLS (SMTPS)。<br>\r\n&#8226; 匹配 \"/localhost$/\" 的地址将会通过 \"local:\" 传输，但是 \"*\" 不会匹配这些本地地址。<br>\r\n&#8226; 为了确定下一跳 \"[host]:25\" 的认证凭证，Postfix <b>总会</b> 先查询 \"host\" 而不是 \"[host]:25\"。此行为使得 \"host\" 和 \"[host]:25\" 不能同时被使用。",
+        "transports_hint": "&#8226; 传输规则条目会<b>覆盖</b>发件人的传输规则条目.<br>\n&#8226; 建议使用基于 MX 记录的传输规则条目。<br>\n&#8226; 用户的出站 TLS 策略将会被忽略，并且只接受域名的 TLS 策略。<br>\n&#8226; 传输服务总是使用 \"smtp:\" 并且会在可能时使用 TLS，并且不支持 Wrapped TLS (SMTPS)。<br>\n&#8226; 匹配 \"/localhost$/\" 的地址将会通过 \"local:\" 传输，但是 \"*\" 不会匹配这些本地地址。<br>\n&#8226; 为了确定下一跳 \"[host]:25\" 的认证凭证，Postfix <b>总会</b> 先查询 \"host\" 而不是 \"[host]:25\"。此行为使得 \"host\" 和 \"[host]:25\" 不能同时被使用。",
         "ui_footer": "页脚 (允许使用 HTML)",
         "ui_header_announcement": "公告",
         "ui_header_announcement_active": "启用公告",
@@ -591,8 +591,7 @@
         "dns_records_docs": "请同时也参考这个<a target=\"_blank\" href=\"https://docs.mailcow.email/getstarted/prerequisite-dns\">文档</a>.",
         "dns_records_name": "名称",
         "dns_records_status": "当前状态",
-        "dns_records_type": "类型",
-        "optional": "此记录是可选的。"
+        "dns_records_type": "类型"
     },
     "edit": {
         "acl": "ACL (许可)",
@@ -1085,7 +1084,6 @@
         "deleted_syncjob": "已删除同步任务 ID %s",
         "deleted_syncjobs": "已删除同步任务: %s",
         "dkim_added": "已保存 DKIM 密钥 %s",
-        "domain_add_dkim_available": "DKIM 密钥已经存在",
         "dkim_duplicated": "已复制域名 %s 的 DKIM 密钥到 %s",
         "dkim_removed": "已删除 DKIM 密钥 %s",
         "domain_added": "已添加域名 %s",
@@ -1380,6 +1378,7 @@
     },
     "warning": {
         "cannot_delete_self": "不能删除已登录的用户",
+        "domain_add_dkim_available": "DKIM 密钥已经存在",
         "domain_added_sogo_failed": "域名已添加但是重启 Dovecot 失败，请检查相关日志。",
         "dovecot_restart_failed": "Dovecot 重启失败，请检查相关日志",
         "fuzzy_learn_error": "模糊特征学习失败: %s",

@@ -328,7 +328,7 @@
         "transport_dest_format": "Regex ou sintaxe: example.org, .example.org, *, box@example.org (vários valores podem ser separados por vírgula)",
         "transport_maps": "Mapas de transporte",
         "transport_test_rcpt_info": "• Use null@hosted.mailcow.de para testar a retransmissão para um destino estrangeiro.",
-        "transports_hint": "• Uma entrada no mapa de transporte <b>anula um mapa de</b> transporte dependente do remetente</b>. <br>\r\n• Os transportes baseados em MX são preferencialmente usados. <br>\r\n• As configurações de política de TLS de saída por usuário são ignoradas e só podem ser aplicadas por entradas do mapa de políticas de TLS. <br>\r\n• O serviço de transporte para transportes definidos é sempre “smtp:” e, portanto, tentará o TLS quando oferecido. O Wrapped TLS (SMTPS) não é suportado. <br>\r\n• Endereços correspondentes a “/localhost$/” sempre serão transportados via “local:”, portanto, um destino “*” não se aplicará a esses endereços. <br>\r\n• Para determinar as credenciais para um próximo salto exemplar “[host] :25\", o Postfix <b>sempre</b> consulta por “host” antes de pesquisar por “[host] :25\". Esse comportamento impossibilita o uso de “host” e “[host] :25\" ao mesmo tempo.",
+        "transports_hint": "• Uma entrada no mapa de transporte <b>anula um mapa de</b> transporte dependente do remetente. <br>\n• Os transportes baseados em MX são preferencialmente usados. <br>\n• As configurações de política de TLS de saída por usuário são ignoradas e só podem ser aplicadas por entradas do mapa de políticas de TLS. <br>\n• O serviço de transporte para transportes definidos é sempre “smtp:” e, portanto, tentará o TLS quando oferecido. O Wrapped TLS (SMTPS) não é suportado. <br>\n• Endereços correspondentes a “/localhost$/” sempre serão transportados via “local:”, portanto, um destino “*” não se aplicará a esses endereços. <br>\n• Para determinar as credenciais para um próximo salto exemplar “[host] :25\", o Postfix <b>sempre</b> consulta por “host” antes de pesquisar por “[host] :25\". Esse comportamento impossibilita o uso de “host” e “[host] :25\" ao mesmo tempo.",
         "ui_footer": "Rodapé (HTML permitido)",
         "ui_header_announcement": "Anúncios",
         "ui_header_announcement_active": "Definir anúncio ativo",
@@ -616,8 +616,7 @@
         "dns_records_docs": "Consulte também <a target=\"_blank\" href=\"https://docs.mailcow.email/getstarted/prerequisite-dns\">a documentação</a>.",
         "dns_records_name": "Nome",
         "dns_records_status": "Estado atual",
-        "dns_records_type": "Tipo",
-        "optional": "Esse registro é opcional."
+        "dns_records_type": "Tipo"
     },
     "edit": {
         "acl": "ACL (permissão)",
@@ -1111,7 +1110,6 @@
         "deleted_syncjob": "ID de trabalho de sincronização excluída %s",
         "deleted_syncjobs": "Trabalhos de sincronização excluídos: %s",
         "dkim_added": "A chave DKIM %s foi salva",
-        "domain_add_dkim_available": "Já existia uma chave DKIM",
         "dkim_duplicated": "A chave DKIM para o domínio %s foi copiada para %s",
         "dkim_removed": "A chave DKIM %s foi removida",
         "domain_added": "Domínio adicionado %s",
@@ -1372,7 +1370,7 @@
         "spamfilter_yellow": "Amarelo: esta mensagem pode ser spam, será marcada como spam e movida para sua pasta de lixo eletrônico",
         "status": "Status",
         "tag_handling": "Definir o tratamento para e-mails marcados",
-        "tag_help_example": "Exemplo de endereço de e-mail com tag: eu+Facebook</b>@exemplo.org",
+        "tag_help_example": "Exemplo de endereço de e-mail com tag: eu<b>+Facebook</b>@exemplo.org",
         "tag_help_explain": "Na subpasta: uma nova subpasta com o nome da tag será criada abaixo da CAIXA DE ENTRADA (“Caixa de entrada/Facebook”). <br>\r\nNo assunto: o nome das tags será anexado ao assunto do e-mail, por exemplo: “[Facebook] Minhas notícias”.",
         "tag_in_none": "Não faça nada",
         "tag_in_subfolder": "Na subpasta",
@@ -1405,6 +1403,7 @@
     },
     "warning": {
         "cannot_delete_self": "Não é possível excluir o usuário conectado",
+        "domain_add_dkim_available": "Já existia uma chave DKIM",
         "domain_added_sogo_failed": "Domínio adicionado, mas falha ao reiniciar o SoGo. Verifique os registros do servidor.",
         "dovecot_restart_failed": "Falha ao reiniciar o Dovecot, verifique os registros",
         "fuzzy_learn_error": "Erro de aprendizado de hash difuso: %s",

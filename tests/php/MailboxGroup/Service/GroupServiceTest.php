@@ -139,6 +139,7 @@ class GroupServiceTest extends TestCase
             'unknown domain' => [['domain' => 'nope.org'], ['domain_not_found', 'nope.org']],
             'address in other domain' => [['address' => 'sales@other.org'], ['group_address_invalid', 'sales@other.org']],
             'invalid address' => [['local_part' => 'a b'], ['group_address_invalid', 'a b@example.org']],
+            'quoted address' => [['local_part' => '"a;b"'], ['group_address_invalid', '&quot;a;b&quot;@example.org']],
             'member is a resource' => [['members' => ['room1@example.org']], ['group_member_invalid', 'room1@example.org']],
             'unknown send-as address' => [['send_as' => 'nobody@example.org'], ['group_send_as_invalid', 'nobody@example.org']],
             'send-as on own address' => [['local_part' => 'shared', 'send_as' => 'shared@example.org'], ['group_send_as_invalid', 'shared@example.org']],

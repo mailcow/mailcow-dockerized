@@ -78,10 +78,11 @@ function mailbox($_action, $_type, $_data = null, $_extra = null) {
             return false;
           }
           $validity = strtotime("+" . $_data["validity"] . " hour");
+          $address = readable_random_string(rand(rand(3, 9), rand(3, 9))) . '.' . readable_random_string(rand(rand(3, 9), rand(3, 9))) . '@' . $domain;
           $stmt = $pdo->prepare("INSERT INTO `spamalias` (`address`, `description`, `goto`, `validity`, `permanent`) VALUES
             (:address, :description, :goto, :validity, :permanent)");
           $stmt->execute(array(
-            ':address' => readable_random_string(rand(rand(3, 9), rand(3, 9))) . '.' . readable_random_string(rand(rand(3, 9), rand(3, 9))) . '@' . $domain,
+            ':address' => $address,
             ':description' => $description,
             ':goto' => $username,
             ':validity' => $validity,
@@ -90,7 +91,7 @@ function mailbox($_action, $_type, $_data = null, $_extra = null) {
           $_SESSION['return'][] = array(
             'type' => 'success',
             'log' => array(__FUNCTION__, $_action, $_type, $_data_log, $_attr),
-            'msg' => array('mailbox_modified', $username)
+            'msg' => array('spam_alias_added', $address)
           );
         break;
         case 'global_filter':
@@ -478,9 +479,9 @@ function mailbox($_action, $_type, $_data = null, $_extra = null) {
           if (!empty($_data['key_size']) && !empty($_data['dkim_selector'])) {
             if (!empty($redis->hGet('DKIM_SELECTORS', $domain))) {
               $_SESSION['return'][] = array(
-                'type' => 'success',
+                'type' => 'warning',
                 'log' => array(__FUNCTION__, $_action, $_type, $_data_log, $_attr),
-                'msg' => 'domain_add_dkim_available'
+                'msg' => array('domain_add_dkim_available', htmlspecialchars($domain))
               );
             }
             else {
@@ -846,9 +847,9 @@ function mailbox($_action, $_type, $_data = null, $_extra = null) {
             if (!empty($_data['key_size']) && !empty($_data['dkim_selector'])) {
               if (!empty($redis->hGet('DKIM_SELECTORS', $alias_domain))) {
                 $_SESSION['return'][] = array(
-                  'type' => 'success',
+                  'type' => 'warning',
                   'log' => array(__FUNCTION__, $_action, $_type, $_data_log, $_attr),
-                  'msg' => 'domain_add_dkim_available'
+                  'msg' => array('domain_add_dkim_available', htmlspecialchars($alias_domain))
                 );
               }
               else {
@@ -930,22 +931,22 @@ function mailbox($_action, $_type, $_data = null, $_extra = null) {
           $active = (isset($_data['active'])) ? intval($_data['active']) : intval($MAILBOX_DEFAULT_ATTRIBUTES['active']);
           $force_pw_update = (isset($_data['force_pw_update'])) ? intval($_data['force_pw_update']) : intval($MAILBOX_DEFAULT_ATTRIBUTES['force_pw_update']);
           $force_tfa = (isset($_data['force_tfa'])) ? intval($_data['force_tfa']) : intval($MAILBOX_DEFAULT_ATTRIBUTES['force_tfa']);
-          $tls_enforce_in = (isset($_data['tls_enforce_in'])) ? intval($_data['tls_enforce_in']) : intval($MAILBOX_DEFAULT_ATTRIBUTES['tls_enforce_in']);
-          $tls_enforce_out = (isset($_data['tls_enforce_out'])) ? intval($_data['tls_enforce_out']) : intval($MAILBOX_DEFAULT_ATTRIBUTES['tls_enforce_out']);
-          $sogo_access = (isset($_data['sogo_access'])) ? intval($_data['sogo_access']) : intval($MAILBOX_DEFAULT_ATTRIBUTES['sogo_access']);
-          $imap_access = (isset($_data['imap_access'])) ? intval($_data['imap_access']) : intval($MAILBOX_DEFAULT_ATTRIBUTES['imap_access']);
-          $pop3_access = (isset($_data['pop3_access'])) ? intval($_data['pop3_access']) : intval($MAILBOX_DEFAULT_ATTRIBUTES['pop3_access']);
-          $smtp_access = (isset($_data['smtp_access'])) ? intval($_data['smtp_access']) : intval($MAILBOX_DEFAULT_ATTRIBUTES['smtp_access']);
-          $sieve_access = (isset($_data['sieve_access'])) ? intval($_data['sieve_access']) : intval($MAILBOX_DEFAULT_ATTRIBUTES['sieve_access']);
-          $eas_access = (isset($_data['eas_access'])) ? intval($_data['eas_access']) : intval($MAILBOX_DEFAULT_ATTRIBUTES['eas_access']);
-          $dav_access = (isset($_data['dav_access'])) ? intval($_data['dav_access']) : intval($MAILBOX_DEFAULT_ATTRIBUTES['dav_access']);
-          $relayhost = (isset($_data['relayhost'])) ? intval($_data['relayhost']) : 0;
+          $tls_enforce_in = (isset($_data['tls_enforce_in']) && hasACLAccess("tls_policy")) ? intval($_data['tls_enforce_in']) : intval($MAILBOX_DEFAULT_ATTRIBUTES['tls_enforce_in']);
+          $tls_enforce_out = (isset($_data['tls_enforce_out']) && hasACLAccess("tls_policy")) ? intval($_data['tls_enforce_out']) : intval($MAILBOX_DEFAULT_ATTRIBUTES['tls_enforce_out']);
+          $sogo_access = (isset($_data['sogo_access']) && hasACLAccess("sogo_access")) ? intval($_data['sogo_access']) : intval($MAILBOX_DEFAULT_ATTRIBUTES['sogo_access']);
+          $imap_access = (isset($_data['imap_access']) && hasACLAccess("protocol_access")) ? intval($_data['imap_access']) : intval($MAILBOX_DEFAULT_ATTRIBUTES['imap_access']);
+          $pop3_access = (isset($_data['pop3_access']) && hasACLAccess("protocol_access")) ? intval($_data['pop3_access']) : intval($MAILBOX_DEFAULT_ATTRIBUTES['pop3_access']);
+          $smtp_access = (isset($_data['smtp_access']) && hasACLAccess("protocol_access")) ? intval($_data['smtp_access']) : intval($MAILBOX_DEFAULT_ATTRIBUTES['smtp_access']);
+          $sieve_access = (isset($_data['sieve_access']) && hasACLAccess("protocol_access")) ? intval($_data['sieve_access']) : intval($MAILBOX_DEFAULT_ATTRIBUTES['sieve_access']);
+          $eas_access = (isset($_data['eas_access']) && hasACLAccess("protocol_access")) ? intval($_data['eas_access']) : intval($MAILBOX_DEFAULT_ATTRIBUTES['eas_access']);
+          $dav_access = (isset($_data['dav_access']) && hasACLAccess("protocol_access")) ? intval($_data['dav_access']) : intval($MAILBOX_DEFAULT_ATTRIBUTES['dav_access']);
+          $relayhost = (isset($_data['relayhost']) && hasACLAccess("mailbox_relayhost")) ? intval($_data['relayhost']) : 0;
           // Shared mailbox: no login of its own, members open it through group shares
           $shared = (isset($_data['shared'])) ? intval($_data['shared']) : 0;
           // Archiving comes from the template unless the caller may set it
           $archive = \Mailcow\Archive\Model\Mailbox::setting((isset($_data['archive']) && hasACLAccess("archive")) ? $_data['archive'] : ($MAILBOX_DEFAULT_ATTRIBUTES['archive'] ?? 'inherit'));
-          $quarantine_notification = (isset($_data['quarantine_notification'])) ? strval($_data['quarantine_notification']) : strval($MAILBOX_DEFAULT_ATTRIBUTES['quarantine_notification']);
-          $quarantine_category = (isset($_data['quarantine_category'])) ? strval($_data['quarantine_category']) : strval($MAILBOX_DEFAULT_ATTRIBUTES['quarantine_category']);
+          $quarantine_notification = (isset($_data['quarantine_notification']) && hasACLAccess("quarantine_notification")) ? strval($_data['quarantine_notification']) : strval($MAILBOX_DEFAULT_ATTRIBUTES['quarantine_notification']);
+          $quarantine_category = (isset($_data['quarantine_category']) && hasACLAccess("quarantine_category")) ? strval($_data['quarantine_category']) : strval($MAILBOX_DEFAULT_ATTRIBUTES['quarantine_category']);
           // Validate quarantine_category
           if (!in_array($quarantine_category, array('add_header', 'reject', 'all'))) {
             $_SESSION['return'][] = array(
@@ -962,6 +963,15 @@ function mailbox($_action, $_type, $_data = null, $_extra = null) {
           }
           if ($authsource == 'generic-oidc'){
             $force_tfa = 0;
+          }
+          $pw_recovery_email = (isset($_data['pw_recovery_email']) && $authsource == 'mailcow') ? $_data['pw_recovery_email'] : '';
+          if ($pw_recovery_email !== '' && !filter_var($pw_recovery_email, FILTER_VALIDATE_EMAIL)) {
+            $_SESSION['return'][] = array(
+              'type' => 'danger',
+              'log' => array(__FUNCTION__, $_action, $_type, $_data_log, $_attr),
+              'msg' => 'recovery_email_invalid'
+            );
+            return false;
           }
           $mailbox_attrs = json_encode(
             array(
@@ -983,7 +993,8 @@ function mailbox($_action, $_type, $_data = null, $_extra = null) {
               'mailbox_format' => strval($MAILBOX_DEFAULT_ATTRIBUTES['mailbox_format']),
               'quarantine_notification' => strval($quarantine_notification),
               'quarantine_category' => strval($quarantine_category),
-              'attribute_hash' => $attribute_hash
+              'attribute_hash' => $attribute_hash,
+              'recovery_email' => $pw_recovery_email
             )
           );
           if (!is_valid_domain_name($domain)) {
@@ -1189,6 +1200,12 @@ function mailbox($_action, $_type, $_data = null, $_extra = null) {
             $_data['quarantine_category'] = intval($MAILBOX_DEFAULT_ATTRIBUTES['acl_quarantine_category']);
             $_data['app_passwds'] = intval($MAILBOX_DEFAULT_ATTRIBUTES['acl_app_passwds']);
             $_data['pw_reset'] = intval($MAILBOX_DEFAULT_ATTRIBUTES['acl_pw_reset']);
+          }
+          foreach (array('spam_alias', 'tls_policy', 'spam_score', 'spam_policy', 'delimiter_action', 'syncjobs', 'eas_reset', 'sogo_profile_reset',
+            'pushover', 'quarantine', 'quarantine_attachments', 'quarantine_notification', 'quarantine_category', 'app_passwds', 'pw_reset') as $user_acl) {
+            if (!hasACLAccess($user_acl)) {
+              $_data[$user_acl] = intval($MAILBOX_DEFAULT_ATTRIBUTES['acl_' . $user_acl]);
+            }
           }
 
           try {
@@ -2018,28 +2035,38 @@ function mailbox($_action, $_type, $_data = null, $_extra = null) {
               );
               continue;
             }
-            if (empty($_data['validity']) && empty($_data['permanent'])) {
+            if (!isset($_data['description']) && empty($_data['validity']) && empty($_data['permanent'])) {
               continue;
             }
-            if (isset($_data['permanent']) && filter_var($_data['permanent'], FILTER_VALIDATE_BOOL)) {
-              $permanent = 1;
-              $validity = 0;
+            if (isset($_data['description'])) {
+              $stmt = $pdo->prepare("UPDATE `spamalias` SET `description` = :description WHERE
+                `address` = :address");
+              $stmt->execute(array(
+                ':address' => $address,
+                ':description' => $_data['description']
+              ));
             }
-            else if (isset($_data['validity'])) {
-              $permanent = 0;
-              $validity = round((int)time() + ($_data['validity'] * 3600));
+            if (!empty($_data['validity']) || !empty($_data['permanent'])) {
+              if (isset($_data['permanent']) && filter_var($_data['permanent'], FILTER_VALIDATE_BOOL)) {
+                $permanent = 1;
+                $validity = 0;
+              }
+              else if (isset($_data['validity'])) {
+                $permanent = 0;
+                $validity = round((int)time() + ($_data['validity'] * 3600));
+              }
+              $stmt = $pdo->prepare("UPDATE `spamalias` SET `validity` = :validity, `permanent` = :permanent WHERE
+                `address` = :address");
+              $stmt->execute(array(
+                ':address' => $address,
+                ':validity' => $validity,
+                ':permanent' => $permanent
+              ));
             }
-            $stmt = $pdo->prepare("UPDATE `spamalias` SET `validity` = :validity, `permanent` = :permanent WHERE
-              `address` = :address");
-            $stmt->execute(array(
-              ':address' => $address,
-              ':validity' => $validity,
-              ':permanent' => $permanent
-            ));
             $_SESSION['return'][] = array(
               'type' => 'success',
               'log' => array(__FUNCTION__, $_action, $_type, $_data_log, $_attr),
-              'msg' => array('mailbox_modified', htmlspecialchars(implode(', ', (array)$usernames)))
+              'msg' => array('alias_modified', htmlspecialchars($address))
             );
           }
         break;
@@ -2865,6 +2892,14 @@ function mailbox($_action, $_type, $_data = null, $_extra = null) {
                 'type' => 'danger',
                 'log' => array(__FUNCTION__, $_action, $_type, $_data_log, $_attr),
                 'msg' => 'access_denied'
+              );
+              continue;
+            }
+            if (isset($_data['pw_recovery_email']) && $authsource == 'mailcow' && $pw_recovery_email !== '' && !filter_var($pw_recovery_email, FILTER_VALIDATE_EMAIL)) {
+              $_SESSION['return'][] = array(
+                'type' => 'danger',
+                'log' => array(__FUNCTION__, $_action, $_type, $_data_log, $_attr),
+                'msg' => 'recovery_email_invalid'
               );
               continue;
             }
@@ -5404,6 +5439,12 @@ function mailbox($_action, $_type, $_data = null, $_extra = null) {
                 'msg' => 'Could not move mail storage to garbage collector: ' . $maildir_gc['msg']
               );
             }
+            $stmt = $pdo->prepare("SELECT `alias_domain` FROM `alias_domain` WHERE `target_domain` = :domain");
+            $stmt->execute(array(':domain' => $domain));
+            $alias_domains = $stmt->fetchAll(PDO::FETCH_COLUMN);
+            if (!empty($alias_domains)) {
+              mailbox('delete', 'alias_domain', array('alias_domain' => $alias_domains));
+            }
             $stmt = $pdo->prepare("DELETE FROM `domain` WHERE `domain` = :domain");
             $stmt->execute(array(
               ':domain' => $domain,
@@ -5454,10 +5495,7 @@ function mailbox($_action, $_type, $_data = null, $_extra = null) {
             $stmt->execute(array(
               ':domain' => $domain,
             ));
-            $stmt = $pdo->prepare("DELETE FROM `bcc_maps` WHERE `local_dest` = :domain");
-            $stmt->execute(array(
-              ':domain' => $domain,
-            ));
+            $stmt = $pdo->query("DELETE FROM `bcc_maps` WHERE `domain` NOT IN (SELECT `domain` FROM `domain`) AND `domain` NOT IN (SELECT `alias_domain` FROM `alias_domain`)");
             $stmt = $pdo->prepare("DELETE FROM `mta_sts` WHERE `domain` = :domain");
             $stmt->execute(array(
               ':domain' => $domain,
@@ -5465,6 +5503,7 @@ function mailbox($_action, $_type, $_data = null, $_extra = null) {
             $stmt = $pdo->query("DELETE FROM `admin` WHERE `superadmin` = 0 AND `username` NOT IN (SELECT `username`FROM `domain_admins`);");
             $stmt = $pdo->query("DELETE FROM `da_acl` WHERE `username` NOT IN (SELECT `username`FROM `domain_admins`);");
             try {
+              $dkim_removed = dkim_delete_key($domain);
               $redis->hDel('DOMAIN_MAP', $domain);
               $redis->hDel('RL_VALUE', $domain);
             }
@@ -5481,6 +5520,13 @@ function mailbox($_action, $_type, $_data = null, $_extra = null) {
               'log' => array(__FUNCTION__, $_action, $_type, $_data_log, $_attr),
               'msg' => array('domain_removed', htmlspecialchars($domain))
             );
+            if ($dkim_removed) {
+              $_SESSION['return'][] = array(
+                'type' => 'success',
+                'log' => array(__FUNCTION__, $_action, $_type, $_data_log, $_attr),
+                'msg' => array('dkim_removed', htmlspecialchars($domain))
+              );
+            }
           }
         break;
         case 'domain_templates':
@@ -5615,13 +5661,14 @@ function mailbox($_action, $_type, $_data = null, $_extra = null) {
             $stmt->execute(array(
               ':domain' => '%@'.$alias_domain,
             ));
-            $stmt = $pdo->prepare("DELETE FROM `bcc_maps` WHERE `local_dest` = :alias_domain");
+            $stmt = $pdo->prepare("DELETE FROM `bcc_maps` WHERE `domain` = :alias_domain");
             $stmt->execute(array(
               ':alias_domain' => $alias_domain,
             ));
             try {
+              $dkim_removed = dkim_delete_key($alias_domain);
               $redis->hDel('DOMAIN_MAP', $alias_domain);
-              $redis->hDel('RL_VALUE', $domain);
+              $redis->hDel('RL_VALUE', $alias_domain);
             }
             catch (RedisException $e) {
               $_SESSION['return'][] = array(
@@ -5636,6 +5683,13 @@ function mailbox($_action, $_type, $_data = null, $_extra = null) {
               'log' => array(__FUNCTION__, $_action, $_type, $_data_log, $_attr),
               'msg' => array('alias_domain_removed', htmlspecialchars($alias_domain))
             );
+            if ($dkim_removed) {
+              $_SESSION['return'][] = array(
+                'type' => 'success',
+                'log' => array(__FUNCTION__, $_action, $_type, $_data_log, $_attr),
+                'msg' => array('dkim_removed', htmlspecialchars($alias_domain))
+              );
+            }
           }
         break;
         case 'mailbox':

@@ -7,6 +7,9 @@
         <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
       </div>
       <div class="modal-body">
+        {% if mailcow_cc_role == 'user' %}
+        <p class="form-text text-warning mt-0"><i class="bi bi-exclamation-triangle"></i> {{ lang.user.tfa_info }}</p>
+        {% endif %}
         <form role="form" method="post">
           <div class="mb-4">
             <input type="text" class="form-control" name="key_id" placeholder="{{ lang.tfa.key_id }}" autocomplete="off" required>
@@ -45,6 +48,9 @@
         <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
       </div>
       <div class="modal-body">
+        {% if mailcow_cc_role == 'user' %}
+        <p class="form-text text-warning mt-0"><i class="bi bi-exclamation-triangle"></i> {{ lang.user.tfa_info }}</p>
+        {% endif %}
         <form class="d-flex flex-column" role="form" method="post" id="webauthn_reg_form">
           <div class="mb-2">
             <input type="text" class="form-control" name="key_id" placeholder="{{ lang.tfa.key_id }}" autocomplete="off" required>
@@ -81,6 +87,9 @@
         <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
       </div>
       <div class="modal-body">
+        {% if mailcow_cc_role == 'user' %}
+        <p class="form-text text-warning mt-0"><i class="bi bi-exclamation-triangle"></i> {{ lang.user.tfa_info }}</p>
+        {% endif %}
         <form role="form" method="post">
           <div class="mb-2">
             <input type="text" class="form-control" name="key_id" placeholder="{{ lang.tfa.key_id_totp }}" autocomplete="off" required>
@@ -303,6 +312,9 @@
         <div class="alert alert-warning">
           <i class="bi bi-shield-exclamation"></i> {{ lang.tfa.setup_required }}
         </div>
+        {% if mailcow_cc_role == 'user' %}
+        <p class="form-text text-warning mt-0"><i class="bi bi-exclamation-triangle"></i> {{ lang.user.tfa_info }}</p>
+        {% endif %}
         <ul class="nav nav-tabs mb-3" id="setupTFATabNav">
           <li class="nav-item">
             <a class="nav-link active" href="#setup_tab_totp" data-bs-toggle="tab"><i class="bi bi-clock-history"></i> Time-based OTP</a>

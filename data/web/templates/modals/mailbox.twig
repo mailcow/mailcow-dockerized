@@ -12,6 +12,8 @@
           <input type="hidden" value="0" name="force_tfa">
           <input type="hidden" value="0" name="sogo_access">
           <input type="hidden" value="0" name="protocol_access">
+          <input type="hidden" value="0" name="tls_enforce_in">
+          <input type="hidden" value="0" name="tls_enforce_out">
           <input type="hidden" value="mailcow" name="authsource">
 
           <div class="row mb-2">
@@ -73,7 +75,9 @@
             </label>
             <div class="col-sm-10">
               <input type="text" class="form-control" name="quota" min="0" max="" id="addInputQuota" disabled value="{{ lang.add.select_domain }}" required>
+              {% if acl.unlimited_quota == 1 %}
               <small class="text-muted">0 = ∞</small>
+              {% endif %}
               <div class="badge fs-5 bg-warning addInputQuotaExhausted" style="display:none;">{{ lang.warning.quota_exceeded_scope }}</div>
             </div>
           </div>

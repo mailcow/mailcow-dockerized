@@ -86,6 +86,17 @@ class RequestHandlingTest extends ApiTestCase
         $this->assertCalled($delete, 'mailbox', ['delete', 'alias', ['id' => [3, 4]]]);
     }
 
+    public function testOnlyJsonMediaTypesAreReadAsJson(): void
+    {
+        $alias = ['address' => 'a@example.org', 'goto' => 'b@example.org'];
+        foreach (['application/json; charset=utf-8', 'Application/JSON'] as $type) {
+            $this->assertCalled($this->post('add/alias', $alias, ['content_type' => $type]), 'mailbox', ['add', 'alias', $alias]);
+        }
+        foreach (['text/plain; application/json', 'text/plain;charset=application/json', 'application/jsonx'] as $type) {
+            $this->assertNotCalled($this->post('add/alias', $alias, ['content_type' => $type]), 'mailbox');
+        }
+    }
+
     public function testFormBodiesOfTheUi(): void
     {
         $result = $this->postForm('edit/alias', ['items' => '[3]', 'attr' => '{"active":"1","csrf_token":"t"}'], ['session' => self::ADMIN]);

@@ -875,6 +875,7 @@ jQuery(function($){
     var res = await fetch("/api/v1/edit/identity-provider-test", {
       headers: {
         "Content-Type": "application/json",
+        "X-CSRF-Token": csrf_token,
       },
       method:'POST',
       cache:'no-cache',

@@ -244,7 +244,7 @@
         "title_name": "\"mailcow UI\" (título de la página)",
         "to_top": "Regresar al principio",
         "transport_maps": "Mapa de rutas de transporte",
-        "transports_hint": "→ Una entrada del ruta de transporte <b> anula </b> la regla de host de reenvío dependiente del remitente</b>.<br>\r\n→ La configuración de la política saliente de TLS por usuario se ignora y solo puede ser aplicada por las entradas del mapa de políticas TLS.<br>\r\n→ El servicio de transporte es siempre <em>smtp:</em><br>\r\n→ Las direcciones que coincidan con \"/localhost$/\" siempre se transportarán a través de \"local:\", por lo tanto, un destino \"*\" no se aplicará a esas direcciones.<br>\r\n→ Para determinar las credenciales para el siguiente destino \"[host]:25\", Postfix <b>siempre</b> busca \"host\" antes de buscar \"[host]:25\". Este comportamiento hace que sea imposible utilizar \"host\" y \"[host]:25\" al mismo tiempo.",
+        "transports_hint": "→ Una entrada del ruta de transporte <b> anula </b> la regla de host de reenvío dependiente del remitente.<br>\n→ La configuración de la política saliente de TLS por usuario se ignora y solo puede ser aplicada por las entradas del mapa de políticas TLS.<br>\n→ El servicio de transporte es siempre <em>smtp:</em><br>\n→ Las direcciones que coincidan con \"/localhost$/\" siempre se transportarán a través de \"local:\", por lo tanto, un destino \"*\" no se aplicará a esas direcciones.<br>\n→ Para determinar las credenciales para el siguiente destino \"[host]:25\", Postfix <b>siempre</b> busca \"host\" antes de buscar \"[host]:25\". Este comportamiento hace que sea imposible utilizar \"host\" y \"[host]:25\" al mismo tiempo.",
         "ui_texts": "Etiquetas y textos de UI",
         "unban_pending": "Desbloqueo pendiente",
         "unchanged_if_empty": "Si no hay cambios déjalo en blanco",
@@ -630,7 +630,7 @@
         "group_address_invalid": "La dirección de grupo %s no es válida o no está en el dominio del grupo",
         "group_description_invalid": "La descripción del grupo no puede exceder 255 caracteres",
         "group_member_idp": "%s es un miembro a través del proveedor de identidades y solamente puede eliminarse ahí",
-        "group_member_invalid": "% no es un buzón y no puede ser miembro de grupo",
+        "group_member_invalid": "%s no es un buzón y no puede ser miembro de grupo",
         "group_name_invalid": "El nombre del grupo no es válido (1-100 caracteres)",
         "group_priority_invalid": "La prioridad debe ser un número",
         "group_send_as_invalid": "La dirección de \"enviar como\" %s no es válida o es desconocida",
@@ -704,7 +704,6 @@
         "dns_records_name": "Nombre",
         "dns_records_status": "Información actual",
         "dns_records_type": "Tipo",
-        "optional": "Este récord es opcional.",
         "dns_records_docs": "Consulte también <a target=\"_blank\" href=\"https://docs.mailcow.email/getstarted/prerequisite-dns\">la documentación</a>."
     },
     "edit": {
@@ -1191,7 +1190,6 @@
         "app_passwd_removed": "Se eliminó la contraseña de aplicación con ID %s",
         "cors_headers_edited": "Se guardó la configuración de CORS",
         "custom_login_modified": "La personalización del inicio de sesión se guardó correctamente",
-        "domain_add_dkim_available": "Ya existía una clave DKIM",
         "dkim_duplicated": "La clave DKIM del dominio %s se copió a %s",
         "domain_footer_modified": "Se guardaron los cambios en el pie de página del dominio %s",
         "dovecot_restart_success": "Dovecot se reinició correctamente",
@@ -1444,6 +1442,7 @@
         "tfa_info": "La autenticación de dos factores ayuda a proteger su cuenta. Si la activa, necesitará contraseñas de aplicación para iniciar sesión en aplicaciones o servicios que no admiten la autenticación de dos factores (p. ej., clientes de correo)."
     },
     "warning": {
+        "domain_add_dkim_available": "Ya existía una clave DKIM",
         "domain_added_sogo_failed": "Se agregó el dominio, pero no se pudo reiniciar SOGo; revise los registros del servidor.",
         "fuzzy_learn_error": "Error aprendiendo hash: %s",
         "ip_invalid": "IP inválida omitida: %s",
@@ -1500,5 +1499,35 @@
         "minute": "mensajes / minuto",
         "hour": "mensajes / hora",
         "day": "mensajes / día"
+    },
+    "acme": {
+        "skip_info": "<code>SKIP_LETS_ENCRYPT=y</code> está activado en mailcow.conf: el contenedor acme no pide ningún certificado.",
+        "no_certificates": "Aún sin certificados.",
+        "result_unvalidated": "Ningún nombre apunta a este servidor",
+        "challenge": "Validación",
+        "expires_in": "quedan %d días",
+        "expires_today": "expira hoy",
+        "last_run": "Última revisión",
+        "result_error": "con errores, ver el registro ACME",
+        "next_run": "Siguiente revisión",
+        "ca_custom": "Servicio ACME propio",
+        "directory_url": "URL de directorio",
+        "account_email_info": "Dirección de correo de la cuenta ACME. Necesitada para validación por DNS y por muchos servicios ACME.",
+        "challenge_dns_info": "La autoridad de certificados revisa un record TXT que acme.sh créa a travez del API de tu proveedor DNS. Tambien funciona para servidores que son inalcanzables por el puerto 80.",
+        "no_automatic_run": "Ninguno",
+        "running": "Revisión en ejecución",
+        "result_ok": "Exitoso",
+        "run_now": "Revisar ahora",
+        "ca": "autoridad de certificados",
+        "account_email": "correo de contacto",
+        "challenge_http": "HTTP",
+        "challenge_http_info": "La autoridad de certificados agarra un archivo de este servidor en el puerto 80. Cada nombre debe apuntar a este servidor.",
+        "dns_credentials_file": "En data/conf/acme/dns-01.conf",
+        "result_skip": "Nada por hacer",
+        "challenge_dns": "DNS",
+        "directory_url_info": "URL https del directorio ACME, por ejemplo de un servicio ACME en tu compañía.",
+        "dns_provider": "Proveedor DNS",
+        "settings_error": "El contenedor acme no puede leer estas configuraciones:",
+        "certificates": "Certificados"
     }
 }

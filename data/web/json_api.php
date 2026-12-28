@@ -20,7 +20,7 @@ function api_log($_data, $names_only = false) {
       if (is_array($value)) unset($value["csrf_token"]);
       if ($names_only && $data == 'attr' && is_array($value)) $value = array_keys($value);
       foreach ($value as $key => &$val) {
-        if(preg_match("/pass|secret|oauth_extra_params/i", $key)) {
+        if(preg_match("/pass|secret|private_key|oauth_extra_params/i", $key)) {
           $val = '*';
         }
       }
@@ -63,7 +63,7 @@ if (isset($_GET['query'])) {
   $extra =      (isset($query[3])) ? $query[3] : null;
 
   // accept json in request body
-  if(strpos($_SERVER['HTTP_CONTENT_TYPE'], 'application/json') !== false) {
+  if (preg_match('#^application/json\s*(;|$)#i', $_SERVER['HTTP_CONTENT_TYPE'] ?? '')) {
     $request = file_get_contents('php://input');
     $requestDecoded = json_decode($request, true);
 
@@ -1480,7 +1480,11 @@ if (isset($_GET['query'])) {
                 process_get_return(quarantine('get'), false);
               break;
               default:
-                process_get_return(quarantine('details', $object), false);
+                $qitem = quarantine('details', $object);
+                if (is_array($qitem) && ($_SESSION['mailcow_cc_api_access'] ?? '') == 'ro') {
+                  unset($qitem['qhash']);
+                }
+                process_get_return($qitem, false);
               break;
             }
           break;

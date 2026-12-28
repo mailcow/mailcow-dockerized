@@ -230,8 +230,7 @@
         "dns_records_data": "Valor correcte",
         "dns_records_name": "Nom",
         "dns_records_status": "Valor actual",
-        "dns_records_type": "Tipus",
-        "optional": "Aquest registre és opcional."
+        "dns_records_type": "Tipus"
     },
     "edit": {
         "active": "Actiu",

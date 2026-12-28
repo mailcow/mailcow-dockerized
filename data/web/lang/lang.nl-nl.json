@@ -584,8 +584,7 @@
         "dns_records_data": "Correcte gegevens",
         "dns_records_name": "Naam",
         "dns_records_status": "Huidige staat",
-        "dns_records_type": "Type",
-        "optional": "Deze vermelding is optioneel."
+        "dns_records_type": "Type"
     },
     "edit": {
         "active": "Actief",
@@ -892,7 +891,7 @@
         "running": "Wordt uitgevoerd",
         "set_postfilter": "Stel in als nafilter",
         "set_prefilter": "Stel in als voorfilter",
-        "sieve_info": "Het is mogelijk om meerdere filters per gebruiker in te stellen, maar er kan slechts één voorfilter en één nafilter tegelijkertijd actief zijn.<br>Elk filter zal in de aangegeven volgorde worden verwerkt. Noch een mislukt script, noch een gespecificeerde \"keep;\" zal de verwerking van volgende scripts stoppen. Bij wijzigingen aan globale filters zal Dovecot herstart worden.<br><br>Globaal voorfilter</a> → Voorfilter → Gebruikersscripts → Nafilter → Globaal nafilter",
+        "sieve_info": "Het is mogelijk om meerdere filters per gebruiker in te stellen, maar er kan slechts één voorfilter en één nafilter tegelijkertijd actief zijn.<br>Elk filter zal in de aangegeven volgorde worden verwerkt. Noch een mislukt script, noch een gespecificeerde \"keep;\" zal de verwerking van volgende scripts stoppen. Bij wijzigingen aan globale filters zal Dovecot herstart worden.<br><br>Globaal voorfilter → Voorfilter → Gebruikersscripts → Nafilter → Globaal nafilter",
         "sieve_preset_1": "Weiger mail met mogelijk schadelijke bestandstypes",
         "sieve_preset_2": "Markeer de mail van een specifieke afzender altijd als gelezen",
         "sieve_preset_3": "Verwijder en stop het filterproces",
