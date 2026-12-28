@@ -34,6 +34,14 @@ class McpClientTest extends TestCase
         $this->assertSame('com.example.app:', McpClient::returnsTo('com.example.app:/oauth2redirect'));
     }
 
+    public function testAppLinks(): void
+    {
+        $this->assertFalse(McpClient::isAppLink('https://claude.ai/cb'));
+        $this->assertFalse(McpClient::isAppLink('http://localhost:3000/cb'));
+        $this->assertTrue(McpClient::isAppLink('claude.ai:/cb'));
+        $this->assertTrue(McpClient::isAppLink('cursor://claude.ai/oauth'));
+    }
+
     public function testNameHasNonAscii(): void
     {
         $client = new McpClient();

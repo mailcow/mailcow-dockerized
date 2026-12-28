@@ -32,7 +32,7 @@ class ClientRegistrationService
     /** `oauth_clients`.`redirect_uri` is VARCHAR(2000), the URIs are stored space separated */
     private const MAX_REDIRECT_LENGTH = 2000;
     private const BLOCKED_SCHEMES = ['javascript', 'data', 'file', 'vbscript', 'about', 'blob', 'ftp', 'ws', 'wss',
-        'intent', 'search', 'search-ms', 'shell'];
+        'intent', 'search', 'search-ms', 'shell', 'mailto', 'tel', 'sms', 'smb', 'ssh', 'sftp', 'telnet', 'ldap', 'news', 'nntp'];
     private const LOOPBACK_HOSTS = ['localhost', '127.0.0.1', '[::1]', '::1'];
 
     /**

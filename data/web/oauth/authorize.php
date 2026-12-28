@@ -66,6 +66,7 @@ if (!isset($_POST['authorized']) || !is_string($_POST['consent_token'] ?? null) 
       'name' => $mcp_client->shortName(),
       // Where this request returns to, not every address the client registered
       'returns_to' => \Mailcow\Mcp\Model\McpClient::returnsTo($mcp_redirect_uri),
+      'returns_to_app' => \Mailcow\Mcp\Model\McpClient::isAppLink($mcp_redirect_uri),
       'name_non_ascii' => $mcp_client->nameHasNonAscii(),
     ],
     'consent_denied' => $consent_denied,

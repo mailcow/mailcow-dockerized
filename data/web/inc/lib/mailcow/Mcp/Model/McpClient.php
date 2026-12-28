@@ -83,6 +83,12 @@ class McpClient
         };
     }
 
+    /** The URI opens an app on the device of the user, not a website: its scheme can still read like a host (claude.ai:/) */
+    public static function isAppLink(string $uri): bool
+    {
+        return !in_array(strtolower((string)parse_url($uri, PHP_URL_SCHEME)), ['https', 'http'], true);
+    }
+
     /** The name for the consent page, cut: the agent chose it, and a long one could speak to the user in place of the page */
     public function shortName(): string
     {

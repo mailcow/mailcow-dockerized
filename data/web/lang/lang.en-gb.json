@@ -1358,6 +1358,7 @@
         "mcp_permissions": "The agent may:",
         "mcp_redirect_not_allowed": "The administrator does not allow AI agents that return to this address.",
         "mcp_request_invalid": "The AI agent sent an invalid request and cannot be connected. Start the connection again in the agent, or contact its vendor.",
+        "mcp_returns_to_app": "This address is not a website: it opens an app on your device.",
         "permit": "Authorize application",
         "profile": "Profile",
         "profile_desc": "View personal information: username, full name, created, modified, active",

@@ -112,6 +112,8 @@ class ClientRegistrationServiceTest extends TestCase
             'host with underscore' => [['https://a_b.example/cb']],
             'bad percent escape' => [['https://a.example/%zz']],
             'system handler' => [['ms-msdt:/id']],
+            'mail handler' => [['mailto:someone@evil.example']],
+            'network share' => [['smb://evil.example/share']],
             'search handler' => [['search-ms:query=x']],
             'userinfo on a private scheme' => [['cursor://claude.ai@evil/cb']],
             'not a string' => [[42]],
