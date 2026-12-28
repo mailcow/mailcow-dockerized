@@ -345,3 +345,21 @@ def test_reply_flags_the_original_only_with_change_permitted(env):
         assert not result.get("isError")
     # the last positional argument of Mailbox.send is mark_answered
     assert [c for c in FakeMailbox.calls if c[0] == "send"] == [("send", "alice@example.org", False), ("send", "alice@example.org", True)]
+
+
+def test_calls_above_the_limit_do_nothing_and_fill_no_log(env, monkeypatch):
+    from mailcow_mcp import limits
+    monkeypatch.setattr(limits, "MAX_CALLS_PER_MINUTE", 2)
+    client, db = env
+    call_tool(client, USER_TOKEN, "read_email", uid="1-1")
+    call_tool(client, USER_TOKEN, "read_email", uid="1-1")
+    calls, rows = len(FakeMailbox.calls), len(db.rows)
+    result = rpc(client, USER_TOKEN, "tools/call", {"name": "read_email", "arguments": {"uid": "1-1"}}).json()["result"]
+    assert result["isError"] is True and "wait a minute" in result["content"][0]["text"]
+    assert (len(FakeMailbox.calls), len(db.rows)) == (calls, rows)
+
+
+def test_a_long_folder_name_does_not_fill_the_audit_log(env):
+    client, db = env
+    call_tool(client, USER_TOKEN, "read_email", uid="1-1", folder="x" * 100000)
+    assert len(db.rows[-1][4]) <= server_mod.MAX_SHORT_SUMMARY

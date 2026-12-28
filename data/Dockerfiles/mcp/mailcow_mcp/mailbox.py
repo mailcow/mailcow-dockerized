@@ -19,7 +19,6 @@ import email.utils
 import imaplib
 import re
 import smtplib
-import threading
 from email.message import EmailMessage, Message
 from typing import Any, Iterator
 
@@ -36,8 +35,6 @@ MAX_SEARCH_LIMIT = 100
 MAX_UIDS = 500
 NOT_ALLOWED = "No right to change this in this folder"
 MAX_RECIPIENTS = 50
-# Messages parsed at the same time: one can take 200 MB, the container has 768 MB
-_FULL_FETCHES = threading.BoundedSemaphore(2)
 
 
 def _quote(value: str) -> str:
@@ -276,23 +273,13 @@ class Mailbox:
                 return int(size.group(1))
         raise MailboxError(f"Message {uid} not found")
 
-    @contextlib.contextmanager
-    def _full_message(self) -> Iterator[None]:
-        """A full message is parsed in memory: few at a time (and only up to Config.max_read_bytes)"""
-        if not _FULL_FETCHES.acquire(timeout=60):
-            raise MailboxError("The server is busy reading other messages, try again")
-        try:
-            yield
-        finally:
-            _FULL_FETCHES.release()
-
     def read(self, folder: str, uid: str) -> dict[str, Any]:
-        with self._full_message():
-            with self.imap() as conn:
-                [number] = self._open(conn, folder, [uid])
-                size = self._size_of(conn, number)
-                raw = self._fetch_raw(conn, number, HEADERS if size > self._config.max_read_bytes else "BODY.PEEK[]")
-            return {"folder": folder, "uid": uid, **message_view(raw, size, self._config)}
+        """Parses the message in memory: call it within Limits.full_message()"""
+        with self.imap() as conn:
+            [number] = self._open(conn, folder, [uid])
+            size = self._size_of(conn, number)
+            raw = self._fetch_raw(conn, number, HEADERS if size > self._config.max_read_bytes else "BODY.PEEK[]")
+        return {"folder": folder, "uid": uid, **message_view(raw, size, self._config)}
 
     def _existing(self, conn: imaplib.IMAP4_SSL, folder: str, messages: list[str]) -> str:
         """Opens the folder to change it: the UID set of the requested messages that exist, so counts are true"""
@@ -437,9 +424,10 @@ class Mailbox:
 
     def forward(self, folder: str, uid: str, to: list[str], message: str = "", cc: list[str] | None = None,
                 bcc: list[str] | None = None, from_address: str | None = None, mark_forwarded: bool = False) -> dict[str, Any]:
-        """mark_forwarded: flag the original as forwarded once the mail is sent (a change to the mailbox)"""
+        """mark_forwarded: flag the original as forwarded once the mail is sent (a change to the mailbox). Parses the
+        message in memory: call it within Limits.full_message()"""
         msg, sender, envelope = self._new_message(to, cc, bcc, from_address)
-        with self._full_message(), self.imap() as conn:
+        with self.imap() as conn:
             [number] = self._open(conn, folder, [uid])
             if self._size_of(conn, number) > self._config.max_read_bytes:
                 raise MailboxError(f"Messages above {self._config.max_read_bytes // 1048576} MB cannot be forwarded here")

@@ -88,6 +88,9 @@ With `MCP_ALLOWED_REDIRECT_HOSTS` set, add `chatgpt.com` or `vertexaisearch.clou
 - **What a compromised mcp-mailcow could do:** use the mailboxes whose agents are calling it and the folders shared
   with them, but no others, and only with the permissions of those agents. It could do so without audit entries, and send
   nginx a false client address (`X-Forwarded-For` is trusted from private networks), which affects logs and bans.
+- **Limits per mailbox,** for all its agents together, so that no user can keep the server from the others: 120 tool calls
+  a minute, 4 at the same time, 1 of them reading a full message (`mailcow_mcp/limits.py`). More calls at the same time wait
+  up to a minute. Calls refused by a limit do nothing and are not in the audit log.
 - **Disconnecting** an agent, or deleting it as an admin, ends its access at once. Changing the password does not: like
   app passwords, agents stay connected until they are disconnected. When a token only expires, a login
   Dovecot already verified stays usable for up to 5 minutes.
@@ -123,7 +126,7 @@ they send, move or delete mail.
 
 ## Audit log
 
-Every tool call, connect and disconnect is logged with user, agent, tool, result and client IP, without message
+Every tool call that runs, connect and disconnect is logged with user, agent, tool, result and client IP, without message
 contents. For sent mail, all recipients are listed. A call is recorded before it runs and gets its result afterwards; if
 it cannot be recorded, it does not run. Entries older than `MCP_AUDIT_RETENTION_DAYS` are deleted once a day, and those
 of a mailbox together with the mailbox.
