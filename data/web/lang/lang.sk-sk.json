@@ -484,7 +484,7 @@
         "history_all_servers": "História (všetky servery)",
         "in_memory_logs": "Logy uložené v pamäti",
         "last_modified": "Naposledy upravené",
-        "log_info": "<p>Logy v pamäti</b> sú zbierané do Redis listu s max. limitom LOG_LINES (%d) riadkov každú minútu, čo bráni nadmernej záťaži servera.\n  <br>Logy v pamäti nemajú trvalý charakter. Všetky aplikácie ktoré vedú logy v pamäti, tiež logujú do Docker démona a súčasne do nastaveného logging drivera.\n  <br>Logy v pamäti sa môžu použiť na ladenie menších problémov s kontajnermi.</p>\n  <p><b>Externé logy</b> sú zbierané cez API danej aplikácie.</p>\n  <p><b>Statické logy</b> sú väčšinou aktivity, ktoré nie sú logované do Docker démona, ale musia byť trvalo zaznamenané (s výnimkou API záznamov).</p>",
+        "log_info": "<p><b>Logy v pamäti</b> sú zbierané do Redis listu s max. limitom LOG_LINES (%d) riadkov každú minútu, čo bráni nadmernej záťaži servera.\n  <br>Logy v pamäti nemajú trvalý charakter. Všetky aplikácie ktoré vedú logy v pamäti, tiež logujú do Docker démona a súčasne do nastaveného logging drivera.\n  <br>Logy v pamäti sa môžu použiť na ladenie menších problémov s kontajnermi.</p>\n  <p><b>Externé logy</b> sú zbierané cez API danej aplikácie.</p>\n  <p><b>Statické logy</b> sú väčšinou aktivity, ktoré nie sú logované do Docker démona, ale musia byť trvalo zaznamenané (s výnimkou API záznamov).</p>",
         "login_time": "Čas",
         "logs": "Logy",
         "online_users": "Používateľov online",
