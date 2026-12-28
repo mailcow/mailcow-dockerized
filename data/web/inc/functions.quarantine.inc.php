@@ -866,6 +866,121 @@ function quarantine_review_evidence($symbols, $labels, $fallback) {
   );
 }
 
+function quarantine_review_threshold_pair($low, $high, $source) {
+  if (!is_numeric($low) || !is_numeric($high) ||
+      !in_array($source, array('mailbox', 'server'), true)) {
+    return false;
+  }
+  $low = (float)$low;
+  $high = (float)$high;
+  if (!is_finite($low) || !is_finite($high) || $low <= 0 || $high <= $low) {
+    return false;
+  }
+  return array('low' => $low, 'high' => $high, 'source' => $source);
+}
+
+function quarantine_review_subject($subject, $missing_label) {
+  $subject = trim((string)$subject);
+  return ($subject === '') ? $missing_label : $subject;
+}
+
+function quarantine_review_rspamd_thresholds($response) {
+  $actions = json_decode($response, true);
+  if (!is_array($actions)) {
+    return false;
+  }
+  $thresholds = array();
+  foreach ($actions as $action) {
+    if (!is_array($action) || !isset($action['action']) || !isset($action['value'])) {
+      continue;
+    }
+    if ($action['action'] === 'add header') {
+      if (array_key_exists('low', $thresholds)) {
+        return false;
+      }
+      $thresholds['low'] = $action['value'];
+    }
+    elseif ($action['action'] === 'reject') {
+      if (array_key_exists('high', $thresholds)) {
+        return false;
+      }
+      $thresholds['high'] = $action['value'];
+    }
+  }
+  if (!isset($thresholds['low']) || !isset($thresholds['high'])) {
+    return false;
+  }
+  return quarantine_review_threshold_pair($thresholds['low'], $thresholds['high'], 'server');
+}
+
+function quarantine_review_server_thresholds() {
+  if (!function_exists('curl_init')) {
+    return false;
+  }
+  $curl = curl_init();
+  if ($curl === false) {
+    return false;
+  }
+  curl_setopt_array($curl, array(
+    CURLOPT_UNIX_SOCKET_PATH => '/var/lib/rspamd/rspamd.sock',
+    CURLOPT_URL => 'http://rspamd/actions',
+    CURLOPT_RETURNTRANSFER => true,
+    CURLOPT_CONNECTTIMEOUT_MS => 1000,
+    CURLOPT_TIMEOUT_MS => 1000
+  ));
+  $response = curl_exec($curl);
+  $status = curl_getinfo($curl, CURLINFO_HTTP_CODE);
+  curl_close($curl);
+  if (!is_string($response) || $status !== 200) {
+    return false;
+  }
+  return quarantine_review_rspamd_thresholds($response);
+}
+
+/**
+ * Show only a complete exact-mailbox override or the live Rspamd server
+ * defaults. Historical thresholds are not stored with quarantine rows.
+ */
+function quarantine_review_score_thresholds($recipient) {
+  global $pdo;
+  if (!is_string($recipient) || !filter_var($recipient, FILTER_VALIDATE_EMAIL)) {
+    return false;
+  }
+  try {
+    $stmt = $pdo->prepare("SELECT `option`, `value` FROM `filterconf`
+      WHERE `object` = :recipient
+      AND `option` IN ('lowspamlevel', 'highspamlevel')");
+    $stmt->execute(array(':recipient' => $recipient));
+    $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
+  }
+  catch (PDOException $e) {
+    return false;
+  }
+  if (!is_array($rows)) {
+    return false;
+  }
+  if (count($rows) > 0) {
+    $values = array();
+    foreach ($rows as $row) {
+      if (!isset($row['option'], $row['value']) ||
+          !in_array($row['option'], array('lowspamlevel', 'highspamlevel'), true) ||
+          array_key_exists($row['option'], $values)) {
+        return false;
+      }
+      $values[$row['option']] = $row['value'];
+    }
+    if (!isset($values['lowspamlevel'], $values['highspamlevel'])) {
+      return false;
+    }
+    return quarantine_review_threshold_pair(
+      $values['lowspamlevel'],
+      $values['highspamlevel'],
+      'mailbox'
+    );
+  }
+  return quarantine_review_server_thresholds();
+}
+
 /**
  * Validate the single-POST review action against a session-bound, action-
  * specific nonce. Each accepted nonce is one-use.

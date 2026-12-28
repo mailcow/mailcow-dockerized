@@ -1407,7 +1407,12 @@
         "review_release_copy": "Send an additional copy to inbox",
         "review_release_ham": "Release and learn as wanted",
         "review_score": "Spam score",
-        "review_score_explainer": "A higher score means the filter found more spam-like signals. It is not a certainty or a verdict by itself.",
+        "review_score_current_mailbox": "Current thresholds for this mailbox: at %s points, Rspamd normally marks a message as spam and delivers it to Junk; at %s points, it normally rejects it during SMTP acceptance.",
+        "review_score_current_server": "Current server thresholds (no exact mailbox override found): at %s points, Rspamd normally marks a message as spam and delivers it to Junk; at %s points, it normally rejects it during SMTP acceptance.",
+        "review_score_reference_limits": "Below the first threshold, neither of these actions normally applies. These are current reference values, not the thresholds recorded for this scan; forced rules, recipient routes and aliases may override them or change the result. A score is not a probability or a spam/ham verdict. The recorded filter action above is what was stored for this message.",
+        "review_score_reference_unavailable": "Rspamd scores are not spam probabilities. The thresholds used for this scan were not stored, and a reliable current reference could not be read. Forced rules, recipient routes and aliases may change the result; the recorded filter action above is the best indication of what was stored for this message.",
+        "review_subject": "Subject",
+        "review_subject_missing": "No subject",
         "review_spam_signals": "Spam-like signals",
         "review_symbol_other": "Filter signal",
         "review_symbols": {

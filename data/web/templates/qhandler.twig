@@ -46,7 +46,6 @@
           {% endif %}
 
           {% if review_details %}
-            <h2 class="h5 text-truncate mb-3" style="max-width: 100%">{{ review_details.subject }}</h2>
             <div class="mb-3">
               {% if review_pending_action %}
                 <p class="alert alert-warning" role="alert">
@@ -73,6 +72,11 @@
               {% endif %}
             </div>
 
+            <section class="mb-3 p-3 border rounded bg-light" aria-labelledby="review-subject-label">
+              <h2 class="h6 mb-1" id="review-subject-label">{{ lang.quarantine.review_subject }}</h2>
+              <div class="text-break" style="overflow-wrap:anywhere; word-break:normal;">{{ review_details.subject }}</div>
+            </section>
+
             {% if not review_details.is_rejected %}
               <p class="alert alert-warning">{{ lang.quarantine.review_copy_warning }}</p>
             {% endif %}
@@ -85,7 +89,18 @@
               <dt class="col-sm-3">{{ lang.quarantine.review_score }}</dt>
               <dd class="col-sm-9">{{ review_details.score }}</dd>
             </dl>
-            <p class="small">{{ lang.quarantine.review_score_explainer }}</p>
+            {% if review_score_thresholds %}
+              <p class="small">
+                {% if review_score_thresholds.source == 'mailbox' %}
+                  {{ lang.quarantine.review_score_current_mailbox|format(review_score_thresholds.low|number_format(2, '.', ''), review_score_thresholds.high|number_format(2, '.', '')) }}
+                {% else %}
+                  {{ lang.quarantine.review_score_current_server|format(review_score_thresholds.low|number_format(2, '.', ''), review_score_thresholds.high|number_format(2, '.', '')) }}
+                {% endif %}
+                {{ lang.quarantine.review_score_reference_limits }}
+              </p>
+            {% else %}
+              <p class="small">{{ lang.quarantine.review_score_reference_unavailable }}</p>
+            {% endif %}
 
             <h2 class="h5">{{ lang.quarantine.review_evidence }}</h2>
             <p>{{ lang.quarantine.review_evidence_explainer }}</p>

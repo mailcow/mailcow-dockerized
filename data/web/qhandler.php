@@ -102,10 +102,10 @@ else {
 }
 
 if (is_array($review_details)) {
-  $review_details['subject'] = mb_strimwidth(trim((string)$review_details['subject']), 0, 180, '…', 'UTF-8');
-  if ($review_details['subject'] === '') {
-    $review_details['subject'] = '-';
-  }
+  $review_details['subject'] = quarantine_review_subject(
+    $review_details['subject'],
+    $lang['quarantine']['review_subject_missing']
+  );
   $review_details['sender'] = empty($review_details['sender'])
     ? '-'
     : mb_strimwidth((string)$review_details['sender'], 0, 254, '…', 'UTF-8');
@@ -120,6 +120,7 @@ if (is_array($review_details)) {
   $review_details['positive_symbols'] = $evidence['positive'];
   $review_details['negative_symbols'] = $evidence['negative'];
   $review_details['all_symbols'] = $evidence['all'];
+  $review_score_thresholds = quarantine_review_score_thresholds($review_details['rcpt'] ?? '');
 
   if (!$review_action_disabled) {
     $nonce_actions = ($review_pending_action !== null)
@@ -142,6 +143,7 @@ $template_data = array(
   'review_action_disabled' => $review_action_disabled,
   'review_result' => $review_result,
   'review_error' => $review_error,
+  'review_score_thresholds' => $review_score_thresholds ?? false,
   'review_action' => $action,
   'review_hash' => $review_hash,
   'referrer_policy' => 'no-referrer'

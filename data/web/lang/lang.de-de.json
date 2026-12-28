@@ -1407,7 +1407,12 @@
         "review_release_copy": "Zusätzliche Kopie an Posteingang senden",
         "review_release_ham": "Freigeben und als erwünscht lernen",
         "review_score": "Spam-Punktzahl",
-        "review_score_explainer": "Ein höherer Wert bedeutet, dass der Filter mehr Spam-ähnliche Signale gefunden hat. Der Wert ist weder Gewissheit noch allein ein Urteil.",
+        "review_score_current_mailbox": "Aktuelle Schwellen dieses Postfachs: Ab %s Punkten markiert Rspamd Nachrichten normalerweise als Spam und stellt sie in Junk zu; ab %s Punkten weist Rspamd sie normalerweise bereits beim SMTP-Annehmen ab.",
+        "review_score_current_server": "Aktuelle Server-Schwellen (keine genaue Postfach-Überschreibung gefunden): Ab %s Punkten markiert Rspamd Nachrichten normalerweise als Spam und stellt sie in Junk zu; ab %s Punkten weist Rspamd sie normalerweise bereits beim SMTP-Annehmen ab.",
+        "review_score_reference_limits": "Unter der ersten Schwelle erfolgt normalerweise keine dieser beiden Aktionen. Dies sind aktuelle Richtwerte, nicht die beim Scan gespeicherten Schwellen; erzwungene Regeln sowie Empfänger- und Aliaswege können sie übersteuern oder das Ergebnis ändern. Die Punktzahl ist weder Wahrscheinlichkeit noch Spam-/Ham-Urteil. Die oben gespeicherte Filteraktion zeigt, was für diese Nachricht registriert wurde.",
+        "review_score_reference_unavailable": "Rspamd-Punktzahlen sind keine Spam-Wahrscheinlichkeiten. Die beim Scan geltenden Schwellen wurden nicht gespeichert, und ein zuverlässiger aktueller Richtwert ließ sich nicht ermitteln. Erzwungene Regeln sowie Empfänger- und Aliaswege können das Ergebnis ändern; die oben gespeicherte Filteraktion ist der beste Hinweis auf das, was für diese Nachricht registriert wurde.",
+        "review_subject": "Betreff",
+        "review_subject_missing": "Kein Betreff vorhanden",
         "review_spam_signals": "Spam-ähnliche Signale",
         "review_symbol_other": "Filtersignal",
         "review_symbols": {
