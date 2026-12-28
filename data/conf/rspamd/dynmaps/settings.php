@@ -487,7 +487,7 @@ while ($alias = array_shift($aliases)) {
 ?>
   internal_alias_<?=$alias['id'];?> {
     priority = 10;
-    rcpt = "<?=$alias['address'];?>";
+    rcpt = <?=json_encode($alias['address'], JSON_UNESCAPED_SLASHES);?>;
     from = "/^((?!.*@(<?=$allowed_domains;?>)).)*$/";
     apply "default" {
       MAILCOW_INTERNAL_ALIAS = 9999.0;

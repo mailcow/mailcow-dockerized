@@ -87,13 +87,17 @@ elseif (!empty($_GET['id']) && ctype_alnum($_GET['id'])) {
     exit;
   }
   if (!empty($mailc['msg'])) {
+    if ((isset($_GET['quick_release']) || isset($_GET['quick_delete'])) && ($_SESSION['mailcow_cc_api_access'] ?? '') == 'ro') {
+      echo json_encode(array('error' => 'Access denied'));
+      exit;
+    }
     if (isset($_GET['quick_release'])) {
-      $hash = hash('sha256', $mailc['id'] . $mailc['qid']);
+      $hash = $mailc['qhash'];
       header('Location: /qhandler/release/' . $hash);
       exit;
     }
     if (isset($_GET['quick_delete'])) {
-      $hash = hash('sha256', $mailc['id'] . $mailc['qid']);
+      $hash = $mailc['qhash'];
       header('Location: /qhandler/delete/' . $hash);
       exit;
     }

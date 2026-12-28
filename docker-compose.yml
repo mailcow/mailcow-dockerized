@@ -120,7 +120,7 @@ services:
             - rspamd
 
     php-fpm-mailcow:
-      image: ghcr.io/mailcow/phpfpm:8.5.14-1
+      image: ghcr.io/mailcow/phpfpm:8.5.14-2
       command: "php-fpm -d date.timezone=${TZ} -d expose_php=0"
       depends_on:
         - redis-mailcow
@@ -207,7 +207,7 @@ services:
             - phpfpm
 
     sogo-mailcow:
-      image: ghcr.io/mailcow/sogo:5.12.14-1
+      image: ghcr.io/mailcow/sogo:5.12.14-2
       environment:
         - *db_version
         - DBNAME=${DBNAME}
@@ -259,7 +259,7 @@ services:
             - sogo
 
     dovecot-mailcow:
-      image: ghcr.io/mailcow/dovecot:2.3.21.1-6
+      image: ghcr.io/mailcow/dovecot:2.3.21.1-7
       depends_on:
         - mysql-mailcow
         - netfilter-mailcow
