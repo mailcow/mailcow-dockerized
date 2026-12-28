@@ -259,7 +259,7 @@ services:
             - sogo
 
     dovecot-mailcow:
-      image: ghcr.io/mailcow/dovecot:2.3.21.1-6
+      image: ghcr.io/mailcow/dovecot:2.3.21.1-7
       depends_on:
         - mysql-mailcow
         - netfilter-mailcow
