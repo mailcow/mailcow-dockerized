@@ -131,12 +131,13 @@ they send, move or delete mail.
 
 Every tool call that runs, connect and disconnect is logged with user, agent, tool, result and client IP, without message
 contents. For sent mail, all recipients are listed. A call is recorded before it runs and gets its result afterwards; if
-it cannot be recorded, it does not run. The pages show the newest 1,000 entries. Entries older than `MCP_AUDIT_RETENTION_DAYS` are deleted once a day, and those
+it cannot be recorded, it does not run. Entries older than `MCP_AUDIT_RETENTION_DAYS` are deleted once a day, and those
 of a mailbox together with the mailbox.
 
 - Users: *User settings → AI agents* shows the connected agents (and disconnects them) and the log of the own mailbox.
 - Admins: *System → Configuration → OAuth2 Apps → MCP clients* lists, adds and removes agents. The log of all mailboxes is
-  at `GET /api/v1/get/mcp-audit/all`.
+  at `GET /api/v1/get/mcp-audit/all` (the newest 1,000 entries) and, page by page and with a search, at
+  `POST /api/v1/search/mcp-audit`.
 
 ## Development
 

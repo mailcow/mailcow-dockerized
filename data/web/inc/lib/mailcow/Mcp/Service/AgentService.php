@@ -21,6 +21,7 @@ use Mailcow\Mcp\Repository\McpClientRepository;
  */
 class AgentService
 {
+    /** Entries in one answer */
     public const AUDIT_LIMIT = 1000;
 
     public function __construct(private McpClientRepository $clients, private AuditRepository $audit, private Context $context,
@@ -125,6 +126,23 @@ class AgentService
             return $this->audit->latest((string)$this->context->username, $limit);
         }
         return [];
+    }
+
+    /**
+     * One page of the audit log for the DataTables $request: mailbox users search their own entries, admins those of all
+     * mailboxes. Never the whole log at once.
+     *
+     * @throws AccessDenied for other roles
+     */
+    public function searchAuditLog(array $request): array
+    {
+        if (!$this->context->hasAdminRights()) {
+            $this->requireMailboxUser();
+        }
+        $length = (int)($request['length'] ?? 0);
+        $request['start'] = max(0, (int)($request['start'] ?? 0));
+        $request['length'] = $length >= 1 ? min($length, self::AUDIT_LIMIT) : self::AUDIT_LIMIT;
+        return $this->audit->search($this->context->hasAdminRights() ? null : (string)$this->context->username, $request);
     }
 
     /** @throws AccessDenied unless an admin (login or read-write API key) */

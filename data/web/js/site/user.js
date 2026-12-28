@@ -446,7 +446,7 @@ jQuery(function($){
     $('#mcp_audit_table').DataTable({
       responsive: true,
       processing: true,
-      serverSide: false,
+      serverSide: true,
       stateSave: true,
       pageLength: pagination_size,
       order: [[1, 'desc']],
@@ -455,11 +455,16 @@ jQuery(function($){
            "<'row'<'col-sm-12 col-md-5'i><'col-sm-12 col-md-7'p>>",
       language: lang_datatables,
       ajax: {
-        type: "GET",
-        url: '/api/v1/get/mcp-audit/all',
-        dataSrc: function(data){
-          if (!Array.isArray(data)) return [];
-          $.each(data, function (i, item) {
+        type: "POST",
+        url: '/api/v1/search/mcp-audit',
+        contentType: "application/json",
+        processData: false,
+        data: function(d) {
+          return JSON.stringify(d);
+        },
+        dataSrc: function(json){
+          if (!Array.isArray(json.data)) return [];
+          $.each(json.data, function (i, item) {
             item.agent = escapeHtml(item.client_name || item.client_id || '-');
             item.event_text = escapeHtml(events[item.event] || item.event);
             item.tool = item.tool ? '<code>' + escapeHtml(item.tool) + '</code>' : '';
@@ -467,9 +472,10 @@ jQuery(function($){
             item.status_badge = '<span class="badge ' + (badges[item.status] || 'bg-secondary') + '">' + escapeHtml(item.status) + '</span>';
             item.remote_ip = escapeHtml(item.remote_ip || '');
           });
-          return data;
+          return json.data;
         }
       },
+      // The numbers of the columns are those of AuditRepository::COLUMNS
       columns: [
         { title: '', data: null, searchable: false, orderable: false, defaultContent: '' },
         { title: lang.mcp_time, data: 'created', defaultContent: '' },

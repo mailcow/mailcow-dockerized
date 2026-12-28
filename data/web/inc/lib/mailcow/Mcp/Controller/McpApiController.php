@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Mailcow\Mcp\Controller;
 
+use Mailcow\Core\AccessDenied;
 use Mailcow\Core\ApiResponse;
 use Mailcow\Core\UserError;
 use Mailcow\Mcp\Model\AuditEntry;
@@ -67,6 +68,18 @@ class McpApiController
     public function getAuditLog(string $username): array
     {
         return array_map(fn(AuditEntry $entry): array => $entry->toArray(), $this->agents->auditLog($username === 'all' ? null : $username));
+    }
+
+    /** POST search/mcp-audit: one page for the DataTables request, null if the role has no audit log */
+    public function searchAuditLog(mixed $request): ?array
+    {
+        try {
+            $result = $this->agents->searchAuditLog(is_array($request) ? $request : []);
+        } catch (AccessDenied) {
+            return null;
+        }
+        $result['data'] = array_map(fn(AuditEntry $entry): array => $entry->toArray(), $result['data']);
+        return $result;
     }
 
     private static function label(McpClient $client): string

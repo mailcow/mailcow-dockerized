@@ -8294,6 +8294,81 @@ paths:
                   $ref: "#/components/schemas/McpAuditEntry"
         "401":
           $ref: "#/components/responses/Unauthorized"
+  /api/v1/search/mcp-audit:
+    post:
+      summary: Search the MCP audit log page by page
+      description: >-
+        Server-side search behind the audit log table of the UI (DataTables
+        format), over all entries. Mailbox users search the entries of their
+        own mailbox, admins those of all mailboxes. Read-only API keys may use
+        it. At most 1000 entries per page.
+
+
+        Columns: 1 time, 2 agent, 3 event, 4 tool, 5 details, 6 status, 7 IP
+        address, 8 mailbox, 9 client ID. `recordsTotal` equals
+        `recordsFiltered`.
+      operationId: searchMcpAuditLog
+      tags:
+        - MCP
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/MailboxSearchRequest"
+            example:
+              draw: 1
+              start: 0
+              length: 25
+              search:
+                value: send_email
+              order:
+                - column: 1
+                  dir: desc
+              columns:
+                - searchable: false
+                  orderable: false
+                - data: created
+                  searchable: true
+                  orderable: true
+                - data: agent
+                  searchable: true
+                  orderable: true
+                - data: event_text
+                  searchable: true
+                  orderable: true
+                - data: tool
+                  searchable: true
+                  orderable: true
+      responses:
+        "200":
+          description: One page of audit entries
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  draw:
+                    type: integer
+                  recordsTotal:
+                    type: integer
+                  recordsFiltered:
+                    type: integer
+                  data:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/McpAuditEntry"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: The caller is a domain admin
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                type: error
+                msg: Insufficient permissions
   /api/v1/get/mcp-client/all:
     get:
       summary: Get the MCP clients

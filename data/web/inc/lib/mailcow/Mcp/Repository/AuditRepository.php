@@ -13,6 +13,9 @@ use PDO;
  */
 class AuditRepository extends Repository
 {
+    /** Columns of search(), by their number in the table of the UI (the last two are not shown there) */
+    private const COLUMNS = ['id', 'created', 'client_name', 'event', 'tool', 'summary', 'status', 'remote_ip', 'username', 'client_id'];
+
     public function add(AuditEntry $entry): void
     {
         $entry->id = $this->insertRow('mcp_audit_log', [
@@ -55,5 +58,20 @@ class AuditRepository extends Repository
                 ['username' => $username]);
         }
         return array_map([AuditEntry::class, 'fromRow'], $stmt->fetchAll(PDO::FETCH_ASSOC));
+    }
+
+    /**
+     * One page of the entries of one mailbox or (null) of all, searched and sorted as the DataTables request says.
+     *
+     * @return array the DataTables answer, its data as AuditEntry[]
+     */
+    public function search(?string $username, array $request): array
+    {
+        $columns = array_map(fn(int $number, string $name): array => ['db' => $name, 'dt' => $number], array_keys(self::COLUMNS), self::COLUMNS);
+        $columns[1]['order_subquery'] = '`l`.`id`'; // several entries can have the same time
+        $result = \SSP::complex($request, $this->pdo, ['mcp_audit_log', 'l'], 'id', $columns, null,
+            $username === null ? null : ['condition' => '`l`.`username` = :username', 'bindings' => ['username' => $username]]);
+        $result['data'] = array_map(fn(array $row): AuditEntry => AuditEntry::fromRow(array_combine(self::COLUMNS, $row)), $result['data']);
+        return $result;
     }
 }

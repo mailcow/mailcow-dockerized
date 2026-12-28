@@ -16,6 +16,7 @@ use Mailcow\Mcp\Repository\McpClientRepository;
 use Mailcow\Mcp\Service\AgentService;
 use Mailcow\Tests\Support\FakeContext;
 use PHPUnit\Framework\MockObject\MockObject;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
 class AgentServiceTest extends TestCase
@@ -229,6 +230,41 @@ class AgentServiceTest extends TestCase
     public function testDomainAdminsReadNoAuditLog(): void
     {
         $this->audit->expects($this->never())->method('latest');
+        $this->audit->expects($this->never())->method('search');
         $this->assertSame([], $this->service(FakeContext::domainAdmin())->auditLog());
+        $this->expectException(AccessDenied::class);
+        $this->service(FakeContext::domainAdmin())->searchAuditLog([]);
+    }
+
+    public function testUsersSearchOnlyTheirOwnAuditLog(): void
+    {
+        $this->audit->expects($this->once())->method('search')->with('user@example.org', $this->anything())->willReturn(['data' => []]);
+        $this->service(FakeContext::user())->searchAuditLog(['username' => 'other@example.org']);
+    }
+
+    public function testAdminsSearchAllAuditLogs(): void
+    {
+        $this->audit->expects($this->once())->method('search')->with(null, $this->anything())->willReturn(['data' => []]);
+        $this->service(FakeContext::admin())->searchAuditLog([]);
+    }
+
+    #[DataProvider('pages')]
+    public function testAPageOfTheAuditLogIsNeverTheWholeLog(array $request, int $start, int $length): void
+    {
+        $this->audit->expects($this->once())->method('search')->willReturnCallback(function (?string $username, array $request) use ($start, $length): array {
+            $this->assertSame([$start, $length], [$request['start'], $request['length']]);
+            return ['data' => []];
+        });
+        $this->service(FakeContext::user())->searchAuditLog($request);
+    }
+
+    public static function pages(): array
+    {
+        return [
+            'second page' => [['start' => '25', 'length' => '25'], 25, 25],
+            'nothing asked' => [[], 0, AgentService::AUDIT_LIMIT],
+            'all' => [['start' => 0, 'length' => -1], 0, AgentService::AUDIT_LIMIT],
+            'too many' => [['start' => -5, 'length' => 1000000], 0, AgentService::AUDIT_LIMIT],
+        ];
     }
 }

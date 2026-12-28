@@ -1754,6 +1754,19 @@ if (isset($_GET['query'])) {
           process_search_return($data);
         break;
 
+        case "mcp-audit":
+          $data = \Mailcow\Mcp\McpModule::fromGlobals()->api->searchAuditLog($requestDecoded ?? null);
+          if ($data === null) {
+            http_response_code(403);
+            echo json_encode(array(
+              'type' => 'error',
+              'msg' => 'Insufficient permissions'
+            ));
+            exit();
+          }
+          process_search_return($data);
+        break;
+
         default:
           http_response_code(404);
           echo json_encode(array(
