@@ -73,6 +73,9 @@ class SharingService
     /** After a group write: creates missing SOGo folders of its grant owners and applies the pending grants to them */
     public function applySogo(int $groupId): array
     {
+        if (!$this->sogo->enabled()) {
+            return [];
+        }
         $warnings = $this->initSogoFolders($groupId);
         // null: no grant waits for a folder, warnings: the folders could not be created
         if ($warnings === null || $warnings !== []) {
@@ -97,7 +100,7 @@ class SharingService
      */
     public function reconcile(): array
     {
-        $warnings = array_merge($this->applyImap(null, true), $this->initSogoFolders(null) ?? []);
+        $warnings = array_merge($this->applyImap(null, true), ($this->sogo->enabled() ? $this->initSogoFolders(null) : null) ?? []);
         $users = [];
         foreach ($this->repo->groupIdsWithSogoGrants() as $id) {
             $users = array_merge($users, $this->repo->rebuild($id));
@@ -118,7 +121,7 @@ class SharingService
     {
         $warnings = [];
         $sogoChanged = false;
-        foreach (['imap', 'sogo'] as $kind) {
+        foreach (($this->sogo->enabled() ? ['imap', 'sogo'] : ['imap']) as $kind) {
             foreach ($this->repo->staleSubscriptions($kind) as $row) {
                 // A deleted member has no subscriptions left, a deleted owner no folders; another group may still grant it
                 if ($row['member_exists'] && $row['owner_exists'] && !$row['covered']) {

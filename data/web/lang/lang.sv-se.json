@@ -37,7 +37,6 @@
         "title": "ACME",
         "unreachable": "acme-containern kan inte nås eller stöder inte de här inställningarna ännu. Sparade värden börjar gälla så snart den körs igen.",
         "settings_error": "acme-containern kan inte läsa inställningarna:",
-        "skip_info": "<code>SKIP_LETS_ENCRYPT=y</code> är inställt i mailcow.conf: acme-containern begär inga certifikat.",
         "certificates": "Certifikat",
         "no_certificates": "Inga certifikat ännu.",
         "expires_in": "%d dygn kvar",

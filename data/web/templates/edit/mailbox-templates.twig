@@ -9,7 +9,9 @@
     <input type="hidden" value="default" name="sender_acl">
     <input type="hidden" value="0" name="force_pw_update">
     <input type="hidden" value="0" name="force_tfa">
+    {% if not skip_sogo %}
     <input type="hidden" value="0" name="sogo_access">
+    {% endif %}
     <input type="hidden" value="0" name="protocol_access">
 
     <div class="row mb-4">

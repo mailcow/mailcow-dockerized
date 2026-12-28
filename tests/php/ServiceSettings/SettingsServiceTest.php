@@ -137,7 +137,7 @@ class SettingsServiceTest extends TestCase
     {
         $this->repository->expects($this->never())->method('save');
         $this->assertRefused(['LE_STAGING' => 'y', 'DIRECTORY_URL' => 'http://x'], 'service_setting_invalid', ['DIRECTORY_URL']);
-        $this->assertRefused(['SKIP_LETS_ENCRYPT' => 'y'], 'service_setting_unknown', ['SKIP_LETS_ENCRYPT']);
+        $this->assertRefused(['COMPOSE_PROFILES' => 'y'], 'service_setting_unknown', ['COMPOSE_PROFILES']);
         $this->assertRefused(['PATH' => '/tmp'], 'service_setting_unknown', ['PATH']);
         $this->assertRefused(['ACME_KEY_TYPE' => 'ed25519'], 'service_setting_invalid', ['ACME_KEY_TYPE']);
         $this->assertRefused([], 'service_setting_none', []);
@@ -287,8 +287,8 @@ CF_Token=t"], 'service_credential_unknown', ['CF_Token', 'dns_servercow']);
     public function testResetOfAnUnknownName(): void
     {
         $this->repository->expects($this->never())->method('delete');
-        $this->expectExceptionObject(new UserError('service_setting_unknown', ['SKIP_LETS_ENCRYPT']));
-        $this->service()->reset('acme', ['SKIP_LETS_ENCRYPT']);
+        $this->expectExceptionObject(new UserError('service_setting_unknown', ['COMPOSE_PROFILES']));
+        $this->service()->reset('acme', ['COMPOSE_PROFILES']);
     }
 
     public function testRun(): void

@@ -1,5 +1,7 @@
 # Version of the database schema
 x-db-version: &db_version DB_VERSION=28122026_2000
+# Profiles of the optional containers (mailcow.conf), for the containers that use them
+x-compose-profiles: &compose_profiles COMPOSE_PROFILES=${COMPOSE_PROFILES?COMPOSE_PROFILES is missing in mailcow.conf, run ./update.sh}
 
 services:
 
@@ -69,6 +71,7 @@ services:
 
     clamd-mailcow:
       image: ghcr.io/mailcow/clamd:1.4.7-2
+      profiles: ["clamd"]
       restart: always
       depends_on:
         unbound-mailcow:
@@ -77,7 +80,6 @@ services:
         - ${IPV4_NETWORK:-172.22.1}.254
       environment:
         - TZ=${TZ}
-        - SKIP_CLAMD=${SKIP_CLAMD:-n}
       volumes:
         - ./data/conf/clamav/:/etc/clamav/:Z
         - clamd-db-vol-1:/var/lib/clamav
@@ -90,10 +92,14 @@ services:
       image: ghcr.io/mailcow/rspamd:4.3.2-2
       stop_grace_period: 30s
       depends_on:
-        - dovecot-mailcow
-        - clamd-mailcow
+        dovecot-mailcow:
+          condition: service_started
+        clamd-mailcow:
+          condition: service_started
+          required: false
       environment:
         - TZ=${TZ}
+        - *compose_profiles
         - IPV4_NETWORK=${IPV4_NETWORK:-172.22.1}
         - IPV6_NETWORK=${IPV6_NETWORK:-fd4d:6169:6c63:6f77::/64}
         - REDIS_SLAVEOF_IP=${REDIS_SLAVEOF_IP:-}
@@ -179,9 +185,7 @@ services:
         - API_ALLOW_FROM=${API_ALLOW_FROM:-invalid}
         - COMPOSE_PROJECT_NAME=${COMPOSE_PROJECT_NAME:-mailcow-dockerized}
         - SKIP_FTS=${SKIP_FTS:-y}
-        - SKIP_CLAMD=${SKIP_CLAMD:-n}
-        - SKIP_OLEFY=${SKIP_OLEFY:-n}
-        - SKIP_SOGO=${SKIP_SOGO:-n}
+        - *compose_profiles
         - ALLOW_ADMIN_EMAIL_LOGIN=${ALLOW_ADMIN_EMAIL_LOGIN:-n}
         - DEV_MODE=${DEV_MODE:-n}
         - DEMO_MODE=${DEMO_MODE:-n}
@@ -206,6 +210,7 @@ services:
 
     sogo-mailcow:
       image: ghcr.io/mailcow/sogo:5.12.14-3
+      profiles: ["sogo"]
       environment:
         - *db_version
         - DBNAME=${DBNAME}
@@ -220,7 +225,6 @@ services:
         - IPV4_NETWORK=${IPV4_NETWORK:-172.22.1}
         - SOGO_EXPIRE_SESSION=${SOGO_EXPIRE_SESSION:-480}
         - SOGO_URL_ENCRYPTION_KEY=${SOGO_URL_ENCRYPTION_KEY:-SOGoSuperSecret0}
-        - SKIP_SOGO=${SKIP_SOGO:-n}
         - REDIS_SLAVEOF_IP=${REDIS_SLAVEOF_IP:-}
         - REDIS_SLAVEOF_PORT=${REDIS_SLAVEOF_PORT:-}
         - REDISPASS=${REDISPASS}
@@ -406,6 +410,7 @@ services:
 
     memcached-mailcow:
       image: memcached:alpine
+      profiles: ["memcached"]
       restart: always
       environment:
         - TZ=${TZ}
@@ -416,10 +421,15 @@ services:
 
     nginx-mailcow:
       depends_on:
-        - redis-mailcow
-        - php-fpm-mailcow
-        - sogo-mailcow
-        - rspamd-mailcow
+        redis-mailcow:
+          condition: service_started
+        php-fpm-mailcow:
+          condition: service_started
+        sogo-mailcow:
+          condition: service_started
+          required: false
+        rspamd-mailcow:
+          condition: service_started
       image: ghcr.io/mailcow/nginx:1.30.9-2
       dns:
         - ${IPV4_NETWORK:-172.22.1}.254
@@ -429,7 +439,7 @@ services:
         - MAILCOW_HOSTNAME=${MAILCOW_HOSTNAME}
         - ADDITIONAL_SERVER_NAMES=${ADDITIONAL_SERVER_NAMES:-}
         - TZ=${TZ}
-        - SKIP_SOGO=${SKIP_SOGO:-n}
+        - *compose_profiles
         - SKIP_RSPAMD=${SKIP_RSPAMD:-n}
         - ENABLE_IPV6=${ENABLE_IPV6:-true}
         - HTTP_REDIRECT=${HTTP_REDIRECT:-n}
@@ -462,6 +472,7 @@ services:
             - nginx
 
     acme-mailcow:
+      profiles: ["acme"]
       depends_on:
         nginx-mailcow:
           condition: service_started
@@ -478,7 +489,6 @@ services:
         - DBNAME=${DBNAME}
         - DBUSER=${DBUSER}
         - DBPASS=${DBPASS}
-        - SKIP_LETS_ENCRYPT=${SKIP_LETS_ENCRYPT:-n}
         - COMPOSE_PROJECT_NAME=${COMPOSE_PROJECT_NAME:-mailcow-dockerized}
         - DIRECTORY_URL=${DIRECTORY_URL:-}
         - ENABLE_SSL_SNI=${ENABLE_SSL_SNI:-n}
@@ -542,11 +552,17 @@ services:
         - ./data/assets/ssl:/etc/ssl/mail/:ro,z
       restart: always
       depends_on:
-        - postfix-mailcow
-        - dovecot-mailcow
-        - mysql-mailcow
-        - acme-mailcow
-        - redis-mailcow
+        postfix-mailcow:
+          condition: service_started
+        dovecot-mailcow:
+          condition: service_started
+        mysql-mailcow:
+          condition: service_started
+        acme-mailcow:
+          condition: service_started
+          required: false
+        redis-mailcow:
+          condition: service_started
       environment:
         - *db_version
         - IPV6_NETWORK=${IPV6_NETWORK:-fd4d:6169:6c63:6f77::/64}
@@ -571,10 +587,7 @@ services:
         - IPV4_NETWORK=${IPV4_NETWORK:-172.22.1}
         - IP_BY_DOCKER_API=${IP_BY_DOCKER_API:-0}
         - CHECK_UNBOUND=${CHECK_UNBOUND:-1}
-        - SKIP_CLAMD=${SKIP_CLAMD:-n}
-        - SKIP_OLEFY=${SKIP_OLEFY:-n}
-        - SKIP_LETS_ENCRYPT=${SKIP_LETS_ENCRYPT:-n}
-        - SKIP_SOGO=${SKIP_SOGO:-n}
+        - *compose_profiles
         - HTTPS_PORT=${HTTPS_PORT:-443}
         - REDIS_SLAVEOF_IP=${REDIS_SLAVEOF_IP:-}
         - REDIS_SLAVEOF_PORT=${REDIS_SLAVEOF_PORT:-}
@@ -625,6 +638,7 @@ services:
 
     olefy-mailcow:
       image: ghcr.io/mailcow/olefy:1.17
+      profiles: ["olefy"]
       restart: always
       environment:
         - TZ=${TZ}
@@ -636,7 +650,6 @@ services:
         - OLEFY_LOGLVL=20
         - OLEFY_MINLENGTH=500
         - OLEFY_DEL_TMP=1
-        - SKIP_OLEFY=${SKIP_OLEFY:-n}
       networks:
         mailcow-network:
           aliases:
@@ -650,8 +663,11 @@ services:
         - TZ=${TZ}
         - COMPOSE_PROJECT_NAME=${COMPOSE_PROJECT_NAME}
       depends_on:
-        - sogo-mailcow
-        - dovecot-mailcow
+        sogo-mailcow:
+          condition: service_started
+          required: false
+        dovecot-mailcow:
+          condition: service_started
       labels:
         ofelia.enabled: "true"
       security_opt:

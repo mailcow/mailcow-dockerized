@@ -37,9 +37,16 @@ get_docker_version(){
     docker_version=$(docker version --format '{{.Server.Version}}' | cut -d '.' -f 1)
 }
 
+# Docker Compose 2.20 or newer: optional dependencies on the services of the Compose profiles (depends_on.required)
+compose_version_ok(){
+  local version="${1#v}"
+  version="${version%%[-+]*}"
+  [[ -n "${version}" ]] && [[ "$(printf '%s\n' "2.20.0" "${version}" | sort -V | head -n 1)" == "2.20.0" ]]
+}
+
 get_compose_type(){
   if docker compose > /dev/null 2>&1; then
-    if docker compose version --short | grep -e "^[2-9]\." -e "^v[2-9]\." -e "^[1-9][0-9]\." -e "^v[1-9][0-9]\." > /dev/null 2>&1; then
+    if compose_version_ok "$(docker compose version --short 2> /dev/null)"; then
       COMPOSE_VERSION=native
       COMPOSE_COMMAND="docker compose"
       if [[ "$caller" == "update.sh" ]]; then
@@ -50,13 +57,13 @@ get_compose_type(){
       sleep 2
       echo -e "\e[33mNotice: You'll have to update this Compose Version via your Package Manager manually!\e[0m"
     else
-      echo -e "\e[31mCannot find Docker Compose with a Version Higher than 2.X.X.\e[0m"
+      echo -e "\e[31mCannot find Docker Compose 2.20.0 or newer.\e[0m"
       echo -e "\e[31mPlease update/install it manually regarding to this doc site: https://docs.mailcow.email/install/\e[0m"
       exit 1
     fi
   elif docker-compose > /dev/null 2>&1; then
   if ! [[ $(alias docker-compose 2> /dev/null) ]] ; then
-    if docker-compose version --short | grep -e "^[2-9]\." -e "^[1-9][0-9]\." > /dev/null 2>&1; then
+    if compose_version_ok "$(docker-compose version --short 2> /dev/null)"; then
       COMPOSE_VERSION=standalone
       COMPOSE_COMMAND="docker-compose"
       if [[ "$caller" == "update.sh" ]]; then
@@ -67,7 +74,7 @@ get_compose_type(){
       sleep 2
       echo -e "\e[33mNotice: For an automatic update of docker-compose please use the update_compose.sh scripts located at the helper-scripts folder.\e[0m"
     else
-      echo -e "\e[31mCannot find Docker Compose with a Version Higher than 2.X.X.\e[0m"
+      echo -e "\e[31mCannot find Docker Compose 2.20.0 or newer.\e[0m"
       echo -e "\e[31mPlease update/install manually regarding to this doc site: https://docs.mailcow.email/install/\e[0m"
       exit 1
     fi
@@ -115,10 +122,27 @@ check_online_status() {
   return 1
 }
 
+# Compose profiles for a mailcow.conf without COMPOSE_PROFILES: all containers but the skipped ones
+compose_profiles_from_skip() {
+  local profiles=()
+  [[ "${SKIP_SOGO}" =~ ^([yY][eE][sS]|[yY])+$ ]] || profiles+=("memcached" "sogo")
+  [[ "${SKIP_CLAMD}" =~ ^([yY][eE][sS]|[yY])+$ ]] || profiles+=("clamd")
+  [[ "${SKIP_OLEFY}" =~ ^([yY][eE][sS]|[yY])+$ ]] || profiles+=("olefy")
+  [[ "${SKIP_LETS_ENCRYPT}" =~ ^([yY][eE][sS]|[yY])+$ ]] || profiles+=("acme")
+  local IFS=,
+  echo "${profiles[*]}"
+}
+
 prefetch_images() {
   [[ -z ${BRANCH} ]] && { echo -e "\e[33m\nUnknown branch...\e[0m"; exit 1; }
   git fetch origin #${BRANCH}
+  local images
+  # Images of the containers that will run; all images when Compose cannot read the new file
+  if ! images=$(git show "origin/${BRANCH}:docker-compose.yml" | COMPOSE_PROFILES="${COMPOSE_PROFILES-$(compose_profiles_from_skip)}" ${COMPOSE_COMMAND:-docker compose} -f - config --images 2> /dev/null) || [[ -z "${images}" ]]; then
+    images=$(git show "origin/${BRANCH}:docker-compose.yml" | grep "image:" | awk '{ gsub("image:","", $3); print $2 }')
+  fi
   while read image; do
+    [[ -z "${image}" ]] && continue
     RET_C=0
     until docker pull "${image}"; do
       RET_C=$((RET_C + 1))
@@ -126,7 +150,7 @@ prefetch_images() {
       [ ${RET_C} -gt 3 ] && { echo -e "\e[31m\nToo many failed retries, exiting\e[0m"; exit 1; }
       sleep 1
     done
-  done < <(git show "origin/${BRANCH}:docker-compose.yml" | grep "image:" | awk '{ gsub("image:","", $3); print $2 }')
+  done <<< "${images}"
 }
 
 docker_garbage() {

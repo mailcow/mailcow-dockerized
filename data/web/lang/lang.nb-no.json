@@ -1721,7 +1721,6 @@
         "title": "ACME",
         "unreachable": "Kan ikke nå acme-containeren, eller den støtter ennå ikke disse innstillingene. Lagrede verdier trer i kraft når den kjører igjen.",
         "settings_error": "acme-containeren kan ikke lese innstillingene:",
-        "skip_info": "<code>SKIP_LETS_ENCRYPT=y</code> er angitt i mailcow.conf. Derfor ber ikke acme-containeren om sertifikater.",
         "certificates": "Sertifikater",
         "no_certificates": "Ingen sertifikater ennå.",
         "expires_in": "%d dager igjen",

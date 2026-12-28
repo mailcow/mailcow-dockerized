@@ -486,7 +486,7 @@ function mailbox($_action, $_type, $_data = null, $_extra = null) {
               dkim('add', array('key_size' => $_data['key_size'], 'dkim_selector' => $_data['dkim_selector'], 'domains' => $domain));
             }
           }
-          if (!empty($restart_sogo)) {
+          if (!empty($restart_sogo) && service_enabled('sogo')) {
             $restart_response = json_decode(docker('post', 'sogo-mailcow', 'restart'), true);
             if ($restart_response['type'] == "success") {
               $_SESSION['return'][] = array(
@@ -3379,13 +3379,15 @@ function mailbox($_action, $_type, $_data = null, $_extra = null) {
           docker('post', 'dovecot-mailcow', 'exec', $exec_fields);
 
           // rename username in sogo
-          $exec_fields = array(
-            'cmd' => 'sogo',
-            'task' => 'rename_user',
-            'old_username' => $old_username,
-            'new_username' => $new_username
-          );
-          docker('post', 'sogo-mailcow', 'exec', $exec_fields);
+          if (service_enabled('sogo')) {
+            $exec_fields = array(
+              'cmd' => 'sogo',
+              'task' => 'rename_user',
+              'old_username' => $old_username,
+              'new_username' => $new_username
+            );
+            docker('post', 'sogo-mailcow', 'exec', $exec_fields);
+          }
 
           // set imap acls
           foreach ($imap_acls as $imap_acl) {
@@ -6021,7 +6023,7 @@ function mailbox($_action, $_type, $_data = null, $_extra = null) {
       }
     break;
   }
-  if ($_action != 'get' && in_array($_type, array('domain', 'alias', 'alias_domain', 'resource', 'mailbox')) && getenv('SKIP_SOGO') != "y") {
+  if ($_action != 'get' && in_array($_type, array('domain', 'alias', 'alias_domain', 'resource', 'mailbox')) && service_enabled('sogo')) {
     try {
       if (($_type == 'alias' || $_type == 'resource' || $_type == 'mailbox') && !empty($update_sogo_mailboxes)) {
         // INCREMENTAL UPDATE: Update only affected mailboxes/resources

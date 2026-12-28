@@ -446,6 +446,9 @@ function set_sasl_log($username, $real_rip, $service){
   return true;
 }
 function flush_memcached() {
+  if (!service_enabled('sogo')) {
+    return;
+  }
   try {
     $m = new Memcached();
     $m->addServer('memcached', 11211);
@@ -980,8 +983,17 @@ function formatBytes($size, $precision = 2) {
   }
   return round(pow(1024, $base - floor($base)), $precision) . $suffixes[floor($base)];
 }
+// SOGo, ClamAV, Olefy and ACME run only with their Compose profile in COMPOSE_PROFILES
+function service_enabled($service) {
+  $profiles = getenv('COMPOSE_PROFILES');
+  if ($profiles === false) {
+    return true;
+  }
+  $profiles = array_map('trim', explode(',', $profiles));
+  return in_array('*', $profiles, true) || in_array($service, $profiles, true);
+}
 function update_sogo_static_view($mailbox = null) {
-  if (getenv('SKIP_SOGO') == "y") {
+  if (!service_enabled('sogo')) {
     return true;
   }
   global $pdo;

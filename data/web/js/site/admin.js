@@ -992,7 +992,8 @@ jQuery(function($){
 jQuery(function($){
   var service = 'acme';
   var pane = $('#tab-services-acme');
-  if (!pane.length) {
+  // no form without the acme profile
+  if (!pane.find('#acme_form').length) {
     return;
   }
   var NAMES = ['ONLY_MAILCOW_HOSTNAME', 'AUTODISCOVER_SAN', 'ADDITIONAL_SAN', 'ENABLE_SSL_SNI'];
@@ -1561,7 +1562,6 @@ jQuery(function($){
     $('#acme_unreachable').toggleClass('d-none', result.reachable === true);
     $('#acme_settings_error').toggleClass('d-none', !status.settings_error)
       .text(status.settings_error ? lang_acme.settings_error + ' ' + status.settings_error : '');
-    $('#acme_skip').toggleClass('d-none', bool(serviceStatus.skip_lets_encrypt) !== 'y');
     $('#acme_hostname').text(serviceStatus.mailcow_hostname || '-');
     renderCertificates(status);
     renderJob(status.jobs && status.jobs.acme);

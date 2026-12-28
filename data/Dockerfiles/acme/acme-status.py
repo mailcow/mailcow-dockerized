@@ -179,7 +179,6 @@ def main():
   print(json.dumps({
     'certificates': certificates(),
     'mailcow_hostname': os.environ.get('MAILCOW_HOSTNAME', ''),
-    'skip_lets_encrypt': os.environ.get('SKIP_LETS_ENCRYPT', 'n'),
     'acme_server': acme_server(),
     'key_type': key_type(),
     'tlsa': tlsa(),

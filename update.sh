@@ -405,8 +405,9 @@ prefetch_images
 
 echo -e "\e[32mStopping mailcow...\e[0m"
 sleep 2
-MAILCOW_CONTAINERS=($($COMPOSE_COMMAND ps -q))
-$COMPOSE_COMMAND down
+# All profiles: also the containers of profiles removed from COMPOSE_PROFILES
+MAILCOW_CONTAINERS=($($COMPOSE_COMMAND --profile "*" ps -q))
+$COMPOSE_COMMAND --profile "*" down
 echo -e "\e[32mChecking for remaining containers...\e[0m"
 sleep 2
 for container in "${MAILCOW_CONTAINERS[@]}"; do

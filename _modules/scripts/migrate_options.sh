@@ -14,6 +14,10 @@ migrate_config_options() {
     FLATCURVE_EXPERIMENTAL
     DISABLE_IPv6
     ACME_CONTACT
+    SKIP_SOGO
+    SKIP_CLAMD
+    SKIP_OLEFY
+    SKIP_LETS_ENCRYPT
   )
 
   for key in "${KEYS[@]}"; do
@@ -61,6 +65,14 @@ migrate_config_options() {
           sed -i '/^# https:\/\/docs.mailcow.email\/troubleshooting\/debug-reset_tls\//d' mailcow.conf
           sed -i '/^ACME_CONTACT=.*/d' mailcow.conf
           sed -i '/^#ACME_CONTACT=.*/d' mailcow.conf
+          ;;
+        SKIP_SOGO|SKIP_CLAMD|SKIP_OLEFY|SKIP_LETS_ENCRYPT)
+          echo "Replacing ${key} with COMPOSE_PROFILES in mailcow.conf"
+          # The profiles first, an aborted update must not lose the old values
+          grep -q '^COMPOSE_PROFILES=' mailcow.conf || add_compose_profiles
+          sed -i --follow-symlinks -E \
+            -e '/^# (Skip running ACME|To never run acme-mailcow|Skip ClamAV|To never run clamd-mailcow|Skip Olefy|Skip SOGo:)/d' \
+            -e '/^#?SKIP_(SOGO|CLAMD|OLEFY|LETS_ENCRYPT)=/d' mailcow.conf
           ;;
       esac
     fi

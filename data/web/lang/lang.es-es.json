@@ -1501,7 +1501,6 @@
         "day": "mensajes / día"
     },
     "acme": {
-        "skip_info": "<code>SKIP_LETS_ENCRYPT=y</code> está activado en mailcow.conf: el contenedor acme no pide ningún certificado.",
         "no_certificates": "Aún sin certificados.",
         "result_unvalidated": "Ningún nombre apunta a este servidor",
         "challenge": "Validación",

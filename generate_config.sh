@@ -37,6 +37,8 @@ if [[ $docker_version -lt 24 ]]; then
   exit 1
 fi
 
+get_compose_type
+
 detect_bad_asn
 
 ### If generate_config.sh is started with --dev or -d it will not check out nightly or master branch and will keep on the current branch
@@ -104,7 +106,7 @@ MEM_TOTAL=$(awk '/MemTotal/ {print $2}' /proc/meminfo)
 if [ -z "${SKIP_CLAMD}" ]; then
   if [ "${MEM_TOTAL}" -le "2621440" ]; then
     echo "Installed memory is <= 2.5 GiB. It is recommended to disable ClamAV to prevent out-of-memory situations."
-    echo "ClamAV can be re-enabled by setting SKIP_CLAMD=n in mailcow.conf."
+    echo "ClamAV can be re-enabled by adding clamd to COMPOSE_PROFILES in mailcow.conf."
     read -r -p  "Do you want to disable ClamAV now? [Y/n] " response
     case $response in
       [nN][oO]|[nN])
@@ -118,6 +120,8 @@ if [ -z "${SKIP_CLAMD}" ]; then
     SKIP_CLAMD=n
   fi
 fi
+
+COMPOSE_PROFILES=$(compose_profiles_from_skip)
 
 if [[ ${SKIP_BRANCH} != y ]]; then
   echo "Which branch of mailcow do you want to use?"
@@ -294,9 +298,6 @@ AUTODISCOVER_SAN=y
 # Comma separated list without spaces! Example: ADDITIONAL_SERVER_NAMES=a.b.c,d.e.f
 ADDITIONAL_SERVER_NAMES=
 
-# Skip running ACME (acme-mailcow, Let's Encrypt certs) - y/n
-SKIP_LETS_ENCRYPT=n
-
 # Enable DNS-01 challenge for ACME (acme-mailcow) - y/n
 # This requires you to set ACME_DNS_PROVIDER and ACME_ACCOUNT_EMAIL below
 ACME_DNS_CHALLENGE=n
@@ -331,14 +332,14 @@ SKIP_HTTP_VERIFICATION=n
 # Skip Unbound (DNS Resolver) Healthchecks (NOT Recommended!) - y/n
 SKIP_UNBOUND_HEALTHCHECK=n
 
-# Skip ClamAV (clamd-mailcow) anti-virus (Rspamd will auto-detect a missing ClamAV container) - y/n
-SKIP_CLAMD=${SKIP_CLAMD}
-
-# Skip Olefy (olefy-mailcow) anti-virus for Office documents (Rspamd will auto-detect a missing Olefy container) - y/n
-SKIP_OLEFY=n
-
-# Skip SOGo: Will disable SOGo integration and therefore webmail, DAV protocols and ActiveSync support (experimental, unsupported, not fully implemented) - y/n
-SKIP_SOGO=n
+# Containers started by their Docker Compose profile (comma separated):
+# memcached - memcached for SOGo
+# sogo      - SOGo webmail, CalDAV/CardDAV and ActiveSync
+# clamd     - ClamAV anti-virus
+# olefy     - Olefy, checks Office documents for macros
+# acme      - ACME client for Let's Encrypt certificates
+# Remove a profile to not run its container, then run: docker compose --profile "*" down && docker compose up -d
+COMPOSE_PROFILES=${COMPOSE_PROFILES}
 
 # Skip FTS (Fulltext Search) for Dovecot on low-memory, low-threaded systems or if you simply want to disable it.
 # Dovecot inside mailcow use Flatcurve as FTS Backend.

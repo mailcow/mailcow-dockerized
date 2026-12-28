@@ -37,7 +37,7 @@
         "title": "ACME",
         "unreachable": "The acme container cannot be reached or does not support these settings yet. Saved values apply when it is running again.",
         "settings_error": "The acme container cannot read the settings:",
-        "skip_info": "<code>SKIP_LETS_ENCRYPT=y</code> is set in mailcow.conf: the acme container does not request any certificates.",
+        "skip_info": "The profile <code>acme</code> is not in <code>COMPOSE_PROFILES</code> in mailcow.conf: the acme container does not run and mailcow does not request any certificates.",
         "certificates": "Certificates",
         "no_certificates": "No certificates yet.",
         "expires_in": "%d days left",

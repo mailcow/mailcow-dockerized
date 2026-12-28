@@ -63,7 +63,7 @@ if (strpos($data, 'autodiscover/outlook/responseschema') !== false && $autodisco
   }
 }
 
-if (getenv('SKIP_SOGO') == "y") {
+if (!service_enabled('sogo')) {
   $autodiscover_config['autodiscoverType'] = 'imap';
 }
 
@@ -280,7 +280,7 @@ if ($autodiscover_config['autodiscoverType'] == 'imap') {
         <SMTPLast>off</SMTPLast>
       </Protocol>
     <?php
-    if (getenv('SKIP_SOGO') != "y") {
+    if (service_enabled('sogo')) {
     ?>
       <Protocol>
         <Type>CalDAV</Type>

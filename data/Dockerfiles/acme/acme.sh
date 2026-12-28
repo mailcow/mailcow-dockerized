@@ -60,12 +60,6 @@ if [[ "${ACME_DNS_CHALLENGE}" =~ ^([yY][eE][sS]|[yY])+$ ]]; then
   ACME_DNS_CHALLENGE=y
 fi
 
-if [[ "${SKIP_LETS_ENCRYPT}" =~ ^([yY][eE][sS]|[yY])+$ ]]; then
-  ${REDIS_CMDLINE} DEL ACME_TLSA > /dev/null
-  log_f "SKIP_LETS_ENCRYPT=y, skipping Let's Encrypt..."
-  exit 4
-fi
-
 log_f "Waiting for Docker API..."
 until ping dockerapi -c1 > /dev/null; do
   sleep 1
@@ -444,7 +438,7 @@ obtain_certificate(){
 
   if [[ -z ${VALIDATED_CERTIFICATES[*]} ]]; then
     log_f "Cannot validate any hostnames, skipping Let's Encrypt for 1 hour."
-    log_f "Use SKIP_LETS_ENCRYPT=y in mailcow.conf to skip it permanently."
+    log_f "Remove acme from COMPOSE_PROFILES in mailcow.conf to skip it permanently."
     ${REDIS_CMDLINE} SET ACME_FAIL_TIME "$(date +%s)"
     exit 3
   fi

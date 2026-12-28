@@ -36,7 +36,7 @@ acme_cert_dir(){
 }
 
 # create sni configuration
-if [[ "${SKIP_LETS_ENCRYPT}" =~ ^([yY][eE][sS]|[yY])+$ ]] || ! acme_cert_dir > /dev/null; then
+if ! acme_cert_dir > /dev/null; then
   echo -n "" > /opt/postfix/conf/sni.map
 else
   echo -n "" > /opt/postfix/conf/sni.map;

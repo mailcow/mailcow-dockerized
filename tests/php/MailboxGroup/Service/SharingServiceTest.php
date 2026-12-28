@@ -69,7 +69,7 @@ class SharingServiceTest extends TestCase
         $effects = $this->createMock(ChangeEffects::class);
         $effects->expects($this->once())->method('apply')->with(['a@example.org', 'b@example.org'], [])->willReturn([]);
 
-        (new SharingService($repo, $this->createMock(DovecotService::class), $this->createMock(SogoService::class), $effects))->reconcile();
+        (new SharingService($repo, $this->createMock(DovecotService::class), $this->sogo(), $effects))->reconcile();
     }
 
     public function testMembersAreSubscribedOnce(): void
@@ -86,7 +86,7 @@ class SharingServiceTest extends TestCase
         });
         $dovecot = $this->createMock(DovecotService::class);
         $dovecot->expects($this->once())->method('subscribeShared')->with('team@example.org', ['a@example.org'], false)->willReturn(null);
-        $legacy = $this->createMock(SogoService::class);
+        $legacy = $this->sogo();
         $legacy->method('subscribe')->willReturnCallback(fn(string $owner, string $folder): ?string =>
             ($folder === 'Contacts/personal') ? 'command failed' : null);
         $legacy->expects($this->once())->method('flushCache');
@@ -114,7 +114,7 @@ class SharingServiceTest extends TestCase
         });
         $dovecot = $this->createMock(DovecotService::class);
         $dovecot->expects($this->once())->method('subscribeShared')->with('team@example.org', ['a@example.org'], true)->willReturn(null);
-        $legacy = $this->createMock(SogoService::class);
+        $legacy = $this->sogo();
         $legacy->expects($this->once())->method('subscribe')->with('team@example.org', 'Calendar/personal', ['b@example.org'], true)->willReturn('failed');
         $legacy->expects($this->never())->method('flushCache');
 
@@ -129,7 +129,7 @@ class SharingServiceTest extends TestCase
         $repo = $this->createMock(GroupRepository::class);
         $repo->method('pendingSogoOwners')->with(7)->willReturn(['team@example.org']);
         $repo->expects($this->once())->method('rebuild')->with(7)->willReturn([]);
-        $legacy = $this->createMock(SogoService::class);
+        $legacy = $this->sogo();
         $legacy->expects($this->once())->method('initUsers')->with(['team@example.org'])->willReturn(null);
 
         $this->assertSame([], (new SharingService($repo, $this->createMock(DovecotService::class), $legacy, $this->effects()))->applySogo(7));
@@ -140,7 +140,7 @@ class SharingServiceTest extends TestCase
         $repo = $this->createMock(GroupRepository::class);
         $repo->method('pendingSogoOwners')->willReturn([]);
         $repo->expects($this->never())->method('rebuild');
-        $legacy = $this->createMock(SogoService::class);
+        $legacy = $this->sogo();
         $legacy->expects($this->never())->method('initUsers');
 
         $this->assertSame([], (new SharingService($repo, $this->createMock(DovecotService::class), $legacy, $this->effects()))->applySogo(7));
@@ -151,11 +151,52 @@ class SharingServiceTest extends TestCase
         $repo = $this->createMock(GroupRepository::class);
         $repo->method('pendingSogoOwners')->willReturn(['team@example.org']);
         $repo->expects($this->never())->method('rebuild');
-        $legacy = $this->createMock(SogoService::class);
+        $legacy = $this->sogo();
         $legacy->method('initUsers')->willReturn('command failed');
 
         $this->assertSame([['group_sogo_init_failed', 'team@example.org']],
             (new SharingService($repo, $this->createMock(DovecotService::class), $legacy, $this->effects()))->applySogo(7));
+    }
+
+    public function testWithoutSogoOnlyImapIsSubscribed(): void
+    {
+        $repo = $this->reconcileRepo();
+        $repo->expects($this->never())->method('pendingSogoOwners');
+        $kinds = [];
+        $repo->method('staleSubscriptions')->willReturn([]);
+        $repo->method('missingSubscriptions')->willReturnCallback(function (string $kind) use (&$kinds): array {
+            $kinds[] = $kind;
+            return [['grant_id' => 2, 'owner' => 'team@example.org', 'folder' => '', 'usernames' => ['a@example.org']]];
+        });
+        $dovecot = $this->createMock(DovecotService::class);
+        $dovecot->expects($this->once())->method('subscribeShared')->willReturn(null);
+        $legacy = $this->createMock(SogoService::class);
+        $legacy->method('enabled')->willReturn(false);
+        $legacy->expects($this->never())->method('subscribe');
+        $legacy->expects($this->never())->method('initUsers');
+
+        $this->assertSame([], (new SharingService($repo, $dovecot, $legacy, $this->effects()))->reconcile());
+        $this->assertSame(['imap'], $kinds);
+    }
+
+    public function testWithoutSogoNoFoldersAreCreated(): void
+    {
+        $repo = $this->createMock(GroupRepository::class);
+        $repo->expects($this->never())->method('pendingSogoOwners');
+        $repo->expects($this->never())->method('rebuild');
+        $legacy = $this->createMock(SogoService::class);
+        $legacy->method('enabled')->willReturn(false);
+        $legacy->expects($this->never())->method('initUsers');
+
+        $this->assertSame([], (new SharingService($repo, $this->createMock(DovecotService::class), $legacy, $this->effects()))->applySogo(7));
+    }
+
+    /** SOGo service mock of a running SOGo */
+    private function sogo(): SogoService&MockObject
+    {
+        $sogo = $this->createMock(SogoService::class);
+        $sogo->method('enabled')->willReturn(true);
+        return $sogo;
     }
 
     /** Repository mock for reconcile(): no IMAP grants, no SOGo grants, no pending folders */

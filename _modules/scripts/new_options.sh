@@ -3,12 +3,20 @@
 # THIS SCRIPT IS DESIGNED TO BE RUNNING BY MAILCOW SCRIPTS ONLY!
 # DO NOT, AGAIN, NOT TRY TO RUN THIS SCRIPT STANDALONE!!!!!!
 
+# Called by migrate_config_options too, COMPOSE_PROFILES replaces the SKIP_* options of the containers
+add_compose_profiles() {
+  echo '# Containers started by their Docker Compose profile (comma separated):' >> mailcow.conf
+  echo '# memcached (memcached for SOGo), sogo (SOGo webmail, CalDAV/CardDAV, ActiveSync),' >> mailcow.conf
+  echo '# clamd (ClamAV), olefy (Olefy, Office macros), acme (ACME)' >> mailcow.conf
+  echo '# Remove a profile to not run its container, then run: docker compose --profile "*" down && docker compose up -d' >> mailcow.conf
+  echo "COMPOSE_PROFILES=$(compose_profiles_from_skip)" >> mailcow.conf
+}
+
 adapt_new_options() {
 
   CONFIG_ARRAY=(
   "AUTODISCOVER_SAN"
-  "SKIP_LETS_ENCRYPT"
-  "SKIP_SOGO"
+  "COMPOSE_PROFILES"
   "USE_WATCHDOG"
   "WATCHDOG_NOTIFY_EMAIL"
   "WATCHDOG_NOTIFY_WEBHOOK"
@@ -17,8 +25,6 @@ adapt_new_options() {
   "WATCHDOG_NOTIFY_START"
   "WATCHDOG_EXTERNAL_CHECKS"
   "WATCHDOG_SUBJECT"
-  "SKIP_CLAMD"
-  "SKIP_OLEFY"
   "SKIP_IP_CHECK"
   "ADDITIONAL_SAN"
   "DOVEADM_PORT"
@@ -80,6 +86,10 @@ adapt_new_options() {
             echo '# between services. So acme-mailcow obtains for maildomains and all web-things get handled' >> mailcow.conf
             echo '# in the reverse proxy.' >> mailcow.conf
             echo 'AUTODISCOVER_SAN=y' >> mailcow.conf
+            ;;
+
+        COMPOSE_PROFILES)
+            add_compose_profiles
             ;;
 
         DOCKER_COMPOSE_VERSION)
@@ -169,10 +179,6 @@ adapt_new_options() {
             echo '# this will allow adding more than 100 domains, but some email clients will not be able to connect with alternative hostnames' >> mailcow.conf
             echo '# see https://wiki.dovecot.org/SSL/SNIClientSupport' >> mailcow.conf
             echo "ENABLE_SSL_SNI=n" >> mailcow.conf
-            ;;
-        SKIP_SOGO)
-            echo '# Skip SOGo: Will disable SOGo integration and therefore webmail, DAV protocols and ActiveSync support (experimental, unsupported, not fully implemented) - y/n' >> mailcow.conf
-            echo "SKIP_SOGO=n" >> mailcow.conf
             ;;
         MAILDIR_SUB)
             echo '# MAILDIR_SUB defines a path in a users virtual home to keep the maildir in. Leave empty for updated setups.' >> mailcow.conf
@@ -280,14 +286,6 @@ adapt_new_options() {
             echo '# WARNING: MAKE SURE TO PROPERLY CONFIGURE IPv6 ON YOUR HOST FIRST BEFORE ENABLING THIS AS FAULTY CONFIGURATIONS CAN LEAD TO OPEN RELAYS!' >> mailcow.conf
             echo '# A COMPLETE DOCKER STACK REBUILD (compose down && compose up -d) IS NEEDED TO APPLY THIS.' >> mailcow.conf
             echo ENABLE_IPV6=${IPV6_BOOL} >> mailcow.conf
-            ;;
-        SKIP_CLAMD)
-            echo '# Skip ClamAV (clamd-mailcow) anti-virus (Rspamd will auto-detect a missing ClamAV container) - y/n' >> mailcow.conf
-            echo 'SKIP_CLAMD=n' >> mailcow.conf
-            ;;
-        SKIP_OLEFY)
-            echo '# Skip Olefy (olefy-mailcow) anti-virus for Office documents (Rspamd will auto-detect a missing Olefy container) - y/n' >> mailcow.conf
-            echo 'SKIP_OLEFY=n' >> mailcow.conf
             ;;
         REDISPASS)
             echo "REDISPASS=$(LC_ALL=C </dev/urandom tr -dc A-Za-z0-9 2>/dev/null | head -c 28)" >> mailcow.conf

@@ -22,6 +22,11 @@ if [[ "${USE_WATCHDOG}" =~ ^([nN][oO]|[nN])+$ ]]; then
   exec $(readlink -f "$0")
 fi
 
+# SOGo, ClamAV, Olefy and ACME run only with their profile in COMPOSE_PROFILES
+profile_active() {
+  [[ ",${COMPOSE_PROFILES-*}," =~ ,[[:space:]]*(${1}|\*)[[:space:]]*, ]]
+}
+
 if [[ "${WATCHDOG_VERBOSE}" =~ ^([yY][eE][sS]|[yY])+$ ]]; then
   SMTP_VERBOSE="--verbose"
   CURL_VERBOSE="--verbose"
@@ -867,7 +872,7 @@ PID=$!
 echo "Spawned phpfpm_checks with PID ${PID}"
 BACKGROUND_TASKS+=(${PID})
 
-if [[ "${SKIP_SOGO}" =~ ^([nN][oO]|[nN])+$ ]]; then
+if profile_active sogo; then
 (
 while true; do
   if ! sogo_checks; then
@@ -895,7 +900,7 @@ echo "Spawned unbound_checks with PID ${PID}"
 BACKGROUND_TASKS+=(${PID})
 fi
 
-if [[ "${SKIP_CLAMD}" =~ ^([nN][oO]|[nN])+$ ]]; then
+if profile_active clamd; then
 (
 while true; do
   if ! clamd_checks; then
@@ -1005,7 +1010,7 @@ PID=$!
 echo "Spawned cert_checks with PID ${PID}"
 BACKGROUND_TASKS+=(${PID})
 
-if [[ "${SKIP_OLEFY}" =~ ^([nN][oO]|[nN])+$ ]]; then
+if profile_active olefy; then
 (
 while true; do
   if ! olefy_checks; then
@@ -1019,6 +1024,7 @@ echo "Spawned olefy_checks with PID ${PID}"
 BACKGROUND_TASKS+=(${PID})
 fi
 
+if profile_active acme; then
 (
 while true; do
   if ! acme_checks; then
@@ -1030,6 +1036,7 @@ done
 PID=$!
 echo "Spawned acme_checks with PID ${PID}"
 BACKGROUND_TASKS+=(${PID})
+fi
 
 # Monitor watchdog agents, stop script when agents fails and wait for respawn by Docker (restart:always:n)
 (

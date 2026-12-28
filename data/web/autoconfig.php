@@ -1,5 +1,6 @@
 <?php
 require_once $_SERVER['DOCUMENT_ROOT'] . '/inc/vars.inc.php';
+require_once $_SERVER['DOCUMENT_ROOT'] . '/inc/functions.inc.php';
 $default_autodiscover_config = $autodiscover_config;
 if(file_exists('inc/vars.local.inc.php')) {
   include_once 'inc/vars.local.inc.php';
@@ -92,7 +93,9 @@ if (count($records) == 0 || $records[0]['target'] != '') { ?>
 
     </emailProvider>
 
+<?php if (service_enabled('sogo')): ?>
     <webMail>
       <loginPage url="https://<?=$mailcow_hostname; ?><?php if ($port != 443) echo ':'.$port; ?>/SOGo/" />
     </webMail>
+<?php endif; ?>
 </clientConfig>

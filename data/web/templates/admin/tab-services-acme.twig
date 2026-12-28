@@ -8,9 +8,11 @@
     </div>
     <div id="collapse-tab-services-acme" class="card-body collapse" data-bs-parent="#admin-content">
       <p class="text-muted">{{ lang.acme.info }}</p>
+      {% if skip_acme %}
+      <div class="alert alert-info">{{ lang.acme.skip_info|raw }}</div>
+      {% else %}
       <div id="acme_unreachable" class="alert alert-warning d-none">{{ lang.acme.unreachable }}</div>
       <div id="acme_settings_error" class="alert alert-danger d-none"></div>
-      <div id="acme_skip" class="alert alert-info d-none">{{ lang.acme.skip_info|raw }}</div>
 
       <legend class="fs-5 mt-2"><i class="bi bi-shield-lock"></i> {{ lang.acme.certificates }}</legend><hr>
       <table id="acme_certificates" class="table table-striped dt-responsive w-100"></table>
@@ -194,6 +196,7 @@
           <button type="submit" class="btn btn-sm btn-success" id="acme_save" disabled><i class="bi bi-check-lg"></i> {{ lang.acme.save }}</button>
         </div>
       </form>
+      {% endif %}
     </div>
   </div>
 </div>

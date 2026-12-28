@@ -1410,7 +1410,6 @@
     "acme": {
         "dns_provider": "DNS-провайдер",
         "title": "ACME",
-        "skip_info": "<code>SKIP_LETS_ENCRYPT=y</code> задан в mailcow.conf: контейнер ACME не будет запрашивать сертификаты.",
         "last_run": "Последняя проверка",
         "result_unvalidated": "ни одно имя не указывает на этот сервер",
         "certificates": "Сертификаты",
