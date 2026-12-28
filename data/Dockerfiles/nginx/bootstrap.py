@@ -3,6 +3,7 @@ import os
 import re
 import socket
 import subprocess
+import time
 from jinja2 import Environment, FileSystemLoader
 
 def includes_conf(env, template_vars):
@@ -57,12 +58,14 @@ def acme_cert_dir(ssl_dir):
   return None
 
 def mcp_network_address():
-  # the address of this container on mcp-network, by its alias there (docker-compose.yml)
-  try:
-    return socket.gethostbyname("nginx-mcp")
-  except OSError as e:
-    print(f"The address on mcp-network is unknown, mcp-mailcow can reach the public ports: {e}")
-    return None
+  # The address of this container on mcp-network, by its alias there (docker-compose.yml). Never without it: the public
+  # ports would be open to mcp-mailcow
+  while True:
+    try:
+      return socket.gethostbyname("nginx-mcp")
+    except OSError as e:
+      print(f"Waiting for the address on mcp-network... ({e})", flush=True)
+      time.sleep(1)
 
 def prepare_template_vars():
   ipv4_network = os.getenv("IPV4_NETWORK", "172.22.1")

@@ -63,7 +63,7 @@ function auth_password_verify(request, password)
 
   if response_json.success == true then
     if response_json.acl then
-      -- Global ACL that takes rights away from this login only. Dovecot ignores a missing file: then nobody logs in
+      -- Global ACL that takes rights away from this login only, and no METADATA, which ACLs do not cover. Dovecot ignores a missing file: then nobody logs in
       local acl_file = "/etc/dovecot/auth/" .. response_json.acl .. ".acl"
       local file = io.open(acl_file)
       if not file then
@@ -71,7 +71,7 @@ function auth_password_verify(request, password)
         return dovecot.auth.PASSDB_RESULT_INTERNAL_FAILURE, "ACL file missing"
       end
       file:close()
-      return dovecot.auth.PASSDB_RESULT_OK, "userdb_acl=vfile:" .. acl_file
+      return dovecot.auth.PASSDB_RESULT_OK, "userdb_acl=vfile:" .. acl_file .. " userdb_imap_metadata=no"
     end
     return dovecot.auth.PASSDB_RESULT_OK, ""
   end
