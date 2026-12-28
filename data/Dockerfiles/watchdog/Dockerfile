@@ -1,9 +1,9 @@
 FROM alpine:3.24
 
-LABEL maintainer = "The Infrastructure Company GmbH <info@servercow.de>"
+LABEL maintainer="The Infrastructure Company GmbH <info@servercow.de>"
 
 # Installation
-RUN apk add --update \
+RUN apk upgrade --no-cache \
   && apk add --no-cache nagios-plugins-smtp \
   nagios-plugins-tcp \
   nagios-plugins-http \
