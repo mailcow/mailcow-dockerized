@@ -55,6 +55,15 @@ class LogRoutesTest extends ApiTestCase
         $this->assertSame('{}', $this->get("get/logs/$type", ['script' => [self::answer('get_logs', [$log], [])]])->body);
     }
 
+    public function testTrackingDispatchesToTheController(): void
+    {
+        $method = 'Mailcow\MessageTracking\MessageTrackingModule->api->get';
+        $snapshot = ['rows' => [], 'lines' => 0];
+        $result = $this->get('get/message-tracking/5000', ['script' => [self::answer($method, ['5000', null], $snapshot)]]);
+        $this->assertSame($snapshot, $result->json());
+        $this->assertSame([['5000', 'extra']], $this->get('get/message-tracking/5000/extra')->callsTo($method));
+    }
+
     public function testCountKeepsOnlyDigitsAndDashes(): void
     {
         $this->assertSame([['postfix-mailcow', '12-30']], $this->get('get/logs/postfix/a12-3x0')->callsTo('get_logs'));
