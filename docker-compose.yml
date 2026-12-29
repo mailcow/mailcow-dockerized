@@ -657,7 +657,12 @@ services:
     ofelia-mailcow:
       image: mcuadros/ofelia:latest
       restart: always
-      command: daemon --docker -f label=com.docker.compose.project=${COMPOSE_PROJECT_NAME}
+      # Discover scheduled jobs even when a target container is stopped at startup.
+      command: >-
+        daemon --docker -f label=com.docker.compose.project=${COMPOSE_PROJECT_NAME}
+        -f label=com.docker.compose.oneoff=False
+        -f status=running -f status=exited -f status=created
+        -f status=restarting -f status=paused
       environment:
         - TZ=${TZ}
         - COMPOSE_PROJECT_NAME=${COMPOSE_PROJECT_NAME}
