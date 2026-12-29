@@ -457,6 +457,7 @@ jQuery(function($){
       ajax: {
         type: "POST",
         url: '/api/v1/search/mcp-audit',
+        headers: {"X-CSRF-Token": csrf_token},
         contentType: "application/json",
         processData: false,
         data: function(d) {

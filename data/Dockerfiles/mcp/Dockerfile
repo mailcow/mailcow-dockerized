@@ -9,7 +9,8 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 WORKDIR /app
 
 COPY requirements.txt /app/
-RUN apk add --no-cache tzdata \
+RUN apk upgrade --no-cache \
+  && apk add --no-cache tzdata \
   && pip install --upgrade pip \
   && pip install -r /app/requirements.txt \
   && addgroup -S mcp && adduser -S -G mcp -H -s /sbin/nologin mcp
