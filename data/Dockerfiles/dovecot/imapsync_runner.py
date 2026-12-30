@@ -89,8 +89,12 @@ def imapsync_running():
   return False
 
 def connect():
-  return MySQLdb.connect(unix_socket='/var/run/mysqld/mysqld.sock', user=os.environ['DBUSER'],
-    passwd=os.environ['DBPASS'], db=os.environ['DBNAME'], charset='utf8mb4', autocommit=True)
+  # the socket of mysql-mailcow, or DB_HOST outside of the stack
+  server = {'unix_socket': '/var/run/mysqld/mysqld.sock'}
+  if os.environ.get('DB_HOST'):
+    server = {'host': os.environ['DB_HOST'], 'port': int(os.environ['DB_PORT'])}
+  return MySQLdb.connect(user=os.environ['DBUSER'], passwd=os.environ['DBPASS'], db=os.environ['DBNAME'],
+    charset='utf8mb4', autocommit=True, **server)
 
 # Reconnect when the server dropped the connection (syncs can outlast wait_timeout)
 def query(sql, args=None):

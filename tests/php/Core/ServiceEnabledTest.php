@@ -24,13 +24,18 @@ class ServiceEnabledTest extends TestCase
             'no profiles' => ['', 'clamd', false],
             'similar name' => ['clamdx', 'clamd', false],
             'no COMPOSE_PROFILES at all' => [null, 'sogo', true],
+            'CLAMD_HOST without profile' => ['sogo', 'clamd', true, ['CLAMD_HOST' => 'av.example.org']],
+            'CLAMD_HOST does not enable Olefy' => ['', 'olefy', false, ['CLAMD_HOST' => 'av.example.org']],
         ];
     }
 
     #[DataProvider('cases')]
-    public function testServiceEnabled(?string $profiles, string $service, bool $expected): void
+    public function testServiceEnabled(?string $profiles, string $service, bool $expected, array $env = []): void
     {
         putenv($profiles === null ? 'COMPOSE_PROFILES' : 'COMPOSE_PROFILES=' . $profiles);
+        foreach ($env as $name => $value) {
+            putenv($name . '=' . $value);
+        }
         require_once __DIR__ . '/../../../data/web/inc/functions.inc.php';
 
         $this->assertSame($expected, service_enabled($service));

@@ -7,13 +7,19 @@ PLEASE USE THE FILE "vars.local.inc.php" TO OVERWRITE SETTINGS AND MAKE THEM PER
 This file will be reset on upgrades.
 */
 
-// SQL database connection variables
+// SQL database connection variables: the socket of mysql-mailcow, or DB_HOST outside of the stack
 $database_type = 'mysql';
 $database_sock = '/var/run/mysqld/mysqld.sock';
-$database_host = 'mysql';
+$database_server = getenv('DB_HOST') ? 'host=' . getenv('DB_HOST') . ';port=' . getenv('DB_PORT') : 'unix_socket=' . $database_sock;
 $database_user = getenv('DBUSER');
 $database_pass = getenv('DBPASS');
 $database_name = getenv('DBNAME');
+
+// Redis and memcached
+$redis_host = getenv('REDIS_HOST') ?: 'redis-mailcow';
+$redis_port = (int)(getenv('REDIS_PORT') ?: 6379);
+$memcached_host = getenv('MEMCACHED_HOST') ?: 'memcached';
+$memcached_port = (int)(getenv('MEMCACHED_PORT') ?: 11211);
 
 // Other variables
 $mailcow_hostname = getenv('MAILCOW_HOSTNAME');

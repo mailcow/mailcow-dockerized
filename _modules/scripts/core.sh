@@ -124,13 +124,35 @@ check_online_status() {
 
 # Compose profiles for a mailcow.conf without COMPOSE_PROFILES: all containers but the skipped ones
 compose_profiles_from_skip() {
-  local profiles=()
+  local profiles=("mysql" "redis")
   [[ "${SKIP_SOGO}" =~ ^([yY][eE][sS]|[yY])+$ ]] || profiles+=("memcached" "sogo")
   [[ "${SKIP_CLAMD}" =~ ^([yY][eE][sS]|[yY])+$ ]] || profiles+=("clamd")
   [[ "${SKIP_OLEFY}" =~ ^([yY][eE][sS]|[yY])+$ ]] || profiles+=("olefy")
   [[ "${SKIP_LETS_ENCRYPT}" =~ ^([yY][eE][sS]|[yY])+$ ]] || profiles+=("acme")
   local IFS=,
   echo "${profiles[*]}"
+}
+
+# MariaDB and Redis run in the stack (profiles mysql, redis) or outside of it (DB_HOST, REDIS_HOST)
+check_core_services() {
+  local profiles=",$(echo "${COMPOSE_PROFILES-$(compose_profiles_from_skip)}" | tr -d ' '),"
+  local missing=0
+  if [[ "${profiles}" != *",mysql,"* && "${profiles}" != *",*,"* && -z "${DB_HOST}" ]]; then
+    echo -e "\e[31mmailcow needs MariaDB: add mysql to COMPOSE_PROFILES or set DB_HOST in mailcow.conf.\e[0m"
+    missing=1
+  fi
+  if [[ "${profiles}" != *",redis,"* && "${profiles}" != *",*,"* && -z "${REDIS_HOST}" ]]; then
+    echo -e "\e[31mmailcow needs Redis: add redis to COMPOSE_PROFILES or set REDIS_HOST in mailcow.conf.\e[0m"
+    missing=1
+  fi
+  if [[ -n "${REDIS_HOST}" && ! "${REDIS_PORT}" =~ ^[0-9]+$ ]]; then
+    echo -e "\e[31mREDIS_HOST is set: change REDIS_PORT=${REDIS_PORT} in mailcow.conf to the port of that server, e.g. 6379.\e[0m"
+    missing=1
+  fi
+  if [[ "${profiles}" =~ ,sogo, && ! "${profiles}" =~ ,memcached, && -z "${MEMCACHED_HOST}" ]]; then
+    echo -e "\e[33mSOGo runs without memcached: add memcached to COMPOSE_PROFILES or set MEMCACHED_HOST in mailcow.conf.\e[0m"
+  fi
+  return ${missing}
 }
 
 prefetch_images() {

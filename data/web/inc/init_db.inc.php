@@ -2185,7 +2185,7 @@ if (php_sapi_name() == "cli") {
   // $hrs = floor($mins / 60);
   // $mins -= $hrs * 60;
   // $offset = sprintf('%+d:%02d', $hrs*$sgn, $mins);
-  $dsn = $database_type . ":unix_socket=" . $database_sock . ";dbname=" . $database_name;
+  $dsn = $database_type . ":" . $database_server . ";dbname=" . $database_name;
   $opt = [
     PDO::ATTR_ERRMODE            => PDO::ERRMODE_EXCEPTION,
     PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
@@ -2195,7 +2195,7 @@ if (php_sapi_name() == "cli") {
   $pdo = new PDO($dsn, $database_user, $database_pass, $opt);
   try {
     $m = new Memcached();
-    $m->addServer('memcached', 11211);
+    $m->addServer($memcached_host, $memcached_port);
     $m->flush();
     echo "Cleaned up memcached" . PHP_EOL;
   } catch (Exception $e) {

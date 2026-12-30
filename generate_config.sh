@@ -333,13 +333,27 @@ SKIP_HTTP_VERIFICATION=n
 SKIP_UNBOUND_HEALTHCHECK=n
 
 # Containers started by their Docker Compose profile (comma separated):
+# mysql     - MariaDB
+# redis     - Redis
 # memcached - memcached for SOGo
 # sogo      - SOGo webmail, CalDAV/CardDAV and ActiveSync
 # clamd     - ClamAV anti-virus
 # olefy     - Olefy, checks Office documents for macros
 # acme      - ACME client for Let's Encrypt certificates
 # Remove a profile to not run its container, then run: docker compose --profile "*" down && docker compose up -d
+# MariaDB and Redis are required: without their profile set DB_HOST or REDIS_HOST below
 COMPOSE_PROFILES=${COMPOSE_PROFILES}
+
+# Services outside of the stack, used instead of their container (leave the host empty to use the container)
+# What these servers need: https://docs.mailcow.email/manual-guides/Docker/u_e-docker-profiles/
+# With REDIS_HOST set REDIS_PORT to the port of that server, e.g. 6379
+DB_HOST=
+DB_PORT=3306
+REDIS_HOST=
+MEMCACHED_HOST=
+MEMCACHED_PORT=11211
+CLAMD_HOST=
+CLAMD_PORT=3310
 
 # Skip FTS (Fulltext Search) for Dovecot on low-memory, low-threaded systems or if you simply want to disable it.
 # Dovecot inside mailcow use Flatcurve as FTS Backend.

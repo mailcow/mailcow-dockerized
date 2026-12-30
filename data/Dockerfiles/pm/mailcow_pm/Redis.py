@@ -6,8 +6,8 @@ RedisError = redis.RedisError
 
 
 def address(env):
-  """Redis of mailcow as the other containers reach it: the master of a replica setup, otherwise redis-mailcow"""
-  return env.get('REDIS_SLAVEOF_IP') or 'redis-mailcow', int(env.get('REDIS_SLAVEOF_PORT') or 6379)
+  """Redis of mailcow: REDIS_HOST outside of the stack, otherwise redis-mailcow"""
+  return env.get('REDIS_HOST') or 'redis-mailcow', int(env.get('REDIS_PORT') or 6379)
 
 
 def connect(env, timeout=5):

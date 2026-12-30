@@ -26,12 +26,7 @@ require_once '../../../web/inc/lib/vendor/autoload.php';
 // Init Redis
 $redis = new Redis();
 try {
-  if (!empty(getenv('REDIS_SLAVEOF_IP'))) {
-    $redis->connect(getenv('REDIS_SLAVEOF_IP'), getenv('REDIS_SLAVEOF_PORT'));
-  }
-  else {
-    $redis->connect('redis-mailcow', 6379);
-  }
+  $redis->connect($redis_host, $redis_port);
   $redis->auth(getenv("REDISPASS"));
 }
 catch (Exception $e) {
@@ -42,7 +37,7 @@ catch (Exception $e) {
 }
 
 // Init database
-$dsn = $database_type . ":unix_socket=" . $database_sock . ";dbname=" . $database_name;
+$dsn = $database_type . ":" . $database_server . ";dbname=" . $database_name;
 $opt = [
     PDO::ATTR_ERRMODE            => PDO::ERRMODE_EXCEPTION,
     PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,

@@ -188,7 +188,7 @@ case "$SUCCESS" in
     ;;
   *)
     log_f "Failed to obtain certificate ${CERT} for domains '${CERT_DOMAINS[*]}' via DNS challenge"
-    redis-cli -h redis -a ${REDISPASS} --no-auth-warning SET ACME_FAIL_TIME "$(date +%s)"
+    ${REDIS_CMDLINE} SET ACME_FAIL_TIME "$(date +%s)"
     rm -f ${TMP_CERT} ${TMP_FULLCHAIN}
     exit 100${SUCCESS}
     ;;

@@ -23,6 +23,7 @@ services:
 
     mysql-mailcow:
       image: mariadb:10.11
+      profiles: ["mysql"]
       depends_on:
         - unbound-mailcow
         - netfilter-mailcow
@@ -48,6 +49,7 @@ services:
 
     redis-mailcow:
       image: redis:7.4.12-alpine
+      profiles: ["redis"]
       entrypoint: ["/bin/sh","/redis-conf.sh"]
       volumes:
         - redis-vol-1:/data/
@@ -56,11 +58,10 @@ services:
       depends_on:
         - netfilter-mailcow
       ports:
-        - "${REDIS_PORT:-127.0.0.1:7654}:6379"
+        - "${REDIS_HOST:+127.0.0.1:}${REDIS_PORT:-127.0.0.1:7654}:6379"
       environment:
         - TZ=${TZ}
         - REDISPASS=${REDISPASS}
-        - REDISMASTERPASS=${REDISMASTERPASS:-}
       sysctls:
         - net.core.somaxconn=4096
       networks:
@@ -102,8 +103,10 @@ services:
         - *compose_profiles
         - IPV4_NETWORK=${IPV4_NETWORK:-172.22.1}
         - IPV6_NETWORK=${IPV6_NETWORK:-fd4d:6169:6c63:6f77::/64}
-        - REDIS_SLAVEOF_IP=${REDIS_SLAVEOF_IP:-}
-        - REDIS_SLAVEOF_PORT=${REDIS_SLAVEOF_PORT:-}
+        - REDIS_HOST=${REDIS_HOST:-redis-mailcow}
+        - REDIS_PORT=${REDIS_HOST:+${REDIS_PORT:-}}
+        - CLAMD_HOST=${CLAMD_HOST:-}
+        - CLAMD_PORT=${CLAMD_PORT:-3310}
         - REDISPASS=${REDISPASS}
         - SPAMHAUS_DQS_KEY=${SPAMHAUS_DQS_KEY:-}
       volumes:
@@ -129,7 +132,9 @@ services:
       image: ghcr.io/mailcow/phpfpm:8.5.14-3
       command: "php-fpm -d date.timezone=${TZ} -d expose_php=0"
       depends_on:
-        - redis-mailcow
+        redis-mailcow:
+          condition: service_started
+          required: false
       volumes:
         - ./data/hooks/phpfpm:/hooks:Z
         - ./data/web:/web:z
@@ -160,12 +165,17 @@ services:
         - ${IPV4_NETWORK:-172.22.1}.254
       environment:
         - *db_version
-        - REDIS_SLAVEOF_IP=${REDIS_SLAVEOF_IP:-}
-        - REDIS_SLAVEOF_PORT=${REDIS_SLAVEOF_PORT:-}
+        - REDIS_HOST=${REDIS_HOST:-redis-mailcow}
+        - REDIS_PORT=${REDIS_HOST:+${REDIS_PORT:-}}
+        - MEMCACHED_HOST=${MEMCACHED_HOST:-}
+        - MEMCACHED_PORT=${MEMCACHED_PORT:-11211}
+        - CLAMD_HOST=${CLAMD_HOST:-}
         - REDISPASS=${REDISPASS}
         - LOG_LINES=${LOG_LINES:-9999}
         - TZ=${TZ}
         - DBNAME=${DBNAME}
+        - DB_HOST=${DB_HOST:-}
+        - DB_PORT=${DB_PORT:-3306}
         - DBUSER=${DBUSER}
         - DBPASS=${DBPASS}
         - MAILCOW_HOSTNAME=${MAILCOW_HOSTNAME}
@@ -214,6 +224,8 @@ services:
       environment:
         - *db_version
         - DBNAME=${DBNAME}
+        - DB_HOST=${DB_HOST:-}
+        - DB_PORT=${DB_PORT:-3306}
         - DBUSER=${DBUSER}
         - DBPASS=${DBPASS}
         - TZ=${TZ}
@@ -225,8 +237,10 @@ services:
         - IPV4_NETWORK=${IPV4_NETWORK:-172.22.1}
         - SOGO_EXPIRE_SESSION=${SOGO_EXPIRE_SESSION:-480}
         - SOGO_URL_ENCRYPTION_KEY=${SOGO_URL_ENCRYPTION_KEY:-SOGoSuperSecret0}
-        - REDIS_SLAVEOF_IP=${REDIS_SLAVEOF_IP:-}
-        - REDIS_SLAVEOF_PORT=${REDIS_SLAVEOF_PORT:-}
+        - REDIS_HOST=${REDIS_HOST:-redis-mailcow}
+        - REDIS_PORT=${REDIS_HOST:+${REDIS_PORT:-}}
+        - MEMCACHED_HOST=${MEMCACHED_HOST:-}
+        - MEMCACHED_PORT=${MEMCACHED_PORT:-11211}
         - REDISPASS=${REDISPASS}
       dns:
         - ${IPV4_NETWORK:-172.22.1}.254
@@ -262,9 +276,14 @@ services:
     dovecot-mailcow:
       image: ghcr.io/mailcow/dovecot:2.3.21.1-8
       depends_on:
-        - mysql-mailcow
-        - netfilter-mailcow
-        - redis-mailcow
+        mysql-mailcow:
+          condition: service_started
+          required: false
+        netfilter-mailcow:
+          condition: service_started
+        redis-mailcow:
+          condition: service_started
+          required: false
       dns:
         - ${IPV4_NETWORK:-172.22.1}.254
       cap_add:
@@ -288,6 +307,8 @@ services:
         - DOVECOT_MASTER_PASS=${DOVECOT_MASTER_PASS:-}
         - LOG_LINES=${LOG_LINES:-9999}
         - DBNAME=${DBNAME}
+        - DB_HOST=${DB_HOST:-}
+        - DB_PORT=${DB_PORT:-3306}
         - DBUSER=${DBUSER}
         - DBPASS=${DBPASS}
         - TZ=${TZ}
@@ -302,8 +323,8 @@ services:
         - FTS_HEAP=${FTS_HEAP:-512}
         - FTS_PROCS=${FTS_PROCS:-3}
         - MAILDIR_SUB=${MAILDIR_SUB:-}
-        - REDIS_SLAVEOF_IP=${REDIS_SLAVEOF_IP:-}
-        - REDIS_SLAVEOF_PORT=${REDIS_SLAVEOF_PORT:-}
+        - REDIS_HOST=${REDIS_HOST:-redis-mailcow}
+        - REDIS_PORT=${REDIS_HOST:+${REDIS_PORT:-}}
         - REDISPASS=${REDISPASS}
         - COMPOSE_PROJECT_NAME=${COMPOSE_PROJECT_NAME:-mailcow-dockerized}
       ports:
@@ -348,6 +369,7 @@ services:
       depends_on:
         mysql-mailcow:
           condition: service_started
+          required: false
         unbound-mailcow:
           condition: service_healthy
         postfix-tlspol-mailcow:
@@ -364,10 +386,12 @@ services:
         - LOG_LINES=${LOG_LINES:-9999}
         - TZ=${TZ}
         - DBNAME=${DBNAME}
+        - DB_HOST=${DB_HOST:-}
+        - DB_PORT=${DB_PORT:-3306}
         - DBUSER=${DBUSER}
         - DBPASS=${DBPASS}
-        - REDIS_SLAVEOF_IP=${REDIS_SLAVEOF_IP:-}
-        - REDIS_SLAVEOF_PORT=${REDIS_SLAVEOF_PORT:-}
+        - REDIS_HOST=${REDIS_HOST:-redis-mailcow}
+        - REDIS_PORT=${REDIS_HOST:+${REDIS_PORT:-}}
         - REDISPASS=${REDISPASS}
         - MAILCOW_HOSTNAME=${MAILCOW_HOSTNAME}
         - SPAMHAUS_DQS_KEY=${SPAMHAUS_DQS_KEY:-}
@@ -396,8 +420,8 @@ services:
       environment:
         - LOG_LINES=${LOG_LINES:-9999}
         - TZ=${TZ}
-        - REDIS_SLAVEOF_IP=${REDIS_SLAVEOF_IP:-}
-        - REDIS_SLAVEOF_PORT=${REDIS_SLAVEOF_PORT:-}
+        - REDIS_HOST=${REDIS_HOST:-redis-mailcow}
+        - REDIS_PORT=${REDIS_HOST:+${REDIS_PORT:-}}
         - REDISPASS=${REDISPASS}
         - DEV_MODE=${DEV_MODE:-n}
       restart: always
@@ -423,6 +447,7 @@ services:
       depends_on:
         redis-mailcow:
           condition: service_started
+          required: false
         php-fpm-mailcow:
           condition: service_started
         sogo-mailcow:
@@ -487,6 +512,8 @@ services:
         - AUTODISCOVER_SAN=${AUTODISCOVER_SAN:-y}
         - MAILCOW_HOSTNAME=${MAILCOW_HOSTNAME}
         - DBNAME=${DBNAME}
+        - DB_HOST=${DB_HOST:-}
+        - DB_PORT=${DB_PORT:-3306}
         - DBUSER=${DBUSER}
         - DBPASS=${DBPASS}
         - COMPOSE_PROJECT_NAME=${COMPOSE_PROJECT_NAME:-mailcow-dockerized}
@@ -498,8 +525,8 @@ services:
         - ONLY_MAILCOW_HOSTNAME=${ONLY_MAILCOW_HOSTNAME:-n}
         - LE_STAGING=${LE_STAGING:-n}
         - TZ=${TZ}
-        - REDIS_SLAVEOF_IP=${REDIS_SLAVEOF_IP:-}
-        - REDIS_SLAVEOF_PORT=${REDIS_SLAVEOF_PORT:-}
+        - REDIS_HOST=${REDIS_HOST:-redis-mailcow}
+        - REDIS_PORT=${REDIS_HOST:+${REDIS_PORT:-}}
         - REDISPASS=${REDISPASS}
         - SNAT_TO_SOURCE=${SNAT_TO_SOURCE:-n}
         - SNAT6_TO_SOURCE=${SNAT6_TO_SOURCE:-n}
@@ -531,8 +558,8 @@ services:
         - IPV6_NETWORK=${IPV6_NETWORK:-fd4d:6169:6c63:6f77::/64}
         - SNAT_TO_SOURCE=${SNAT_TO_SOURCE:-n}
         - SNAT6_TO_SOURCE=${SNAT6_TO_SOURCE:-n}
-        - REDIS_SLAVEOF_IP=${REDIS_SLAVEOF_IP:-}
-        - REDIS_SLAVEOF_PORT=${REDIS_SLAVEOF_PORT:-}
+        - REDIS_HOST=${REDIS_HOST:-${IPV4_NETWORK:-172.22.1}.249}
+        - REDIS_PORT=${REDIS_HOST:+${REDIS_PORT:-}}
         - REDISPASS=${REDISPASS}
         - DISABLE_NETFILTER_ISOLATION_RULE=${DISABLE_NETFILTER_ISOLATION_RULE:-n}
       network_mode: "host"
@@ -558,17 +585,21 @@ services:
           condition: service_started
         mysql-mailcow:
           condition: service_started
+          required: false
         acme-mailcow:
           condition: service_started
           required: false
         redis-mailcow:
           condition: service_started
+          required: false
       environment:
         - *db_version
         - IPV6_NETWORK=${IPV6_NETWORK:-fd4d:6169:6c63:6f77::/64}
         - LOG_LINES=${LOG_LINES:-9999}
         - TZ=${TZ}
         - DBNAME=${DBNAME}
+        - DB_HOST=${DB_HOST:-}
+        - DB_PORT=${DB_PORT:-3306}
         - DBUSER=${DBUSER}
         - DBPASS=${DBPASS}
         - DBROOT=${DBROOT}
@@ -589,8 +620,8 @@ services:
         - CHECK_UNBOUND=${CHECK_UNBOUND:-1}
         - *compose_profiles
         - HTTPS_PORT=${HTTPS_PORT:-443}
-        - REDIS_SLAVEOF_IP=${REDIS_SLAVEOF_IP:-}
-        - REDIS_SLAVEOF_PORT=${REDIS_SLAVEOF_PORT:-}
+        - REDIS_HOST=${REDIS_HOST:-redis-mailcow}
+        - REDIS_PORT=${REDIS_HOST:+${REDIS_PORT:-}}
         - REDISPASS=${REDISPASS}
         - EXTERNAL_CHECKS_THRESHOLD=${EXTERNAL_CHECKS_THRESHOLD:-1}
         - NGINX_THRESHOLD=${NGINX_THRESHOLD:-5}
@@ -626,8 +657,8 @@ services:
       environment:
         - DBROOT=${DBROOT}
         - TZ=${TZ}
-        - REDIS_SLAVEOF_IP=${REDIS_SLAVEOF_IP:-}
-        - REDIS_SLAVEOF_PORT=${REDIS_SLAVEOF_PORT:-}
+        - REDIS_HOST=${REDIS_HOST:-redis-mailcow}
+        - REDIS_PORT=${REDIS_HOST:+${REDIS_PORT:-}}
         - REDISPASS=${REDISPASS}
       volumes:
         - /var/run/docker.sock:/var/run/docker.sock:ro

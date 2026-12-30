@@ -6,9 +6,10 @@
 # Called by migrate_config_options too, COMPOSE_PROFILES replaces the SKIP_* options of the containers
 add_compose_profiles() {
   echo '# Containers started by their Docker Compose profile (comma separated):' >> mailcow.conf
-  echo '# memcached (memcached for SOGo), sogo (SOGo webmail, CalDAV/CardDAV, ActiveSync),' >> mailcow.conf
+  echo '# mysql (MariaDB), redis (Redis), memcached (memcached for SOGo), sogo (SOGo webmail, CalDAV/CardDAV, ActiveSync),' >> mailcow.conf
   echo '# clamd (ClamAV), olefy (Olefy, Office macros), acme (ACME)' >> mailcow.conf
   echo '# Remove a profile to not run its container, then run: docker compose --profile "*" down && docker compose up -d' >> mailcow.conf
+  echo '# MariaDB and Redis are required: without their profile set DB_HOST or REDIS_HOST' >> mailcow.conf
   echo "COMPOSE_PROFILES=$(compose_profiles_from_skip)" >> mailcow.conf
 }
 
@@ -17,6 +18,7 @@ adapt_new_options() {
   CONFIG_ARRAY=(
   "AUTODISCOVER_SAN"
   "COMPOSE_PROFILES"
+  "DB_HOST"
   "USE_WATCHDOG"
   "WATCHDOG_NOTIFY_EMAIL"
   "WATCHDOG_NOTIFY_WEBHOOK"
@@ -90,6 +92,18 @@ adapt_new_options() {
 
         COMPOSE_PROFILES)
             add_compose_profiles
+            ;;
+        DB_HOST)
+            echo '# Services outside of the stack, used instead of their container (leave the host empty to use the container)' >> mailcow.conf
+            echo '# What these servers need: https://docs.mailcow.email/manual-guides/Docker/u_e-docker-profiles/' >> mailcow.conf
+            echo '# With REDIS_HOST set REDIS_PORT to the port of that server, e.g. 6379' >> mailcow.conf
+            echo 'DB_HOST=' >> mailcow.conf
+            echo 'DB_PORT=3306' >> mailcow.conf
+            echo 'REDIS_HOST=' >> mailcow.conf
+            echo 'MEMCACHED_HOST=' >> mailcow.conf
+            echo 'MEMCACHED_PORT=11211' >> mailcow.conf
+            echo 'CLAMD_HOST=' >> mailcow.conf
+            echo 'CLAMD_PORT=3310' >> mailcow.conf
             ;;
 
         DOCKER_COMPOSE_VERSION)

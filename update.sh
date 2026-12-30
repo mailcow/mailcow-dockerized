@@ -212,6 +212,8 @@ done
 
 chmod 600 mailcow.conf
 source mailcow.conf
+# docker-compose.yml may already need COMPOSE_PROFILES, migrate_config_options writes it to mailcow.conf later
+export COMPOSE_PROFILES="${COMPOSE_PROFILES-$(compose_profiles_from_skip)}"
 
 get_compose_type
 
@@ -372,6 +374,11 @@ if [ ! "$FORCE" ]; then
     exit 0
   fi
   detect_major_update
+fi
+
+if ! check_core_services; then
+  echo "Nothing was changed, mailcow keeps running."
+  exit 1
 fi
 
 echo -e "\e[32mValidating docker-compose stack configuration...\e[0m"

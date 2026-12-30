@@ -187,12 +187,20 @@ if ! ssh -o StrictHostKeyChecking=${REMOTE_SSH_STRICT_HOST_KEY_CHECKING} \
 fi
 
 # Trigger a Redis save for a consistent Redis copy
-echo -ne "\033[1mRunning redis-cli save... \033[0m"
-REDISCLI_AUTH="${REDISPASS}" docker exec -e REDISCLI_AUTH $(docker ps -qf name=redis-mailcow) redis-cli save
+if [[ -z "${REDIS_HOST}" ]]; then
+  echo -ne "\033[1mRunning redis-cli save... \033[0m"
+  REDISCLI_AUTH="${REDISPASS}" docker exec -e REDISCLI_AUTH $(docker ps -qf name=redis-mailcow) redis-cli save
+fi
 
 # Syncing volumes related to compose project
 # Same here: make sure destination exists
 for vol in $(docker volume ls -qf name="${CMPS_PRJ}"); do
+
+  # MariaDB and Redis outside of the stack: the standby uses them too, their old volumes stay here
+  if [[ -n "${DB_HOST}" && "${vol}" =~ "mysql-vol-1" ]] || [[ -n "${REDIS_HOST}" && "${vol}" =~ "redis-vol-1" ]]; then
+    echo -e "\033[1mSkipping ${vol}, the service runs outside of the stack\033[0m"
+    continue
+  fi
 
   mountpoint="$(docker inspect ${vol} | grep Mountpoint | cut -d '"' -f4)"
 

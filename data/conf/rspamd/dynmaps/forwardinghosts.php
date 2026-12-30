@@ -2,8 +2,9 @@
 header('Content-Type: text/plain');
 ini_set('error_reporting', 0);
 
+require_once "vars.inc.php";
 $redis = new Redis();
-$redis->connect('redis-mailcow', 6379);
+$redis->connect($redis_host, $redis_port);
 $redis->auth(getenv("REDISPASS"));
 
 function in_net($addr, $net) {

@@ -33,10 +33,7 @@ async def lifespan(app: FastAPI):
   logger.info("Init APP")
 
   # Init redis client
-  if os.environ['REDIS_SLAVEOF_IP'] != "":
-    redis_client = redis = await aioredis.from_url(f"redis://{os.environ['REDIS_SLAVEOF_IP']}:{os.environ['REDIS_SLAVEOF_PORT']}/0", password=os.environ['REDISPASS'])
-  else:
-    redis_client = redis = await aioredis.from_url("redis://redis-mailcow:6379/0", password=os.environ['REDISPASS'])
+  redis_client = redis = await aioredis.Redis(host=os.environ['REDIS_HOST'], port=int(os.environ['REDIS_PORT'] or 6379), db=0, password=os.environ['REDISPASS'])
 
   # Init docker clients
   sync_docker_client = docker.DockerClient(base_url='unix://var/run/docker.sock', version='auto')
@@ -248,6 +245,10 @@ async def handle_pubsub_messages(channel: aioredis.client.PubSub):
         await asyncio.sleep(0.0)
     except asyncio.TimeoutError:
       pass
+    except aioredis.ConnectionError as e:
+      # the next get_message reconnects and subscribes again
+      dockerapi.logger.error("PubSub: %s - trying again in 3 seconds" % str(e))
+      await asyncio.sleep(3)
 
 if __name__ == '__main__':
   uvicorn.run(
