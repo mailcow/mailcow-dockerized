@@ -252,7 +252,7 @@ else
 fi
 
 # The installed version of mailcow without local changes
-INSTALLED_REV=$(git merge-base HEAD "origin/${CURRENT_BRANCH}" 2> /dev/null || echo HEAD)
+INSTALLED_REV=$(git merge-base HEAD "origin/${CURRENT_BRANCH}" 2> /dev/null || git rev-parse HEAD)
 
 if ! [ "$NEW_BRANCH" ]; then
   echo -e "\e[33mDetecting which build your mailcow runs on...\e[0m"
@@ -305,15 +305,25 @@ elif [ "$NEW_BRANCH" == "master" ] && [ "$CURRENT_BRANCH" != "master" ]; then
   DIFF_DIRECTORY=update_diffs
   DIFF_FILE="${DIFF_DIRECTORY}/diff_before_upgrade_to_master_$(date +"%Y-%m-%d-%H-%M-%S")"
   mv diff_before_upgrade* "${DIFF_DIRECTORY}/" 2> /dev/null
-  if ! git diff-index --quiet HEAD; then
+  LOCAL_CHANGES=""
+  if ! git diff --quiet "${INSTALLED_REV}"; then
     echo -e "\e[32mSaving diff to ${DIFF_FILE}...\e[0m"
     mkdir -p "${DIFF_DIRECTORY}"
     git diff --stat "${INSTALLED_REV}" > "${DIFF_FILE}"
     git diff "${INSTALLED_REV}" >> "${DIFF_FILE}"
+    # Commit the local changes for the way back and take them along to the new branch
+    [[ -z "$(git config user.name)" ]] && git config user.name moo
+    [[ -z "$(git config user.email)" ]] && git config user.email moo@cow.moo
+    git commit -am "Before switch to ${BRANCH} on ${DATE}" > /dev/null
+    LOCAL_CHANGES=$(git commit-tree -p "${INSTALLED_REV}" -m "Local changes on ${CURRENT_BRANCH}" "HEAD^{tree}")
   fi
   echo -e "\e[32mSwitching Branch to ${BRANCH}...\e[0m"
   git fetch origin
   git checkout -f "${BRANCH}"
+  if [ "${LOCAL_CHANGES}" ]; then
+    echo -e "\e[32mApplying local changes...\e[0m"
+    git cherry-pick -n -Xtheirs "${LOCAL_CHANGES}" > /dev/null 2>&1 || git add -u
+  fi
 
 elif [ "$NEW_BRANCH" == "nightly" ] && [ "$CURRENT_BRANCH" != "nightly" ]; then
   echo -e "\e[33mYou are about to switch your mailcow Updates to the unstable (nightly) branch.\e[0m"
