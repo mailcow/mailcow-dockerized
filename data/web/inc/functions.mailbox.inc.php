@@ -2010,18 +2010,38 @@ function mailbox($_action, $_type, $_data = null, $_extra = null) {
             );
             return false;
           }
-          if (!is_array($_data['address'])) {
-            $addresses = array();
-            $addresses[] = $_data['address'];
+          $description = $_data['description'] ?? null;
+          $permanent = filter_var($_data['permanent'] ?? false, FILTER_VALIDATE_BOOL, FILTER_NULL_ON_FAILURE);
+          if ($permanent === null || ($description !== null && !is_string($description))) {
+            $_SESSION['return'][] = array(
+              'type' => 'danger',
+              'log' => array(__FUNCTION__, $_action, $_type, $_data_log, $_attr),
+              'msg' => array('service_setting_invalid', $permanent === null ? 'permanent' : 'description')
+            );
+            return false;
           }
-          else {
-            $addresses = $_data['address'];
+          // A false permanent flag alone leaves the current expiry in place.
+          $validity = null;
+          if ($permanent) {
+            $validity = 0;
           }
-          foreach ($addresses as $address) {
+          elseif (array_key_exists('validity', $_data)) {
+            $hours = filter_var($_data['validity'], FILTER_VALIDATE_INT, array('options' => array('min_range' => 1, 'max_range' => 87600)));
+            if ($hours === false || is_bool($_data['validity'])) {
+              $_SESSION['return'][] = array(
+                'type' => 'danger',
+                'log' => array(__FUNCTION__, $_action, $_type, $_data_log, $_attr),
+                'msg' => 'validity_missing'
+              );
+              return false;
+            }
+            $validity = time() + $hours * 3600;
+          }
+          foreach ((array)$_data['address'] as $address) {
             $stmt = $pdo->prepare("SELECT `goto` FROM `spamalias` WHERE `address` = :address");
             $stmt->execute(array(':address' => $address));
-            $goto = $stmt->fetch(PDO::FETCH_ASSOC)['goto'];
-            if (!hasMailboxObjectAccess($_SESSION['mailcow_cc_username'], $_SESSION['mailcow_cc_role'], $goto)) {
+            $goto = $stmt->fetchColumn();
+            if ($goto === false || !hasMailboxObjectAccess($_SESSION['mailcow_cc_username'], $_SESSION['mailcow_cc_role'], $goto)) {
               $_SESSION['return'][] = array(
                 'type' => 'danger',
                 'log' => array(__FUNCTION__, $_action, $_type, $_data_log, $_attr),
@@ -2029,34 +2049,20 @@ function mailbox($_action, $_type, $_data = null, $_extra = null) {
               );
               continue;
             }
-            if (!isset($_data['description']) && empty($_data['validity']) && empty($_data['permanent'])) {
+            if ($description === null && $validity === null) {
               continue;
             }
-            if (isset($_data['description'])) {
-              $stmt = $pdo->prepare("UPDATE `spamalias` SET `description` = :description WHERE
-                `address` = :address");
-              $stmt->execute(array(
-                ':address' => $address,
-                ':description' => $_data['description']
-              ));
-            }
-            if (!empty($_data['validity']) || !empty($_data['permanent'])) {
-              if (isset($_data['permanent']) && filter_var($_data['permanent'], FILTER_VALIDATE_BOOL)) {
-                $permanent = 1;
-                $validity = 0;
-              }
-              else if (isset($_data['validity'])) {
-                $permanent = 0;
-                $validity = round((int)time() + ($_data['validity'] * 3600));
-              }
-              $stmt = $pdo->prepare("UPDATE `spamalias` SET `validity` = :validity, `permanent` = :permanent WHERE
-                `address` = :address");
-              $stmt->execute(array(
-                ':address' => $address,
-                ':validity' => $validity,
-                ':permanent' => $permanent
-              ));
-            }
+            $stmt = $pdo->prepare("UPDATE `spamalias` SET
+              `description` = COALESCE(:description, `description`),
+              `validity` = COALESCE(:validity, `validity`),
+              `permanent` = COALESCE(:permanent, `permanent`)
+              WHERE `address` = :address");
+            $stmt->execute(array(
+              ':address' => $address,
+              ':description' => $description,
+              ':validity' => $validity,
+              ':permanent' => $validity === null ? null : (int)$permanent
+            ));
             $_SESSION['return'][] = array(
               'type' => 'success',
               'log' => array(__FUNCTION__, $_action, $_type, $_data_log, $_attr),

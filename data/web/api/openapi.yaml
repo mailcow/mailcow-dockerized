@@ -7812,8 +7812,9 @@ paths:
       description: >-
         Sets a new expiry (`validity` hours from now), makes the aliases
         permanent or changes their description. Needs the user ACL
-        `spam_alias`. Without `validity`, a true `permanent` or `description`
-        nothing changes.
+        `spam_alias`. A false `permanent` without `validity` leaves the expiry
+        unchanged. Invalid hours return `validity_missing` without changing the
+        description.
       requestBody:
         required: true
         content:
@@ -7836,7 +7837,9 @@ paths:
                   properties:
                     validity:
                       type: [integer, string]
-                      description: Hours from now until the alias expires (not range-checked); ends a permanent state
+                      minimum: 1
+                      maximum: 87600
+                      description: Hours from now until the alias expires, including for previously permanent aliases
                     permanent:
                       type: [boolean, integer, string]
                       description: true makes the alias permanent (wins over `validity`)
