@@ -1,6 +1,6 @@
 <?php
 
-// Stand-ins for data/web/inc/functions.inc.php and the phpredis client, used by DkimKeyNameTest only
+// Stand-ins for data/web/inc/functions.inc.php and the phpredis client
 
 if (!function_exists('is_valid_domain_name')) {
     function is_valid_domain_name($domain_name, $options = array())

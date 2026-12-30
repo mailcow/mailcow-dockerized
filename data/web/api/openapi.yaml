@@ -5618,8 +5618,9 @@ paths:
         deleted too, and so is the DKIM key (`dkim_removed`).
 
 
-        Messages: `alias_domain_removed` for each alias domain,
-        `domain_removed`; error `domain_not_empty`.
+        Returns `alias_domain_removed` for each alias domain and `domain_removed`
+        for the primary domain. A domain with mailboxes returns `domain_not_empty`.
+        An alias domain or unknown name returns `domain_not_found` and keeps its DKIM key.
       operationId: deleteDomain
       tags:
         - Domains

@@ -7,6 +7,7 @@ function mailbox($_action, $_type, $_data = null, $_extra = null) {
   global $iam_settings;
 
   $_data_log = $_data;
+  $_attr = null; // Unused fifth field in the mailbox log entries
   !isset($_data_log['password']) ?: $_data_log['password'] = '*';
   !isset($_data_log['password2']) ?: $_data_log['password2'] = '*';
 
@@ -5377,11 +5378,19 @@ function mailbox($_action, $_type, $_data = null, $_extra = null) {
               continue;
             }
             $domain = idn_to_ascii(strtolower(trim($domain)), 0, INTL_IDNA_VARIANT_UTS46);
-            $stmt = $pdo->prepare("SELECT `username` FROM `mailbox`
-              WHERE `domain` = :domain");
+            $stmt = $pdo->prepare("SELECT EXISTS (SELECT 1 FROM `mailbox` m WHERE m.`domain` = d.`domain`)
+              FROM `domain` d WHERE d.`domain` = :domain");
             $stmt->execute(array(':domain' => $domain));
-            $num_results = count($stmt->fetchAll(PDO::FETCH_ASSOC));
-            if ($num_results != 0 || !empty($num_results)) {
+            $has_mailboxes = $stmt->fetchColumn();
+            if ($has_mailboxes === false) {
+              $_SESSION['return'][] = array(
+                'type' => 'danger',
+                'log' => array(__FUNCTION__, $_action, $_type, $_data_log, $_attr),
+                'msg' => array('domain_not_found', htmlspecialchars($domain))
+              );
+              continue;
+            }
+            if ($has_mailboxes) {
               $_SESSION['return'][] = array(
                 'type' => 'danger',
                 'log' => array(__FUNCTION__, $_action, $_type, $_data_log, $_attr),
@@ -5408,6 +5417,14 @@ function mailbox($_action, $_type, $_data = null, $_extra = null) {
             $stmt->execute(array(
               ':domain' => $domain,
             ));
+            if ($stmt->rowCount() === 0) {
+              $_SESSION['return'][] = array(
+                'type' => 'danger',
+                'log' => array(__FUNCTION__, $_action, $_type, $_data_log, $_attr),
+                'msg' => array('domain_not_found', htmlspecialchars($domain))
+              );
+              continue;
+            }
             \Mailcow\MailboxGroup\MailboxGroupModule::fromGlobals()->api->domainDeleted($domain);
             $stmt = $pdo->prepare("DELETE FROM `imapsync_source_domain` WHERE `domain` = :domain");
             $stmt->execute(array(
