@@ -68,7 +68,7 @@ if (!empty($_GET['hash']) && ctype_alnum($_GET['hash'])) {
     $data['fuzzy_hashes'] = json_decode($mailc['fuzzy_hashes']);
     $data['subject'] = mb_convert_encoding($mail_parser->getHeader('subject'), "UTF-8", "auto");
     (empty($data['subject'])) ? $data['subject'] = '-' : null;
-    echo json_encode($data);
+    echo json_encode($data, JSON_INVALID_UTF8_SUBSTITUTE);
   }
 }
 elseif (!empty($_GET['id']) && ctype_alnum($_GET['id'])) {
@@ -129,17 +129,16 @@ elseif (!empty($_GET['id']) && ctype_alnum($_GET['id'])) {
     $data['symbols'] = json_decode($mailc['symbols']);
     // Get fuzzy hashes
     $data['fuzzy_hashes'] = json_decode($mailc['fuzzy_hashes']);
-    // Get text/plain content
-    $data['text_plain'] = $mail_parser->getMessageBody('text');
-    if (!json_encode($data['text_plain'])) $data['text_plain'] = '';
+    // Get text/plain content, bodies with a missing or wrong charset are not valid UTF-8
+    $data['text_plain'] = mb_scrub($mail_parser->getMessageBody('text'), 'UTF-8');
     // Get html content and convert to text
-    $data['text_html'] = $html2text->convert($mail_parser->getMessageBody('html'));
+    $data['text_html'] = $html2text->convert(mb_scrub($mail_parser->getMessageBody('html'), 'UTF-8'));
     if (empty($data['text_plain']) && empty($data['text_html'])) {
       // Failed to parse content, try raw
       $text = trim(substr($mailc['msg'], strpos($mailc['msg'], "\r\n\r\n") + 1));
       // Only return html->text
       $data['text_plain'] = 'Parser failed, assuming HTML';
-      $data['text_html'] = $html2text->convert($text);
+      $data['text_html'] = $html2text->convert(mb_scrub($text, 'UTF-8'));
     }
     (empty($data['text_plain'])) ? $data['text_plain'] = '-' : null;
     // Get subject
@@ -204,7 +203,7 @@ elseif (!empty($_GET['id']) && ctype_alnum($_GET['id'])) {
         exit;
       }
     }
-    echo json_encode($data);
+    echo json_encode($data, JSON_INVALID_UTF8_SUBSTITUTE);
   }
 
 }
