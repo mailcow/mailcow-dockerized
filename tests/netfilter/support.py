@@ -163,8 +163,8 @@ class FakeTables:
     recreate, self.recreate = self.recreate, False
     return recreate
 
-  def create_mailcow_isolation_rule(self, interface, ports, allow=''):
-    self.calls.append(('isolation', interface, tuple(ports), allow))
+  def create_mailcow_isolation_rule(self, interface, ports):
+    self.calls.append(('isolation', interface, tuple(ports)))
     return True
 
   def snat4(self, target, source):

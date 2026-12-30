@@ -19,7 +19,9 @@
 <form data-id="edit_mailbox_group" class="form-horizontal" role="form" method="post" autocapitalize="none" autocorrect="off">
   <input type="hidden" value="0" name="active">
   <input type="hidden" value="0" name="sender_allowed">
+  {% if not skip_sogo %}
   <input type="hidden" value="0" name="sogo_visible">
+  {% endif %}
   <input type="hidden" value="0" name="internal">
   <input type="hidden" value="0" name="reapply_template">
   {% if not ro %}

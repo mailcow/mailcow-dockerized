@@ -486,7 +486,7 @@ function mailbox($_action, $_type, $_data = null, $_extra = null) {
               dkim('add', array('key_size' => $_data['key_size'], 'dkim_selector' => $_data['dkim_selector'], 'domains' => $domain));
             }
           }
-          if (!empty($restart_sogo)) {
+          if (!empty($restart_sogo) && service_enabled('sogo')) {
             $restart_response = json_decode(docker('post', 'sogo-mailcow', 'restart'), true);
             if ($restart_response['type'] == "success") {
               $_SESSION['return'][] = array(
@@ -1147,9 +1147,6 @@ function mailbox($_action, $_type, $_data = null, $_extra = null) {
             }
           }
           $stmt = $pdo->prepare("INSERT INTO `quota2` (`username`, `bytes`, `messages`)
-            VALUES (:username, '0', '0') ON DUPLICATE KEY UPDATE `bytes` = '0', `messages` = '0';");
-          $stmt->execute(array(':username' => $username));
-          $stmt = $pdo->prepare("INSERT INTO `quota2replica` (`username`, `bytes`, `messages`)
             VALUES (:username, '0', '0') ON DUPLICATE KEY UPDATE `bytes` = '0', `messages` = '0';");
           $stmt->execute(array(':username' => $username));
           $stmt = $pdo->prepare("INSERT INTO `alias` (`address`, `goto`, `domain`, `active`)
@@ -3322,7 +3319,6 @@ function mailbox($_action, $_type, $_data = null, $_extra = null) {
               'user_acl' => ['username'],
               'da_acl' => ['username'],
               'quota2' => ['username'],
-              'quota2replica' => ['username'],
               'pushover' => ['username'],
               'alias' => ['goto'],
               "imapsync" => ['user2'],
@@ -3380,21 +3376,18 @@ function mailbox($_action, $_type, $_data = null, $_extra = null) {
             'old_maildir' => $domain . '/' . $old_local_part,
             'new_maildir' => $domain . '/' . $new_local_part
           );
-          if (getenv("CLUSTERMODE") == "replication") {
-            // broadcast to each dovecot container
-            docker('broadcast', 'dovecot-mailcow', 'exec', $exec_fields);
-          } else {
-            docker('post', 'dovecot-mailcow', 'exec', $exec_fields);
-          }
+          docker('post', 'dovecot-mailcow', 'exec', $exec_fields);
 
           // rename username in sogo
-          $exec_fields = array(
-            'cmd' => 'sogo',
-            'task' => 'rename_user',
-            'old_username' => $old_username,
-            'new_username' => $new_username
-          );
-          docker('post', 'sogo-mailcow', 'exec', $exec_fields);
+          if (service_enabled('sogo')) {
+            $exec_fields = array(
+              'cmd' => 'sogo',
+              'task' => 'rename_user',
+              'old_username' => $old_username,
+              'new_username' => $new_username
+            );
+            docker('post', 'sogo-mailcow', 'exec', $exec_fields);
+          }
 
           // set imap acls
           foreach ($imap_acls as $imap_acl) {
@@ -4865,50 +4858,26 @@ function mailbox($_action, $_type, $_data = null, $_extra = null) {
             return false;
           }
           $mailboxdata = array();
-          if (preg_match('/y|yes/i', getenv('MASTER'))) {
-            $stmt = $pdo->prepare("SELECT
-              `domain`.`backupmx`,
-              `mailbox`.`username`,
-              `mailbox`.`name`,
-              `mailbox`.`active`,
-              `mailbox`.`domain`,
-              `mailbox`.`local_part`,
-              `mailbox`.`quota`,
-              `mailbox`.`created`,
-              `mailbox`.`modified`,
-              `mailbox`.`authsource`,
-              `quota2`.`bytes`,
-              `attributes`,
-              `custom_attributes`,
-              `quota2`.`messages`
-                FROM `mailbox`, `quota2`, `domain`
-                  WHERE (`mailbox`.`kind` = '' OR `mailbox`.`kind` = NULL)
-                    AND `mailbox`.`username` = `quota2`.`username`
-                    AND `domain`.`domain` = `mailbox`.`domain`
-                    AND `mailbox`.`username` = :mailbox");
-          }
-          else {
-            $stmt = $pdo->prepare("SELECT
-              `domain`.`backupmx`,
-              `mailbox`.`username`,
-              `mailbox`.`name`,
-              `mailbox`.`active`,
-              `mailbox`.`domain`,
-              `mailbox`.`local_part`,
-              `mailbox`.`quota`,
-              `mailbox`.`created`,
-              `mailbox`.`modified`,
-              `mailbox`.`authsource`,
-              `quota2replica`.`bytes`,
-              `attributes`,
-              `custom_attributes`,
-              `quota2replica`.`messages`
-                FROM `mailbox`, `quota2replica`, `domain`
-                  WHERE (`mailbox`.`kind` = '' OR `mailbox`.`kind` = NULL)
-                    AND `mailbox`.`username` = `quota2replica`.`username`
-                    AND `domain`.`domain` = `mailbox`.`domain`
-                    AND `mailbox`.`username` = :mailbox");
-          }
+          $stmt = $pdo->prepare("SELECT
+            `domain`.`backupmx`,
+            `mailbox`.`username`,
+            `mailbox`.`name`,
+            `mailbox`.`active`,
+            `mailbox`.`domain`,
+            `mailbox`.`local_part`,
+            `mailbox`.`quota`,
+            `mailbox`.`created`,
+            `mailbox`.`modified`,
+            `mailbox`.`authsource`,
+            `quota2`.`bytes`,
+            `attributes`,
+            `custom_attributes`,
+            `quota2`.`messages`
+              FROM `mailbox`, `quota2`, `domain`
+                WHERE (`mailbox`.`kind` = '' OR `mailbox`.`kind` = NULL)
+                  AND `mailbox`.`username` = `quota2`.`username`
+                  AND `domain`.`domain` = `mailbox`.`domain`
+                  AND `mailbox`.`username` = :mailbox");
           $stmt->execute(array(
             ':mailbox' => $_data,
           ));
@@ -5441,10 +5410,6 @@ function mailbox($_action, $_type, $_data = null, $_extra = null) {
             $stmt->execute(array(
               ':domain' => '%@'.$domain,
             ));
-            $stmt = $pdo->prepare("DELETE FROM `quota2replica` WHERE `username` LIKE :domain");
-            $stmt->execute(array(
-              ':domain' => '%@'.$domain,
-            ));
             $stmt = $pdo->prepare("DELETE FROM `spamalias` WHERE `address` LIKE :domain");
             $stmt->execute(array(
               ':domain' => '%@'.$domain,
@@ -5680,18 +5645,13 @@ function mailbox($_action, $_type, $_data = null, $_extra = null) {
               $maildir = $mailbox_details['domain'] . '/' . $mailbox_details['local_part'];
               $exec_fields = array('cmd' => 'maildir', 'task' => 'cleanup', 'maildir' => $maildir);
 
-              if (getenv("CLUSTERMODE") == "replication") {
-                // broadcast to each dovecot container
-                docker('broadcast', 'dovecot-mailcow', 'exec', $exec_fields);
-              } else {
-                $maildir_gc = json_decode(docker('post', 'dovecot-mailcow', 'exec', $exec_fields), true);
-                if ($maildir_gc['type'] != 'success') {
-                  $_SESSION['return'][] = array(
-                    'type' => 'warning',
-                    'log' => array(__FUNCTION__, $_action, $_type, $_data_log, $_attr),
-                    'msg' => 'Could not move maildir to garbage collector: ' . $maildir_gc['msg']
-                  );
-                }
+              $maildir_gc = json_decode(docker('post', 'dovecot-mailcow', 'exec', $exec_fields), true);
+              if ($maildir_gc['type'] != 'success') {
+                $_SESSION['return'][] = array(
+                  'type' => 'warning',
+                  'log' => array(__FUNCTION__, $_action, $_type, $_data_log, $_attr),
+                  'msg' => 'Could not move maildir to garbage collector: ' . $maildir_gc['msg']
+                );
               }
             }
             else {
@@ -5715,10 +5675,6 @@ function mailbox($_action, $_type, $_data = null, $_extra = null) {
               ':username' => $username
             ));
             $stmt = $pdo->prepare("DELETE FROM `quota2` WHERE `username` = :username");
-            $stmt->execute(array(
-              ':username' => $username
-            ));
-            $stmt = $pdo->prepare("DELETE FROM `quota2replica` WHERE `username` = :username");
             $stmt->execute(array(
               ':username' => $username
             ));
@@ -6067,7 +6023,7 @@ function mailbox($_action, $_type, $_data = null, $_extra = null) {
       }
     break;
   }
-  if ($_action != 'get' && in_array($_type, array('domain', 'alias', 'alias_domain', 'resource', 'mailbox')) && getenv('SKIP_SOGO') != "y") {
+  if ($_action != 'get' && in_array($_type, array('domain', 'alias', 'alias_domain', 'resource', 'mailbox')) && service_enabled('sogo')) {
     try {
       if (($_type == 'alias' || $_type == 'resource' || $_type == 'mailbox') && !empty($update_sogo_mailboxes)) {
         // INCREMENTAL UPDATE: Update only affected mailboxes/resources

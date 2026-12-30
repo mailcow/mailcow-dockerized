@@ -11,10 +11,7 @@ from modules.Netfilter import Netfilter
 chain_name = "MAILCOW"
 
 def connect_redis(logger):
-  if os.getenv('REDIS_SLAVEOF_IP', ''):
-    host, port = os.getenv('REDIS_SLAVEOF_IP'), os.getenv('REDIS_SLAVEOF_PORT', '')
-  else:
-    host, port = os.getenv('IPV4_NETWORK', '172.22.1') + '.249', 6379
+  host, port = os.environ['REDIS_HOST'], int(os.environ['REDIS_PORT'] or 6379)
   while True:
     try:
       # log lines are not always valid UTF-8

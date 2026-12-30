@@ -227,7 +227,7 @@ class IPTables:
     target.to_source = snat_target
     return rule
 
-  def create_mailcow_isolation_rule(self, _interface:str, _dports:list, _allow:str = ""):
+  def create_mailcow_isolation_rule(self, _interface:str, _dports:list):
     try:
       table = iptc.Table(iptc.Table.FILTER)
       table.refresh()
@@ -245,22 +245,6 @@ class IPTables:
       if rule in chain.rules:
         chain.delete_rule(rule)
       chain.insert_rule(rule, position=0)
-
-      # insert mailcow isolation exception rule
-      if _allow:
-        rule = iptc.Rule()
-        rule.src = _allow
-        rule.in_interface = f'!{_interface}'
-        rule.out_interface = _interface
-        rule.protocol = 'tcp'
-        rule.create_target("ACCEPT")
-        match = rule.create_match("multiport")
-        match.dports = ','.join(map(str, _dports))
-
-        if rule in chain.rules:
-          chain.delete_rule(rule)
-        chain.insert_rule(rule, position=0)
-
 
       return True
     except Exception as e:

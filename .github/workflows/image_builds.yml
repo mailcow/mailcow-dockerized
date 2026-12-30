@@ -40,3 +40,4 @@ jobs:
           docker compose build ${image}
         env:
           image: ${{ matrix.images }}
+          COMPOSE_PROFILES: "*"

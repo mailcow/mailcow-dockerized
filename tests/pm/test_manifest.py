@@ -55,7 +55,7 @@ class ManifestTest(unittest.TestCase):
         self.assertIn(name, services['acme-mailcow'], name)
       users = [service for service, names in services.items() if name in names and service != 'acme-mailcow']
       self.assertEqual(users, [], name)
-    self.assertNotIn('SKIP_LETS_ENCRYPT', manifest.settings)
+    self.assertNotIn('COMPOSE_PROFILES', manifest.settings)
 
   def test_acme_secrets_and_next_run_file(self):
     manifest = Manifest.load(os.path.join(REPO, 'data', 'Dockerfiles', 'acme', 'mailcow-pm.json'))

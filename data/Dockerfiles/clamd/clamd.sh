@@ -1,11 +1,5 @@
 #!/bin/bash
 
-if [[ "${SKIP_CLAMD}" =~ ^([yY][eE][sS]|[yY])+$ ]]; then
-  echo "SKIP_CLAMD=y, skipping ClamAV..."
-  sleep 365d
-  exit 0
-fi
-
 # Cleaning up garbage
 echo "Cleaning up tmp files..."
 rm -rf /var/lib/clamav/tmp.*

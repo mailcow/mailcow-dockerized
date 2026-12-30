@@ -160,12 +160,16 @@ function backup() {
       [[ $? -gt 1 ]] && FAILED+=(crypt)
       ;;&
     redis|all)
-      REDISCLI_AUTH="${REDISPASS}" docker exec -e REDISCLI_AUTH $(docker ps -qf name=redis-mailcow) redis-cli save
-      docker run --name mailcow-backup --rm \
-        -v ${BACKUP_LOCATION}/mailcow-${DATE}:/backup:z \
-        -v $(docker volume ls -qf name=^${CMPS_PRJ}_redis-vol-1$):/redis:ro,z \
-        ${DEBIAN_DOCKER_IMAGE} /bin/tar --warning='no-file-ignored' --use-compress-program="zstd --rsyncable -T${THREADS}" -Pcvpf /backup/backup_redis.tar.zst /redis
-      [[ $? -gt 1 ]] && FAILED+=(redis)
+      if [[ -n "${REDIS_HOST}" ]]; then
+        echo "Redis runs outside of the stack (REDIS_HOST=${REDIS_HOST}), back it up there. Skipping..."
+      else
+        REDISCLI_AUTH="${REDISPASS}" docker exec -e REDISCLI_AUTH $(docker ps -qf name=redis-mailcow) redis-cli save
+        docker run --name mailcow-backup --rm \
+          -v ${BACKUP_LOCATION}/mailcow-${DATE}:/backup:z \
+          -v $(docker volume ls -qf name=^${CMPS_PRJ}_redis-vol-1$):/redis:ro,z \
+          ${DEBIAN_DOCKER_IMAGE} /bin/tar --warning='no-file-ignored' --use-compress-program="zstd --rsyncable -T${THREADS}" -Pcvpf /backup/backup_redis.tar.zst /redis
+        [[ $? -gt 1 ]] && FAILED+=(redis)
+      fi
       ;;&
     rspamd|all)
       docker run --name mailcow-backup --rm \
@@ -183,7 +187,11 @@ function backup() {
       ;;&
     mysql|all)
       SQLIMAGE=$(grep -iEo '(mysql|mariadb)\:.+' ${COMPOSE_FILE})
-      if [[ -z "${SQLIMAGE}" ]]; then
+      if [[ -n "${DB_HOST}" ]]; then
+        echo "MariaDB runs outside of the stack (DB_HOST=${DB_HOST}), back it up there. Skipping..."
+        shift
+        continue
+      elif [[ -z "${SQLIMAGE}" ]]; then
         echo "Could not determine SQL image version, skipping backup..."
         FAILED+=(mysql)
         shift
@@ -292,6 +300,11 @@ function restore() {
       fi
       ;;
     redis)
+      if [[ -n "${REDIS_HOST}" ]]; then
+        echo "Redis runs outside of the stack (REDIS_HOST=${REDIS_HOST}), restore it there. Skipping..."
+        shift
+        continue
+      fi
       docker stop $(docker ps -qf name=redis-mailcow)
       ARCHIVE_INFO=$(get_archive_info "backup_redis" "${RESTORE_LOCATION}")
       if [[ -z "${ARCHIVE_INFO}" ]]; then
@@ -370,7 +383,11 @@ function restore() {
       ;;
     mysql|mariadb)
       SQLIMAGE=$(grep -iEo '(mysql|mariadb)\:.+' ${COMPOSE_FILE})
-      if [[ -z "${SQLIMAGE}" ]]; then
+      if [[ -n "${DB_HOST}" ]]; then
+        echo "MariaDB runs outside of the stack (DB_HOST=${DB_HOST}), restore it there. Skipping..."
+        shift
+        continue
+      elif [[ -z "${SQLIMAGE}" ]]; then
         echo "Could not determine SQL image version, skipping restore..."
         shift
         continue
@@ -387,7 +404,7 @@ function restore() {
           continue
         else
           echo "Stopping mailcow..."
-          ${COMPOSE_COMMAND} -f ${COMPOSE_FILE} --env-file ${ENV_FILE} down
+          ${COMPOSE_COMMAND} -f ${COMPOSE_FILE} --env-file ${ENV_FILE} --profile "*" down
         fi
         #docker stop $(docker ps -qf name=mysql-mailcow)
         if [[ -d "${RESTORE_LOCATION}/mysql" ]]; then

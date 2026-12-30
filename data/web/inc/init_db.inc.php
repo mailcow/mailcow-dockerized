@@ -26,14 +26,6 @@ function init_db_schema()
       if ($stmt->fetch(PDO::FETCH_ASSOC)['version'] == $db_version) {
         return true;
       }
-      if (!preg_match('/y|yes/i', getenv('MASTER'))) {
-        $_SESSION['return'][] = array(
-          'type' => 'warning',
-          'log' => array(__FUNCTION__),
-          'msg' => 'Database not initialized: not running db_init on slave.'
-        );
-        return true;
-      }
     }
 
     $views = array(
@@ -1000,19 +992,6 @@ function init_db_schema()
         ),
         "attr" => "ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 ROW_FORMAT=DYNAMIC"
       ),
-      "quota2replica" => array(
-        "cols" => array(
-          "username" => "VARCHAR(255) NOT NULL",
-          "bytes" => "BIGINT(20) NOT NULL DEFAULT '0'",
-          "messages" => "BIGINT(20) NOT NULL DEFAULT '0'"
-        ),
-        "keys" => array(
-          "primary" => array(
-            "" => array("username")
-          )
-        ),
-        "attr" => "ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 ROW_FORMAT=DYNAMIC"
-      ),
       "domain_admins" => array(
         "cols" => array(
           "id" => "INT NOT NULL AUTO_INCREMENT",
@@ -1957,6 +1936,9 @@ function init_db_schema()
       $pdo->query("ALTER TABLE `" . $table . "` " . $properties['attr'] . ";");
     }
 
+    // Tables that are no longer used
+    $pdo->query("DROP TABLE IF EXISTS `quota2replica`;");
+
     // Recreate SQL views
     foreach ($views as $view => $create) {
       $pdo->query("DROP VIEW IF EXISTS `" . $view . "`;");
@@ -2203,7 +2185,7 @@ if (php_sapi_name() == "cli") {
   // $hrs = floor($mins / 60);
   // $mins -= $hrs * 60;
   // $offset = sprintf('%+d:%02d', $hrs*$sgn, $mins);
-  $dsn = $database_type . ":unix_socket=" . $database_sock . ";dbname=" . $database_name;
+  $dsn = $database_type . ":" . $database_server . ";dbname=" . $database_name;
   $opt = [
     PDO::ATTR_ERRMODE            => PDO::ERRMODE_EXCEPTION,
     PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
@@ -2213,7 +2195,7 @@ if (php_sapi_name() == "cli") {
   $pdo = new PDO($dsn, $database_user, $database_pass, $opt);
   try {
     $m = new Memcached();
-    $m->addServer('memcached', 11211);
+    $m->addServer($memcached_host, $memcached_port);
     $m->flush();
     echo "Cleaned up memcached" . PHP_EOL;
   } catch (Exception $e) {

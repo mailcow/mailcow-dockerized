@@ -96,7 +96,7 @@ if (isset($_SESSION['mailcow_cc_role']) && ($_SESSION['mailcow_cc_role'] == "adm
     }
     // TLSA of the key the server presents and of the other key of the ACME certificates (switching the key type)
     $tlsa = generate_tlsa_digest($autodiscover_config['smtp']['server'], 25, 1);
-    $tlsa_keys = array_filter((array)$redis->hGetAll('ACME_TLSA'), function($value) {
+    $tlsa_keys = array_filter(service_enabled('acme') ? (array)$redis->hGetAll('ACME_TLSA') : array(), function($value) {
       return is_string($value) && strpos($value, '3 1 1 ') === 0;
     });
     $records[] = array(

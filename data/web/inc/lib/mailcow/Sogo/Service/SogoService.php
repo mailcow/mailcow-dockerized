@@ -13,6 +13,12 @@ class SogoService
     /** More changed mailboxes than this: one full view rebuild instead of single updates */
     private const SINGLE_UPDATES = 25;
 
+    /** Whether SOGo runs: its Compose profile is active */
+    public function enabled(): bool
+    {
+        return service_enabled('sogo');
+    }
+
     /** Refreshes the SOGo identities (visible aliases, send-as addresses) of the given mailboxes */
     public function refreshStaticView(array $usernames): void
     {

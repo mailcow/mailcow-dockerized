@@ -5,12 +5,6 @@ $DEV_MODE = (getenv('DEV_MODE') == 'y');
 // check for demo mode
 $DEMO_MODE = (getenv('DEMO_MODE') == 'y');
 
-// Slave does not serve UI
-/* if (!preg_match('/y|yes/i', getenv('MASTER'))) {
-  header('Location: /SOGo', true, 307);
-  exit;
-}*/
-
 require_once $_SERVER['DOCUMENT_ROOT'] . '/inc/vars.inc.php';
 
 $default_autodiscover_config = $autodiscover_config;
@@ -60,12 +54,7 @@ if (getenv('WEBAUTHN_ONLY_TRUSTED_VENDORS') == 'y') $WebAuthn->addRootCertificat
 // Redis
 $redis = new Redis();
 try {
-  if (!empty(getenv('REDIS_SLAVEOF_IP'))) {
-    $redis->connect(getenv('REDIS_SLAVEOF_IP'), getenv('REDIS_SLAVEOF_PORT'));
-  }
-  else {
-    $redis->connect('redis-mailcow', 6379);
-  }
+  $redis->connect($redis_host, $redis_port);
   $redis->auth(getenv("REDISPASS"));
 }
 catch (Exception $e) {
@@ -87,7 +76,7 @@ exit;
 // $mins -= $hrs * 60;
 // $offset = sprintf('%+d:%02d', $hrs*$sgn, $mins);
 
-$dsn = $database_type . ":unix_socket=" . $database_sock . ";dbname=" . $database_name;
+$dsn = $database_type . ":" . $database_server . ";dbname=" . $database_name;
 $opt = [
   PDO::ATTR_ERRMODE            => PDO::ERRMODE_EXCEPTION,
   PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,

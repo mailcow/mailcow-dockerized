@@ -1,12 +1,8 @@
 <?php
+require_once $_SERVER['DOCUMENT_ROOT'] . '/inc/vars.inc.php';
 $redis = new Redis();
 try {
-  if (!empty(getenv('REDIS_SLAVEOF_IP'))) {
-    $redis->connect(getenv('REDIS_SLAVEOF_IP'), getenv('REDIS_SLAVEOF_PORT'));
-  }
-  else {
-    $redis->connect('redis-mailcow', 6379);
-  }
+  $redis->connect($redis_host, $redis_port);
   $redis->auth(getenv("REDISPASS"));
 }
 catch (Exception $e) {

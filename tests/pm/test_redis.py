@@ -7,12 +7,12 @@ from mailcow_pm.Redis import address, connect
 class RedisTest(unittest.TestCase):
   def test_address(self):
     self.assertEqual(address({}), ('redis-mailcow', 6379))
-    self.assertEqual(address({'REDIS_SLAVEOF_IP': '', 'REDIS_SLAVEOF_PORT': ''}), ('redis-mailcow', 6379))
-    self.assertEqual(address({'REDIS_SLAVEOF_IP': '10.0.0.5', 'REDIS_SLAVEOF_PORT': '6380'}), ('10.0.0.5', 6380))
+    self.assertEqual(address({'REDIS_HOST': '', 'REDIS_PORT': ''}), ('redis-mailcow', 6379))
+    self.assertEqual(address({'REDIS_HOST': '10.0.0.5', 'REDIS_PORT': '6380'}), ('10.0.0.5', 6380))
 
   def test_client_gets_the_access_data_of_the_container(self):
     with mock.patch('mailcow_pm.Redis.redis.Redis') as client:
-      connect({'REDISPASS': 'secret', 'REDIS_SLAVEOF_IP': '10.0.0.5', 'REDIS_SLAVEOF_PORT': '6380'}, timeout=3)
+      connect({'REDISPASS': 'secret', 'REDIS_HOST': '10.0.0.5', 'REDIS_PORT': '6380'}, timeout=3)
       connect({'REDISPASS': ''})
     first, second = (call.kwargs for call in client.call_args_list)
     self.assertEqual((first['host'], first['port'], first['password']), ('10.0.0.5', 6380, 'secret'))

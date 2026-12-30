@@ -10,7 +10,9 @@
         <form class="form-horizontal" role="form" data-id="add_mailbox_group" autocapitalize="none" autocorrect="off">
           <input type="hidden" value="0" name="active">
           <input type="hidden" value="0" name="sender_allowed">
+          {% if not skip_sogo %}
           <input type="hidden" value="0" name="sogo_visible">
+          {% endif %}
           <input type="hidden" value="0" name="internal">
           <div class="row mb-2">
             <label class="control-label col-sm-2 text-sm-end" for="add_group_domain">{{ lang.groups.domain }}</label>

@@ -15,12 +15,7 @@ $autodiscover_config = array_merge($default_autodiscover_config, $autodiscover_c
 // Redis
 $redis = new Redis();
 try {
-  if (!empty(getenv('REDIS_SLAVEOF_IP'))) {
-    $redis->connect(getenv('REDIS_SLAVEOF_IP'), getenv('REDIS_SLAVEOF_PORT'));
-  }
-  else {
-    $redis->connect('redis-mailcow', 6379);
-  }
+  $redis->connect($redis_host, $redis_port);
   $redis->auth(getenv("REDISPASS"));
 }
 catch (Exception $e) {
@@ -63,12 +58,12 @@ if (strpos($data, 'autodiscover/outlook/responseschema') !== false && $autodisco
   }
 }
 
-if (getenv('SKIP_SOGO') == "y") {
+if (!service_enabled('sogo')) {
   $autodiscover_config['autodiscoverType'] = 'imap';
 }
 
 //$dsn = $database_type . ":host=" . $database_host . ";dbname=" . $database_name;
-$dsn = $database_type . ":unix_socket=" . $database_sock . ";dbname=" . $database_name;
+$dsn = $database_type . ":" . $database_server . ";dbname=" . $database_name;
 $opt = [
   PDO::ATTR_ERRMODE            => PDO::ERRMODE_EXCEPTION,
   PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
@@ -280,7 +275,7 @@ if ($autodiscover_config['autodiscoverType'] == 'imap') {
         <SMTPLast>off</SMTPLast>
       </Protocol>
     <?php
-    if (getenv('SKIP_SOGO') != "y") {
+    if (service_enabled('sogo')) {
     ?>
       <Protocol>
         <Type>CalDAV</Type>

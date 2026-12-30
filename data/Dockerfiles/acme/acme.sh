@@ -4,12 +4,11 @@
 set -o pipefail
 exec 5>&1
 
-# Do not attempt to write to slave
-if [[ ! -z ${REDIS_SLAVEOF_IP} ]]; then
-  export REDIS_CMDLINE="redis-cli -h ${REDIS_SLAVEOF_IP} -p ${REDIS_SLAVEOF_PORT} -a ${REDISPASS} --no-auth-warning"
-else
-  export REDIS_CMDLINE="redis-cli -h redis -p 6379 -a ${REDISPASS} --no-auth-warning"
-fi
+# MariaDB: the socket of mysql-mailcow, or DB_HOST outside of the stack
+MYSQL_CONN="--socket=/var/run/mysqld/mysqld.sock"
+[[ -n "${DB_HOST}" ]] && MYSQL_CONN="--host=${DB_HOST} --port=${DB_PORT}"
+
+export REDIS_CMDLINE="redis-cli -h ${REDIS_HOST} -p ${REDIS_PORT:-6379} -a ${REDISPASS} --no-auth-warning"
 
 until [[ $(${REDIS_CMDLINE} PING) == "PONG" ]]; do
   echo "Waiting for Redis..."
@@ -58,12 +57,6 @@ fi
 
 if [[ "${ACME_DNS_CHALLENGE}" =~ ^([yY][eE][sS]|[yY])+$ ]]; then
   ACME_DNS_CHALLENGE=y
-fi
-
-if [[ "${SKIP_LETS_ENCRYPT}" =~ ^([yY][eE][sS]|[yY])+$ ]]; then
-  ${REDIS_CMDLINE} DEL ACME_TLSA > /dev/null
-  log_f "SKIP_LETS_ENCRYPT=y, skipping Let's Encrypt..."
-  exit 4
 fi
 
 log_f "Waiting for Docker API..."
@@ -137,7 +130,7 @@ chmod 600 ${ACME_BASE}/key.pem
 ACME_KEY_TYPE=$(acme_key_type)
 
 log_f "Waiting for database..."
-while ! /usr/bin/mariadb-admin status --ssl=false --socket=/var/run/mysqld/mysqld.sock -u${DBUSER} -p${DBPASS} --silent > /dev/null; do
+while ! /usr/bin/mariadb-admin status --ssl=false ${MYSQL_CONN} -u${DBUSER} -p${DBPASS} --silent > /dev/null; do
   sleep 2
 done
 log_f "Database OK"
@@ -158,7 +151,7 @@ log_f "Resolver OK"
 log_f "Waiting for domain table..."
 while [[ -z ${DOMAIN_TABLE} ]]; do
   curl --silent http://nginx.${COMPOSE_PROJECT_NAME}_mailcow-network/ >/dev/null 2>&1
-  DOMAIN_TABLE=$(mariadb --skip-ssl --socket=/var/run/mysqld/mysqld.sock -u ${DBUSER} -p${DBPASS} ${DBNAME} -e "SHOW TABLES LIKE 'domain'" -Bs)
+  DOMAIN_TABLE=$(mariadb --skip-ssl ${MYSQL_CONN} -u ${DBUSER} -p${DBPASS} ${DBNAME} -e "SHOW TABLES LIKE 'domain'" -Bs)
   [[ -z ${DOMAIN_TABLE} ]] && sleep 10
 done
 log_f "OK" no_date
@@ -267,7 +260,7 @@ obtain_certificate(){
 
   #########################################
   # IP and webroot challenge verification #
-  SQL_DOMAINS=$(mariadb --skip-ssl --socket=/var/run/mysqld/mysqld.sock -u ${DBUSER} -p${DBPASS} ${DBNAME} -e "SELECT domain FROM domain WHERE backupmx=0 and active=1" -Bs)
+  SQL_DOMAINS=$(mariadb --skip-ssl ${MYSQL_CONN} -u ${DBUSER} -p${DBPASS} ${DBNAME} -e "SELECT domain FROM domain WHERE backupmx=0 and active=1" -Bs)
   if [[ ! $? -eq 0 ]]; then
     log_f "Failed to read SQL domains, retrying in 1 minute..."
     exit 2
@@ -285,7 +278,7 @@ obtain_certificate(){
   unset MTA_STS_ACTIVE_DOMAINS
   declare -A MTA_STS_ACTIVE_DOMAINS
   if [[ ${AUTODISCOVER_SAN} == "y" ]]; then
-    SQL_MTA_STS_DOMAINS=$(mariadb --skip-ssl --socket=/var/run/mysqld/mysqld.sock -u ${DBUSER} -p${DBPASS} ${DBNAME} -e "SELECT domain FROM mta_sts WHERE active = 1" -Bs)
+    SQL_MTA_STS_DOMAINS=$(mariadb --skip-ssl ${MYSQL_CONN} -u ${DBUSER} -p${DBPASS} ${DBNAME} -e "SELECT domain FROM mta_sts WHERE active = 1" -Bs)
     if [[ $? -eq 0 ]]; then
       while read mta_sts_domain; do
         if [[ -z "${mta_sts_domain}" ]]; then
@@ -327,7 +320,7 @@ obtain_certificate(){
 
   # Fetch alias domains where target domain has MTA-STS enabled
   if [[ ${AUTODISCOVER_SAN} == "y" ]]; then
-    SQL_ALIAS_DOMAINS=$(mariadb --skip-ssl --socket=/var/run/mysqld/mysqld.sock -u ${DBUSER} -p${DBPASS} ${DBNAME} -e "SELECT ad.alias_domain FROM alias_domain ad INNER JOIN mta_sts m ON ad.target_domain = m.domain WHERE ad.active = 1 AND m.active = 1" -Bs)
+    SQL_ALIAS_DOMAINS=$(mariadb --skip-ssl ${MYSQL_CONN} -u ${DBUSER} -p${DBPASS} ${DBNAME} -e "SELECT ad.alias_domain FROM alias_domain ad INNER JOIN mta_sts m ON ad.target_domain = m.domain WHERE ad.active = 1 AND m.active = 1" -Bs)
     if [[ $? -eq 0 ]]; then
       while read alias_domain; do
         if [[ -z "${alias_domain}" ]]; then
@@ -444,7 +437,7 @@ obtain_certificate(){
 
   if [[ -z ${VALIDATED_CERTIFICATES[*]} ]]; then
     log_f "Cannot validate any hostnames, skipping Let's Encrypt for 1 hour."
-    log_f "Use SKIP_LETS_ENCRYPT=y in mailcow.conf to skip it permanently."
+    log_f "Remove acme from COMPOSE_PROFILES in mailcow.conf to skip it permanently."
     ${REDIS_CMDLINE} SET ACME_FAIL_TIME "$(date +%s)"
     exit 3
   fi

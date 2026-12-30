@@ -1821,7 +1821,6 @@
         "settings_error": "Kontejner acme ne more prebrati nastavitev:",
         "eab_kid": "ID ključa EAB",
         "ca_cert_in_use": "Zaupanja vreden",
-        "skip_info": "<code>SKIP_LETS_ENCRYPT=y</code> je nastavljen v mailcow.conf: vsebnik acme ne zahteva nobenih potrdil.",
         "last_run": "Zadnje preverjanje",
         "no_automatic_run": "brez",
         "dns_credentials": "Podatki za dostop",

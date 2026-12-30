@@ -55,6 +55,10 @@ if ($is_internal_auth && $service != 'NONE' && isset($_SERVER['PHP_AUTH_USER']))
 elseif (isset($_GET['login'])) {
   // load prerequisites only when required
   require_once $_SERVER['DOCUMENT_ROOT'] . '/inc/prerequisites.inc.php';
+  if (!service_enabled('sogo')) {
+    header("Location: /");
+    exit;
+  }
   // check if dual_login is active
   $is_dual = (!empty($_SESSION["dual-login"]["username"])) ? true : false;
   // check permissions (if dual_login is active, deny sso when acl is not given)

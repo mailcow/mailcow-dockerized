@@ -1,7 +1,16 @@
 #!/bin/bash
 
+# MariaDB: the socket of mysql-mailcow, or DB_HOST outside of the stack
+MYSQL_CONN="--socket=/var/run/mysqld/mysqld.sock"
+SOGO_DB_SERVER="%2Fvar%2Frun%2Fmysqld%2Fmysqld.sock"
+if [[ -n "${DB_HOST}" ]]; then
+  MYSQL_CONN="--host=${DB_HOST} --port=${DB_PORT}"
+  # IPv6 addresses need brackets in front of a port
+  SOGO_DB_SERVER="${DB_HOST/*:*/[${DB_HOST}]}:${DB_PORT}"
+fi
+
 # Wait for MySQL to warm-up
-while ! mariadb-admin status --ssl=false --socket=/var/run/mysqld/mysqld.sock -u${DBUSER} -p${DBPASS} --silent; do
+while ! mariadb-admin status --ssl=false ${MYSQL_CONN} -u${DBUSER} -p${DBPASS} --silent; do
   echo "Waiting for database to come up..."
   sleep 2
 done
@@ -14,17 +23,15 @@ do
 done
 
 # Wait for updated schema (DB_VERSION from docker-compose.yml)
-DBV_NOW=$(mariadb --skip-ssl --socket=/var/run/mysqld/mysqld.sock -u ${DBUSER} -p${DBPASS} ${DBNAME} -e "SELECT version FROM versions WHERE application = 'db_schema';" -BN)
+DBV_NOW=$(mariadb --skip-ssl ${MYSQL_CONN} -u ${DBUSER} -p${DBPASS} ${DBNAME} -e "SELECT version FROM versions WHERE application = 'db_schema';" -BN)
 while [[ "${DBV_NOW}" != "${DB_VERSION}" ]]; do
   echo "Waiting for schema update..."
-  DBV_NOW=$(mariadb --skip-ssl --socket=/var/run/mysqld/mysqld.sock -u ${DBUSER} -p${DBPASS} ${DBNAME} -e "SELECT version FROM versions WHERE application = 'db_schema';" -BN)
+  DBV_NOW=$(mariadb --skip-ssl ${MYSQL_CONN} -u ${DBUSER} -p${DBPASS} ${DBNAME} -e "SELECT version FROM versions WHERE application = 'db_schema';" -BN)
   sleep 5
 done
 echo "DB schema is ${DBV_NOW}"
 
-if [[ "${MASTER}" =~ ^([yY][eE][sS]|[yY])+$ ]]; then
-  mariadb --skip-ssl --socket=/var/run/mysqld/mysqld.sock -u ${DBUSER} -p${DBPASS} ${DBNAME} -e "DROP TRIGGER IF EXISTS sogo_update_password"
-fi
+mariadb --skip-ssl ${MYSQL_CONN} -u ${DBUSER} -p${DBPASS} ${DBNAME} -e "DROP TRIGGER IF EXISTS sogo_update_password"
 
 # cat /dev/urandom seems to hang here occasionally and is not recommended anyway, better use openssl
 RAND_PASS=$(openssl rand -base64 16 | tr -dc _A-Z-a-z-0-9)
@@ -39,7 +46,7 @@ cat <<EOF > "${SOGOD_PLIST_TMP}"
 <plist version="0.9">
 <dict>
     <key>OCSAclURL</key>
-    <string>mysql://${DBUSER}:${DBPASS}@%2Fvar%2Frun%2Fmysqld%2Fmysqld.sock/${DBNAME}/sogo_acl</string>
+    <string>mysql://${DBUSER}:${DBPASS}@${SOGO_DB_SERVER}/${DBNAME}/sogo_acl</string>
     <key>SOGoIMAPServer</key>
     <string>imap://${IPV4_NETWORK}.250:143/?TLS=YES&amp;tlsVerifyMode=none</string>
     <key>SOGoSieveServer</key>
@@ -51,21 +58,30 @@ cat <<EOF > "${SOGOD_PLIST_TMP}"
     <key>SOGoEncryptionKey</key>
     <string>${RAND_PASS}</string>
     <key>OCSAdminURL</key>
-    <string>mysql://${DBUSER}:${DBPASS}@%2Fvar%2Frun%2Fmysqld%2Fmysqld.sock/${DBNAME}/sogo_admin</string>
+    <string>mysql://${DBUSER}:${DBPASS}@${SOGO_DB_SERVER}/${DBNAME}/sogo_admin</string>
     <key>OCSCacheFolderURL</key>
-    <string>mysql://${DBUSER}:${DBPASS}@%2Fvar%2Frun%2Fmysqld%2Fmysqld.sock/${DBNAME}/sogo_cache_folder</string>
+    <string>mysql://${DBUSER}:${DBPASS}@${SOGO_DB_SERVER}/${DBNAME}/sogo_cache_folder</string>
     <key>OCSEMailAlarmsFolderURL</key>
-    <string>mysql://${DBUSER}:${DBPASS}@%2Fvar%2Frun%2Fmysqld%2Fmysqld.sock/${DBNAME}/sogo_alarms_folder</string>
+    <string>mysql://${DBUSER}:${DBPASS}@${SOGO_DB_SERVER}/${DBNAME}/sogo_alarms_folder</string>
     <key>OCSFolderInfoURL</key>
-    <string>mysql://${DBUSER}:${DBPASS}@%2Fvar%2Frun%2Fmysqld%2Fmysqld.sock/${DBNAME}/sogo_folder_info</string>
+    <string>mysql://${DBUSER}:${DBPASS}@${SOGO_DB_SERVER}/${DBNAME}/sogo_folder_info</string>
     <key>OCSSessionsFolderURL</key>
-    <string>mysql://${DBUSER}:${DBPASS}@%2Fvar%2Frun%2Fmysqld%2Fmysqld.sock/${DBNAME}/sogo_sessions_folder</string>
+    <string>mysql://${DBUSER}:${DBPASS}@${SOGO_DB_SERVER}/${DBNAME}/sogo_sessions_folder</string>
     <key>OCSStoreURL</key>
-    <string>mysql://${DBUSER}:${DBPASS}@%2Fvar%2Frun%2Fmysqld%2Fmysqld.sock/${DBNAME}/sogo_store</string>
+    <string>mysql://${DBUSER}:${DBPASS}@${SOGO_DB_SERVER}/${DBNAME}/sogo_store</string>
     <key>SOGoProfileURL</key>
-    <string>mysql://${DBUSER}:${DBPASS}@%2Fvar%2Frun%2Fmysqld%2Fmysqld.sock/${DBNAME}/sogo_user_profile</string>
+    <string>mysql://${DBUSER}:${DBPASS}@${SOGO_DB_SERVER}/${DBNAME}/sogo_user_profile</string>
     <key>SOGoTimeZone</key>
     <string>${TZ}</string>
+EOF
+
+# memcached outside of the stack
+if [[ -n "${MEMCACHED_HOST}" ]]; then
+  echo "    <key>SOGoMemcachedHost</key>
+    <string>${MEMCACHED_HOST/*:*/[${MEMCACHED_HOST}]}:${MEMCACHED_PORT}</string>" >> "${SOGOD_PLIST_TMP}"
+fi
+
+cat <<EOF >> "${SOGOD_PLIST_TMP}"
     <key>domains</key>
     <dict>
 EOF
@@ -109,14 +125,14 @@ while read -r line gal
                     <key>prependPasswordScheme</key>
                     <string>YES</string>
                     <key>viewURL</key>
-                    <string>mysql://${DBUSER}:${DBPASS}@%2Fvar%2Frun%2Fmysqld%2Fmysqld.sock/${DBNAME}/_sogo_static_view</string>
+                    <string>mysql://${DBUSER}:${DBPASS}@${SOGO_DB_SERVER}/${DBNAME}/_sogo_static_view</string>
                 </dict>" >> "${SOGOD_PLIST_TMP}"
   # Generate alternative LDAP authentication dict, when SQL authentication fails
   # This will nevertheless read attributes from LDAP
   /etc/sogo/plist_ldap.sh "${line}" "${gal}" >> "${SOGOD_PLIST_TMP}"
   echo "            </array>
         </dict>" >> "${SOGOD_PLIST_TMP}"
-done < <(mariadb --skip-ssl --socket=/var/run/mysqld/mysqld.sock -u ${DBUSER} -p${DBPASS} ${DBNAME} -e "SELECT domain, CASE gal WHEN '1' THEN 'YES' ELSE 'NO' END AS gal FROM domain;" -B -N)
+done < <(mariadb --skip-ssl ${MYSQL_CONN} -u ${DBUSER} -p${DBPASS} ${DBNAME} -e "SELECT domain, CASE gal WHEN '1' THEN 'YES' ELSE 'NO' END AS gal FROM domain;" -B -N)
 
 # Generate footer
 echo '    </dict>

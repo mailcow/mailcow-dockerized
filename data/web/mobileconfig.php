@@ -36,7 +36,7 @@ catch(PDOException $e) {
   $displayname = $email;
 }
 
-if (isset($_GET['only_email'])) {
+if (isset($_GET['only_email']) || !service_enabled('sogo')) {
   $onlyEmailAccount = true;
   $description = 'IMAP';
 } else {

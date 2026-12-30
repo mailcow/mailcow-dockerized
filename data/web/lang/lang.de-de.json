@@ -37,7 +37,7 @@
         "title": "ACME",
         "unreachable": "Der acme-Container ist nicht erreichbar oder kennt diese Einstellungen noch nicht. Gespeicherte Werte gelten, sobald er wieder läuft.",
         "settings_error": "Der acme-Container kann die Einstellungen nicht lesen:",
-        "skip_info": "In mailcow.conf ist <code>SKIP_LETS_ENCRYPT=y</code> gesetzt: Der acme-Container fordert keine Zertifikate an.",
+        "skip_info": "Das Profil <code>acme</code> fehlt in <code>COMPOSE_PROFILES</code> in mailcow.conf: Der acme-Container läuft nicht, und mailcow fordert keine Zertifikate an.",
         "certificates": "Zertifikate",
         "no_certificates": "Noch keine Zertifikate.",
         "expires_in": "noch %d Tage",

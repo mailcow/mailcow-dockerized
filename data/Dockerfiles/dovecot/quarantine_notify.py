@@ -32,7 +32,7 @@ try:
 
   while True:
     try:
-      r = redis.StrictRedis(host='redis', decode_responses=True, port=6379, db=0, password=os.environ['REDISPASS'])
+      r = redis.StrictRedis(host=os.environ['REDIS_HOST'], decode_responses=True, port=int(os.environ['REDIS_PORT'] or 6379), db=0, password=os.environ['REDISPASS'])
       r.ping()
     except Exception as ex:
       print('%s - trying again...'  % (ex))
@@ -50,7 +50,8 @@ try:
   def query_mysql(query, params = None, headers = True, update = False):
     while True:
       try:
-        cnx = MySQLdb.connect(user=os.environ.get('DBUSER'), password=os.environ.get('DBPASS'), database=os.environ.get('DBNAME'), charset="utf8mb4", collation="utf8mb4_general_ci")
+        server = {'host': os.environ['DB_HOST'], 'port': int(os.environ['DB_PORT'])} if os.environ.get('DB_HOST') else {}
+        cnx = MySQLdb.connect(user=os.environ.get('DBUSER'), password=os.environ.get('DBPASS'), database=os.environ.get('DBNAME'), charset="utf8mb4", collation="utf8mb4_general_ci", **server)
       except Exception as ex:
         print('%s - trying again...'  % (ex))
         time.sleep(3)

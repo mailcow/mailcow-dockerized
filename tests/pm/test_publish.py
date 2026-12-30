@@ -90,7 +90,7 @@ class PublishTest(unittest.TestCase):
         json.dump({'service': 'demo', 'settings': {'DEMO_VALUE': 'text'}}, f)
       cli = [sys.executable, os.path.join(REPO, 'data', 'Dockerfiles', 'pm', 'mailcow-pm'), 'publish', '--manifest', path]
       started = time.monotonic()
-      result = subprocess.run(cli, env=dict(self.env, REDIS_SLAVEOF_IP='127.0.0.1', REDIS_SLAVEOF_PORT=str(port)),
+      result = subprocess.run(cli, env=dict(self.env, REDIS_HOST='127.0.0.1', REDIS_PORT=str(port)),
                               capture_output=True, text=True, timeout=30)
     self.assertEqual((result.returncode, result.stdout), (REDIS_FAILED, ''))
     self.assertIn('mailcow-pm: cannot publish the description to Redis: ConnectionError', result.stderr)

@@ -85,8 +85,10 @@ location ^~ /.well-known/mta-sts.txt {
     fastcgi_param PATH_INFO $fastcgi_path_info;
 }
 
+{% if SOGO_ENABLED %}
 rewrite ^/.well-known/caldav$ /SOGo/dav/ permanent;
 rewrite ^/.well-known/carddav$ /SOGo/dav/ permanent;
+{% endif %}
 rewrite ^/.well-known/change-password$ /?change_password redirect;
 
 
@@ -171,7 +173,7 @@ location /rspamd/ {
 }
 {% endif %}
 
-{% if not SKIP_SOGO %}
+{% if SOGO_ENABLED %}
 location ^~ /principals {
     return 301 /SOGo/dav;
 }

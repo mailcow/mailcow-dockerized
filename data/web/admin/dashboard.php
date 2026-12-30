@@ -6,8 +6,8 @@ protect_route(['admin']);
 
 require_once $_SERVER['DOCUMENT_ROOT'] . '/inc/header.inc.php';
 $_SESSION['return_to'] = $_SERVER['REQUEST_URI'];
-$clamd_status = (preg_match("/^([yY][eE][sS]|[yY])+$/", $_ENV["SKIP_CLAMD"])) ? false : true;
-$olefy_status = (preg_match("/^([yY][eE][sS]|[yY])+$/", $_ENV["SKIP_OLEFY"])) ? false : true;
+$clamd_status = service_enabled('clamd');
+$olefy_status = service_enabled('olefy');
 
 
 if (!isset($_SESSION['gal']) && $license_cache = $redis->Get('LICENSE_STATUS_CACHE')) {
@@ -24,6 +24,8 @@ $vmail_df = explode(',', (string)json_decode(docker('post', 'dovecot-mailcow', '
 $containers_info = (array) docker('info');
 if ($clamd_status === false) unset($containers_info['clamd-mailcow']);
 if ($olefy_status === false) unset($containers_info['olefy-mailcow']);
+if (!service_enabled('sogo')) unset($containers_info['sogo-mailcow'], $containers_info['memcached-mailcow']);
+if (!service_enabled('acme')) unset($containers_info['acme-mailcow']);
 ksort($containers_info);
 $containers = array();
 foreach ($containers_info as $container => $container_info) {

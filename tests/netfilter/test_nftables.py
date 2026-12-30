@@ -152,26 +152,18 @@ class KernelTest(unittest.TestCase):
   def test_isolation_rules(self):
     self.tables.ban(['203.0.113.1'])
     for _ in range(2):
-      self.assertTrue(self.tables.create_mailcow_isolation_rule('br-mailcow', [3306, 6379], '192.0.2.10'))
+      self.assertTrue(self.tables.create_mailcow_isolation_rule('br-mailcow', [3306, 6379]))
     rules = self.rules('ip', 'MAILCOW')
-    self.assertEqual([rule.get('comment') for rule in rules],
-                     ['mailcow isolation allow', 'mailcow isolation allow', 'mailcow isolation', 'mailcow isolation', None])
+    self.assertEqual([rule.get('comment') for rule in rules], ['mailcow isolation', 'mailcow isolation', None])
     self.assertEqual(self.bans(), ['203.0.113.1/32'])
-    # the ban is not lifted by unbanning the network of the replica
-    self.tables.unban(['192.0.2.10'])
-    self.assertEqual(len(self.rules('ip', 'MAILCOW')), 5)
-
-  def test_isolation_with_invalid_replica_keeps_the_drop_rules(self):
-    self.assertFalse(self.tables.create_mailcow_isolation_rule('br-mailcow', [3306], '2001:db8::1'))
-    self.assertEqual([rule.get('comment') for rule in self.rules('ip', 'MAILCOW')], ['mailcow isolation'])
 
   @unittest.skipUnless(shutil.which('iptables-nft-save') or shutil.which('iptables-save'), 'needs iptables-save')
   def test_isolation_rules_survive_iptables_save(self):
-    self.tables.create_mailcow_isolation_rule('br-mailcow', [3306, 6379], '192.0.2.10')
+    self.tables.create_mailcow_isolation_rule('br-mailcow', [3306, 6379])
     binary = shutil.which('iptables-nft-save') or shutil.which('iptables-save')
     saved = subprocess.run([binary, '-t', 'filter'], capture_output=True, text=True, check=True).stdout
     lines = [line for line in saved.splitlines() if line.startswith('-A MAILCOW')]
-    self.assertEqual(len(lines), 4)
+    self.assertEqual(len(lines), 2)
     for line in lines:
       self.assertRegex(line, r'--dport (3306|6379)')
 
