@@ -77,6 +77,7 @@ fi
 
 source _modules/scripts/core.sh
 source _modules/scripts/ipv6_controller.sh
+source _modules/scripts/config_template.sh
 source _modules/scripts/new_options.sh
 source _modules/scripts/migrate_options.sh
 
@@ -211,6 +212,8 @@ done
 [[ ! -f mailcow.conf ]] && { echo -e "\e[31mmailcow.conf is missing! Is mailcow installed?\e[0m"; exit 1;}
 
 chmod 600 mailcow.conf
+# Only mailcow.conf counts, not the profiles of another project in this shell
+unset COMPOSE_PROFILES
 source mailcow.conf
 # docker-compose.yml may already need COMPOSE_PROFILES, migrate_config_options writes it to mailcow.conf later
 export COMPOSE_PROFILES="${COMPOSE_PROFILES-$(compose_profiles_from_skip)}"

@@ -205,7 +205,7 @@ _set_enable_ipv6() {
     if grep -q '^ENABLE_IPV6=' "$MAILCOW_CONF"; then
       sed -i "s/^ENABLE_IPV6=.*/ENABLE_IPV6=$1/" "$MAILCOW_CONF"
     else
-      echo "ENABLE_IPV6=$1" >> "$MAILCOW_CONF"
+      IPV6_BOOL=$1 add_option ENABLE_IPV6
     fi
   else
     export IPV6_BOOL=$1
