@@ -47,11 +47,12 @@ Updates are posted in the advisory.
 
 ## Supported versions
 
-Security fixes are provided for the latest release series only. A release series consists of the latest monthly release (e.g. `2026-12`) and all of its revisions (`2026-12a`, `2026-12b` and so on). Fixes are not backported to older releases; update to receive them.
+Security fixes are provided for the latest release series only. A release series consists of the latest monthly release (e.g. `2026-12`) and all of its revisions (`2026-12a`, `2026-12b` and so on). Fixes are not backported to older releases; update to receive them. The only exception is the `legacy` branch: it stays on `2026-12c` and receives security fixes until 2027-07-31 (`./update.sh --legacy`).
 
 | Version | Supported |
 | --- | --- |
 | Latest release series | ✅ |
+| `legacy` branch (`2026-12c`) | ✅ until 2027-07-31 |
 | Older releases | ❌ |
 | `staging` and `nightly` branches | ✅ fixed in the next release |
 

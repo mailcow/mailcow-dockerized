@@ -40,26 +40,30 @@ function github_get($url) {
   return is_array($json) ? $json : false;
 }
 
-$latest  = github_get("https://api.github.com/repos/{$owner}/{$repo}/releases/latest");
-$release = github_get("https://api.github.com/repos/{$owner}/{$repo}/releases/tags/{$current}");
+if ($GLOBALS['MAILCOW_BRANCH'] === 'legacy') {
+  // The legacy branch has no releases, every new commit is an update
+  $range   = $GLOBALS['MAILCOW_GIT_COMMIT'] . '...legacy';
+  $compare = github_get("https://api.github.com/repos/{$owner}/{$repo}/compare/{$range}");
+  $checked = isset($compare['ahead_by']);
+  $update  = $checked && $compare['ahead_by'] > 0;
+  $details = array('latest_tag' => 'legacy', 'url' => $GLOBALS['MAILCOW_GIT_URL'] . '/compare/' . $range);
+} else {
+  $latest  = github_get("https://api.github.com/repos/{$owner}/{$repo}/releases/latest");
+  $release = github_get("https://api.github.com/repos/{$owner}/{$repo}/releases/tags/{$current}");
+  $checked = !empty($latest['tag_name']) && !empty($latest['created_at']) && !empty($release['created_at']);
+  $update  = $checked && strtotime($latest['created_at']) > strtotime($release['created_at']);
+  $details = $checked ? array('latest_tag' => $latest['tag_name']) : array();
+}
 
 // Any failure (rate limit, offline, unexpected payload) -> honest error, cached briefly
-if ($latest === false || $release === false ||
-    empty($latest['tag_name']) || empty($latest['created_at']) || empty($release['created_at'])) {
+if (!$checked) {
   $result = json_encode(array('status' => 'error', 'message' => 'could not reach GitHub API'));
   $redis->setex($cache_key, 300, $result);
   echo $result;
   exit;
 }
 
-$date_latest  = strtotime($latest['created_at']);
-$date_current = strtotime($release['created_at']);
-
-if ($date_latest <= $date_current) {
-  $result = json_encode(array('status' => 'no_update'));
-} else {
-  $result = json_encode(array('status' => 'update_available', 'latest_tag' => $latest['tag_name']));
-}
+$result = json_encode($update ? array('status' => 'update_available') + $details : array('status' => 'no_update'));
 
 // Cache the positive result for an hour
 $redis->setex($cache_key, 3600, $result);
