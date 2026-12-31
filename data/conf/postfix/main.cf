@@ -129,6 +129,9 @@ smtpd_tls_protocols = >=TLSv1.2
 smtpd_tls_security_level = may
 tls_preempt_cipherlist = yes
 tls_ssl_options = NO_COMPRESSION, NO_RENEGOTIATION
+# Default of Postfix 3.11 with OpenSSL 3.5: hybrid X25519MLKEM768 first
+tls_eecdh_auto_curves = ?X25519MLKEM768:DEFAULT
+tls_ffdhe_auto_groups =
 virtual_alias_maps = proxy:mysql:/opt/postfix/conf/sql/mysql_virtual_alias_maps.cf,
   proxy:mysql:/opt/postfix/conf/sql/mysql_virtual_resource_maps.cf,
   proxy:mysql:/opt/postfix/conf/sql/mysql_virtual_spamalias_maps.cf,

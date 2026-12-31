@@ -4,7 +4,7 @@ x-db-version: &db_version DB_VERSION=16122026_1940
 services:
 
     unbound-mailcow:
-      image: ghcr.io/mailcow/unbound:1.26.3-1
+      image: ghcr.io/mailcow/unbound:1.26.3-2
       environment:
         - TZ=${TZ}
         - SKIP_UNBOUND_HEALTHCHECK=${SKIP_UNBOUND_HEALTHCHECK:-n}
@@ -68,7 +68,7 @@ services:
             - redis
 
     clamd-mailcow:
-      image: ghcr.io/mailcow/clamd:1.4.7-1
+      image: ghcr.io/mailcow/clamd:1.4.7-2
       restart: always
       depends_on:
         unbound-mailcow:
@@ -87,7 +87,7 @@ services:
             - clamd
 
     rspamd-mailcow:
-      image: ghcr.io/mailcow/rspamd:4.3.2-1
+      image: ghcr.io/mailcow/rspamd:4.3.2-2
       stop_grace_period: 30s
       depends_on:
         - dovecot-mailcow
@@ -120,7 +120,7 @@ services:
             - rspamd
 
     php-fpm-mailcow:
-      image: ghcr.io/mailcow/phpfpm:8.5.14-2
+      image: ghcr.io/mailcow/phpfpm:8.5.14-3
       command: "php-fpm -d date.timezone=${TZ} -d expose_php=0"
       depends_on:
         - redis-mailcow
@@ -192,13 +192,13 @@ services:
       restart: always
       labels:
         ofelia.enabled: "true"
-        ofelia.job-exec.phpfpm_identity_sync.schedule: "0 * * * * *"
+        ofelia.job-exec.phpfpm_identity_sync.schedule: "4 * * * * *"
         ofelia.job-exec.phpfpm_identity_sync.no-overlap: "true"
         ofelia.job-exec.phpfpm_identity_sync.command: "/bin/bash -c \"[[ $${MASTER} == y ]] && php /crons/identity-sync.php || exit 0\""
-        ofelia.job-exec.phpfpm_group_grants.schedule: "0 * * * * *"
+        ofelia.job-exec.phpfpm_group_grants.schedule: "8 * * * * *"
         ofelia.job-exec.phpfpm_group_grants.no-overlap: "true"
         ofelia.job-exec.phpfpm_group_grants.command: "/bin/bash -c \"[[ $${MASTER} == y ]] && php /crons/group-grants.php || exit 0\""
-        ofelia.job-exec.phpfpm_imapsync_oauth_refresh.schedule: "0 * * * * *"
+        ofelia.job-exec.phpfpm_imapsync_oauth_refresh.schedule: "16 * * * * *"
         ofelia.job-exec.phpfpm_imapsync_oauth_refresh.no-overlap: "true"
         ofelia.job-exec.phpfpm_imapsync_oauth_refresh.command: "/bin/bash -c \"[[ $${MASTER} == y ]] && php /crons/imapsync-oauth-refresh.php || exit 0\""
       networks:
@@ -207,7 +207,7 @@ services:
             - phpfpm
 
     sogo-mailcow:
-      image: ghcr.io/mailcow/sogo:5.12.14-2
+      image: ghcr.io/mailcow/sogo:5.12.15-1
       environment:
         - *db_version
         - DBNAME=${DBNAME}
@@ -244,13 +244,13 @@ services:
         - restic-restore-vol-1:/restore:ro
       labels:
         ofelia.enabled: "true"
-        ofelia.job-exec.sogo_sessions.schedule: "0 * * * * *"
+        ofelia.job-exec.sogo_sessions.schedule: "24 * * * * *"
         ofelia.job-exec.sogo_sessions.command: "/bin/bash -c \"[[ $${MASTER} == y ]] && /usr/local/bin/gosu sogo /usr/sbin/sogo-tool -v expire-sessions $${SOGO_EXPIRE_SESSION} || exit 0\""
         ofelia.job-exec.sogo_ealarms.schedule: "0 * * * * *"
         ofelia.job-exec.sogo_ealarms.command: "/bin/bash -c \"[[ $${MASTER} == y ]] && /usr/local/bin/gosu sogo /usr/sbin/sogo-ealarms-notify -p /etc/sogo/cron.creds || exit 0\""
-        ofelia.job-exec.sogo_eautoreply.schedule: "0 */5 * * * *"
+        ofelia.job-exec.sogo_eautoreply.schedule: "12 */5 * * * *"
         ofelia.job-exec.sogo_eautoreply.command: "/bin/bash -c \"[[ $${MASTER} == y ]] && /usr/local/bin/gosu sogo /usr/sbin/sogo-tool update-autoreply -p /etc/sogo/sieve.creds || exit 0\""
-        ofelia.job-exec.sogo_backup.schedule: "0 0 0 * * *"
+        ofelia.job-exec.sogo_backup.schedule: "32 0 0 * * *"
         ofelia.job-exec.sogo_backup.command: "/bin/bash -c \"[[ $${MASTER} == y ]] && /usr/local/bin/gosu sogo /usr/sbin/sogo-tool backup /sogo_backup ALL || exit 0\""
       restart: always
       networks:
@@ -321,7 +321,7 @@ services:
       tty: true
       labels:
         ofelia.enabled: "true"
-        ofelia.job-exec.dovecot_imapsync_runner.schedule: "0 * * * * *"
+        ofelia.job-exec.dovecot_imapsync_runner.schedule: "40 * * * * *"
         ofelia.job-exec.dovecot_imapsync_runner.no-overlap: "true"
         ofelia.job-exec.dovecot_imapsync_runner.command: "/bin/bash -c \"[[ $${MASTER} == y ]] && /usr/local/bin/gosu nobody /usr/local/bin/imapsync_runner.py || exit 0\""
         ofelia.job-exec.dovecot_retention.schedule: "0 30 3 * * *"
@@ -330,19 +330,19 @@ services:
         ofelia.job-exec.dovecot_restore_runner.schedule: "0 * * * * *"
         ofelia.job-exec.dovecot_restore_runner.no-overlap: "true"
         ofelia.job-exec.dovecot_restore_runner.command: "/bin/bash -c \"[[ $${MASTER} == y ]] && /usr/local/bin/gosu vmail /usr/local/bin/restore_runner.py || exit 0\""
-        ofelia.job-exec.dovecot_trim_logs.schedule: "0 * * * * *"
+        ofelia.job-exec.dovecot_trim_logs.schedule: "48 * * * * *"
         ofelia.job-exec.dovecot_trim_logs.command: "/bin/bash -c \"[[ $${MASTER} == y ]] && /usr/local/bin/gosu vmail /usr/local/bin/trim_logs.sh || exit 0\""
-        ofelia.job-exec.dovecot_quarantine.schedule: "0 */20 * * * *"
+        ofelia.job-exec.dovecot_quarantine.schedule: "20 */20 * * * *"
         ofelia.job-exec.dovecot_quarantine.command: "/bin/bash -c \"[[ $${MASTER} == y ]] && /usr/local/bin/gosu vmail /usr/local/bin/quarantine_notify.py || exit 0\""
-        ofelia.job-exec.dovecot_clean_q_aged.schedule: "0 0 0 * * *"
+        ofelia.job-exec.dovecot_clean_q_aged.schedule: "28 0 0 * * *"
         ofelia.job-exec.dovecot_clean_q_aged.command: "/bin/bash -c \"[[ $${MASTER} == y ]] && /usr/local/bin/gosu vmail /usr/local/bin/clean_q_aged.sh || exit 0\""
-        ofelia.job-exec.dovecot_maildir_gc.schedule: "0 */30 * * * *"
+        ofelia.job-exec.dovecot_maildir_gc.schedule: "36 */30 * * * *"
         ofelia.job-exec.dovecot_maildir_gc.command: "/bin/bash -c \"source /source_env.sh ; /usr/local/bin/gosu vmail /usr/local/bin/maildir_gc.sh\""
         ofelia.job-exec.dovecot_sarules.schedule: "@every 24h"
         ofelia.job-exec.dovecot_sarules.command: "/bin/bash -c \"/usr/local/bin/sa-rules.sh\""
-        ofelia.job-exec.dovecot_fts.schedule: "0 0 0 * * *"
+        ofelia.job-exec.dovecot_fts.schedule: "44 0 0 * * *"
         ofelia.job-exec.dovecot_fts.command: "/bin/bash -c \"/usr/local/bin/gosu vmail /usr/local/bin/optimize-fts.sh\""
-        ofelia.job-exec.dovecot_repl_health.schedule: "0 */5 * * * *"
+        ofelia.job-exec.dovecot_repl_health.schedule: "52 */5 * * * *"
         ofelia.job-exec.dovecot_repl_health.command: "/bin/bash -c \"/usr/local/bin/gosu vmail /usr/local/bin/repl_health.sh\""
       ulimits:
         nproc: 65535
@@ -400,7 +400,7 @@ services:
             - postfix
 
     postfix-tlspol-mailcow:
-      image: ghcr.io/mailcow/postfix-tlspol:1.14.5
+      image: ghcr.io/mailcow/postfix-tlspol:1.14.5-1
       depends_on:
         unbound-mailcow:
           condition: service_healthy
@@ -437,7 +437,7 @@ services:
         - php-fpm-mailcow
         - sogo-mailcow
         - rspamd-mailcow
-      image: ghcr.io/mailcow/nginx:1.30.9-1
+      image: ghcr.io/mailcow/nginx:1.30.9-2
       dns:
         - ${IPV4_NETWORK:-172.22.1}.254
       environment:
@@ -484,7 +484,7 @@ services:
           condition: service_started
         unbound-mailcow:
           condition: service_healthy
-      image: ghcr.io/mailcow/acme:2.01
+      image: ghcr.io/mailcow/acme:2.02
       dns:
         - ${IPV4_NETWORK:-172.22.1}.254
       environment:
@@ -528,7 +528,7 @@ services:
             - acme
 
     netfilter-mailcow:
-      image: ghcr.io/mailcow/netfilter:1.68
+      image: ghcr.io/mailcow/netfilter:1.69
       stop_grace_period: 30s
       restart: always
       privileged: true
@@ -548,7 +548,7 @@ services:
         - /lib/modules:/lib/modules:ro
 
     watchdog-mailcow:
-      image: ghcr.io/mailcow/watchdog:2.15
+      image: ghcr.io/mailcow/watchdog:2.16
       dns:
         - ${IPV4_NETWORK:-172.22.1}.254
       tmpfs:
@@ -645,7 +645,7 @@ services:
             - dockerapi
 
     olefy-mailcow:
-      image: ghcr.io/mailcow/olefy:1.16
+      image: ghcr.io/mailcow/olefy:1.17
       restart: always
       environment:
         - TZ=${TZ}
@@ -711,9 +711,14 @@ services:
             - restic
 
     ofelia-mailcow:
-      image: mcuadros/ofelia:latest
+      image: mcuadros/ofelia:0.3.23
       restart: always
-      command: daemon --docker -f label=com.docker.compose.project=${COMPOSE_PROJECT_NAME}
+      # Discover scheduled jobs even when a target container is stopped at startup.
+      command: >-
+        daemon --docker -f label=com.docker.compose.project=${COMPOSE_PROJECT_NAME}
+        -f label=com.docker.compose.oneoff=False
+        -f status=running -f status=exited -f status=created
+        -f status=restarting -f status=paused
       environment:
         - TZ=${TZ}
         - COMPOSE_PROJECT_NAME=${COMPOSE_PROJECT_NAME}

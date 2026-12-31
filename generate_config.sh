@@ -37,6 +37,7 @@ if [[ $docker_version -lt 24 ]]; then
   exit 1
 fi
 
+get_compose_type
 detect_bad_asn
 
 ### If generate_config.sh is started with --dev or -d it will not check out nightly or master branch and will keep on the current branch
@@ -120,20 +121,22 @@ if [ -z "${SKIP_CLAMD}" ]; then
 fi
 
 if [[ ${SKIP_BRANCH} != y ]]; then
-  echo "Which branch of mailcow do you want to use?"
-  echo ""
-  echo "Available Branches:"
-  echo "- master branch (stable updates) | default, recommended [1]"
-  echo "- nightly branch (unstable updates, testing) | not-production ready [2]"
-  echo "- legacy branch (supported until February 2026) | deprecated, security updates only [3]"
-  sleep 1
+  # A clone of the legacy branch stays on it, e.g. to move an existing mailcow to a new server
+  if [ -z "${MAILCOW_BRANCH}" ] && [ "$(git rev-parse --abbrev-ref HEAD)" == "legacy" ]; then
+    MAILCOW_BRANCH="legacy"
+    legacy_info
+  else
+    echo "Which branch of mailcow do you want to use?"
+    echo ""
+    echo "Available Branches:"
+    echo "- master branch (stable updates) | default, recommended [1]"
+    echo "- nightly branch (unstable updates, testing) | not-production ready [2]"
+    sleep 1
+  fi
 
   while [ -z "${MAILCOW_BRANCH}" ]; do
-    read -r -p  "Choose the Branch with it's number [1/2/3] " branch
+    read -r -p  "Choose the Branch with it's number [1/2] " branch
     case $branch in
-      [3])
-        MAILCOW_BRANCH="legacy"
-        ;;
       [2])
         MAILCOW_BRANCH="nightly"
         ;;
@@ -497,7 +500,7 @@ case ${git_branch} in
     mailcow_last_git_version=""
     ;;
   legacy)
-    mailcow_git_version=$(git rev-parse --short $(git rev-parse @{upstream}))
+    mailcow_git_version=$(git describe --tags --always origin/legacy)
     mailcow_last_git_version=""
     ;;
   *)

@@ -184,8 +184,24 @@ in_array() {
   return 1
 }
 
+# The legacy branch stays on this version and only receives security updates until the given date
+LEGACY_VERSION="2026-12c"
+LEGACY_SUPPORT_END="2027-07-31"
+
+legacy_supported() {
+  [[ ! "$(date +%F)" > "${LEGACY_SUPPORT_END}" ]]
+}
+
+legacy_info() {
+  if legacy_supported; then
+    echo -e "\e[33mThe legacy branch stays on mailcow ${LEGACY_VERSION} and only receives security updates until ${LEGACY_SUPPORT_END}.\e[0m"
+  else
+    echo -e "\e[31mThe support for the legacy branch (mailcow ${LEGACY_VERSION}) ended on ${LEGACY_SUPPORT_END}. It does not receive security updates anymore.\e[0m"
+  fi
+}
+
 detect_major_update() {
-  if [ ${BRANCH} == "master" ]; then
+  if [ ${BRANCH} == "master" ] || [ ${BRANCH} == "legacy" ]; then
     # Array with major versions
     # Add major versions here
     MAJOR_VERSIONS=(
@@ -202,11 +218,16 @@ detect_major_update() {
     if [[ -z "$current_version" ]]; then
       return 1
     fi
+    # The first legacy branch was mailcow 2025-02 and has a commit hash as version
+    if [[ "$current_version" != 20??-* ]] && grep -q 'MAILCOW_BRANCH="legacy"' "${SCRIPT_DIR}/data/web/inc/app_info.inc.php"; then
+      current_version="2025-02"
+    fi
     release_url="https://github.com/mailcow/mailcow-dockerized/releases/tag"
 
     updates_to_apply=()
 
     for version in "${MAJOR_VERSIONS[@]}"; do
+      [[ "${BRANCH}" == "legacy" && "$version" > "${LEGACY_VERSION}" ]] && continue
       if [[ "$current_version" < "$version" ]]; then
         updates_to_apply+=("$version")
       fi
@@ -217,6 +238,14 @@ detect_major_update() {
       for update in "${updates_to_apply[@]}"; do
         echo "$update - $release_url/$update"
       done
+
+      if [ ${BRANCH} == "legacy" ]; then
+        echo -e "\nThis update brings your mailcow from ${current_version} to ${LEGACY_VERSION}."
+      elif [[ ! "$current_version" > "${LEGACY_VERSION}" && "${updates_to_apply[-1]}" > "${LEGACY_VERSION}" ]] && legacy_supported; then
+        echo
+        legacy_info
+        echo "To use it instead of this update, cancel and run ./update.sh --legacy. After this update that is not possible anymore."
+      fi
 
       echo -e "\nPlease read the release notes before proceeding."
       read -p "Do you want to proceed with the update? [y/n] " response

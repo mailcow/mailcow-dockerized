@@ -82,6 +82,7 @@
                           <div class="fw-bolder">
                             <p ><a href="#" id="mailcow_version">{{ mailcow_info.version_tag }}</a></p>
                             <p id="mailcow_update"></p>
+                            {% if mailcow_info.mailcow_branch|lower == "legacy" %}<p class="text-warning">{{ lang.debug.legacy_info }}</p>{% endif %}
                           </div>
                         </td>
                       </tr>

@@ -30,7 +30,7 @@ $(document).ready(function() {
   // create host cpu and mem charts
   createHostCpuAndMemChart();
   // check for new version
-  if (mailcow_info.branch === "master" && mailcow_cc_role === "admin"){
+  if (["master", "legacy"].includes(mailcow_info.branch) && mailcow_cc_role === "admin"){
     check_update(mailcow_info.version_tag, mailcow_info.project_url);
   }
   $("#mailcow_version").click(function(){
@@ -1844,6 +1844,10 @@ function check_update(current_version, github_repo_url){
       $("#mailcow_update").html("<b>" + lang_debug.no_update_available + "</b>");
     } else if (data.status === "update_available") {
       $("#mailcow_update").removeClass("text-danger text-success").addClass("text-warning");
+      if (data.url) {
+        $("#mailcow_update").html(lang_debug.update_available + ` <a href="` + data.url + `" target="_blank">` + data.latest_tag + `</a>`);
+        return;
+      }
       $("#mailcow_update").html(lang_debug.update_available + ` <a href="#" id="mailcow_update_changelog">`+data.latest_tag+`</a>`);
       $("#mailcow_update_changelog").click(function(){
         if (mailcow_cc_role !== "admin" && mailcow_cc_role !== "domainadmin")
