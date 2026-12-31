@@ -260,7 +260,7 @@ services:
             - sogo
 
     dovecot-mailcow:
-      image: ghcr.io/mailcow/dovecot:nightly-28122026
+      image: ghcr.io/mailcow/dovecot:nightly-31122026
       depends_on:
         - mysql-mailcow
         - netfilter-mailcow
@@ -356,7 +356,7 @@ services:
             - dovecot
 
     postfix-mailcow:
-      image: ghcr.io/mailcow/postfix:nightly-16122026
+      image: ghcr.io/mailcow/postfix:nightly-31122026
       depends_on:
         mysql-mailcow:
           condition: service_started
@@ -625,7 +625,7 @@ services:
             - watchdog
 
     dockerapi-mailcow:
-      image: ghcr.io/mailcow/dockerapi:nightly-16122026
+      image: ghcr.io/mailcow/dockerapi:nightly-31122026
       security_opt:
         - label=disable
       restart: always
