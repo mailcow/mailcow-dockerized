@@ -53,6 +53,18 @@ class DkimTest extends ApiTestCase
         $this->assertSame([['import', $attr]], $result->callsTo('dkim'));
     }
 
+    public function testImportDoesNotLogThePrivateKey(): void
+    {
+        $attr = ['domain' => 'example.org', 'dkim_selector' => 'dkim2026', 'private_key_file' => "-----BEGIN PRIVATE KEY-----\nMIIE\n-----END PRIVATE KEY-----"];
+
+        $result = $this->post('add/dkim_import', $attr);
+
+        [[$list, $entry]] = $result->callsTo('redis->lPush');
+        $this->assertSame('API_LOG', $list);
+        $this->assertStringNotContainsString('PRIVATE KEY', $entry);
+        $this->assertStringContainsString('private_key_file', $entry);
+    }
+
     public function testDeleteKeys(): void
     {
         $result = $this->post('delete/dkim', ['example.org', 'example.net']);

@@ -244,7 +244,7 @@
         "to_top": "Takaisin alkuun",
         "transport_dest_format": "Syntaksi: example.org,. example.org, *, box@example.org (useita arvoja voidaan erottaa pilkulla)",
         "transport_maps": "Kuljetus kartat",
-        "transports_hint": "→ Kuljetuskartta <b>kumoaa</b> lähettäjäriippuvainen kuljetuskartan</b>.<br>\r\n→ Lähtevät TLS-käytäntöasetukset käyttäjän kohdalla jätetään huomioimatta, ja ne voidaan panna täytäntöön vain TLS-käytäntökarttatietueilla<br>\r\n→ Määritettyjen kuljetusten kuljetuspalvelu on aina \"smtp:\".<br>\r\n→ Osoitteet vastaavat \"/localhost$/\" kuljetetaan aina \"local:\", siksi \"*\" määränpäätä ei sovelleta näihin osoitteisiin.<br>\r\n→ Seuraavan hypyn esimerkkitietojen määrittäminen \"[host]:25\", Postfix <b>aina</b> kyselee \"host\" ennen etsimistä \"[host]:25\". Tämä käyttäytyminen tekee käytöstä mahdotonta \"host\" ja \"[host]:25\" samaan aikaan.",
+        "transports_hint": "→ Kuljetuskartta <b>kumoaa</b> lähettäjäriippuvainen kuljetuskartan.<br>\n→ Lähtevät TLS-käytäntöasetukset käyttäjän kohdalla jätetään huomioimatta, ja ne voidaan panna täytäntöön vain TLS-käytäntökarttatietueilla<br>\n→ Määritettyjen kuljetusten kuljetuspalvelu on aina \"smtp:\".<br>\n→ Osoitteet vastaavat \"/localhost$/\" kuljetetaan aina \"local:\", siksi \"*\" määränpäätä ei sovelleta näihin osoitteisiin.<br>\n→ Seuraavan hypyn esimerkkitietojen määrittäminen \"[host]:25\", Postfix <b>aina</b> kyselee \"host\" ennen etsimistä \"[host]:25\". Tämä käyttäytyminen tekee käytöstä mahdotonta \"host\" ja \"[host]:25\" samaan aikaan.",
         "ui_footer": "Alatunniste (HTML sallittu)",
         "ui_texts": "Käyttöliittymä etiketit ja tekstit",
         "unban_pending": "unbanned odottamassa",

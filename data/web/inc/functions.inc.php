@@ -3568,6 +3568,10 @@ function set_user_loggedin_session($user) {
   unset($_SESSION['pending_tfa_methods']);
 }
 function protect_route($allowed_roles = ['admin', 'domainadmin', 'user'], $redirects = []) {
+  if (!empty($_SESSION['mailcow_cc_api'])) {
+    clear_session();
+  }
+
   // Check if user is authenticated
   if (!isset($_SESSION['mailcow_cc_role'])) {
     if (isset($redirects['unauthenticated'])) {

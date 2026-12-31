@@ -303,7 +303,7 @@
         "transport_dest_format": "正規表示式格式: example.org, .example.org, *, box@example.org (多個地址可用英文逗號分隔表示)",
         "transport_maps": "傳輸規則",
         "transport_test_rcpt_info": "&#8226; 使用 null@hosted.mailcow.de 來測試發送到外部地址的中繼傳輸。",
-        "transports_hint": "&#8226; 傳輸規則<b>優先於</b>中繼傳輸規則</b>。<br>\r\n&#8226; MX 的傳輸規則會優先被使用。<br>\r\n&#8226; 使用者個別的連外 TLS 規則設定會被忽略，只會執行域名的 TLS 規則。<br>\r\n&#8226; 傳輸服務固定使用 \"smtp:\" 並且會在可以時嘗試 TLS。不支援包裝的 TLS (SMTPS)。\r\n&#8226; 匹配 \"/localhost$/\" 的地址會透過 \"local:\" 傳輸，但是 \"*\" 不會匹配這些本地地址。<br>\r\n&#8226; 為了決定下一跳 \"[host]:25\" 的認證資訊，因此 Postfix <b>會</b>優先查詢 \"host\" 而不是 \"[host]:25\"。也因此 \"host\" 和 \"[host]:25\" 不能同時使用。",
+        "transports_hint": "&#8226; 傳輸規則<b>優先於</b>中繼傳輸規則。<br>\n&#8226; MX 的傳輸規則會優先被使用。<br>\n&#8226; 使用者個別的連外 TLS 規則設定會被忽略，只會執行域名的 TLS 規則。<br>\n&#8226; 傳輸服務固定使用 \"smtp:\" 並且會在可以時嘗試 TLS。不支援包裝的 TLS (SMTPS)。\n&#8226; 匹配 \"/localhost$/\" 的地址會透過 \"local:\" 傳輸，但是 \"*\" 不會匹配這些本地地址。<br>\n&#8226; 為了決定下一跳 \"[host]:25\" 的認證資訊，因此 Postfix <b>會</b>優先查詢 \"host\" 而不是 \"[host]:25\"。也因此 \"host\" 和 \"[host]:25\" 不能同時使用。",
         "ui_footer": "頁面註腳 (可使用 HTML)",
         "ui_header_announcement": "公告",
         "ui_header_announcement_active": "啟用公告",

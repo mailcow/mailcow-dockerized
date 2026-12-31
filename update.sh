@@ -1,5 +1,11 @@
 #!/usr/bin/env bash
 
+# Check permissions
+if [ "$(id -u)" -ne "0" ]; then
+  echo -e "\e[31mYou need to be root. Please run this script as root or via sudo (e.g. 'sudo ./update.sh').\e[0m"
+  exit 1
+fi
+
 ############## Begin Function Section ##############
 
 SCRIPT_DIR="$( cd "$( dirname "${BASH_SOURCE[0]}" )" && pwd )"
@@ -18,6 +24,10 @@ if [ ! -f "${PWD}/mailcow.conf" ]; then
   fi
 fi
 BRANCH="$(cd "${SCRIPT_DIR}" && git rev-parse --abbrev-ref HEAD)"
+if [ -z "${BRANCH}" ]; then
+  echo -e "\e[31mFailed to determine current git branch. Check git output above.\e[0m"
+  exit 1
+fi
 UPDATE_ARGS=("$@")
 SCRIPT_HASH="$(sha256sum "${SCRIPT_DIR}/update.sh" | awk '{print $1}')"
 
@@ -82,12 +92,6 @@ source _modules/scripts/migrate_options.sh
 
 ############## End Function Section ##############
 
-# Check permissions
-if [ "$(id -u)" -ne "0" ]; then
-  echo "You need to be root"
-  exit 1
-fi
-
 # Run pre-update-hook
 if [ -f "${SCRIPT_DIR}/pre_update_hook.sh" ]; then
   bash "${SCRIPT_DIR}/pre_update_hook.sh"
@@ -126,8 +130,8 @@ while (($#)); do
         exit 99
       fi
       if [[ -z $(git log HEAD --pretty=format:"%H" | grep "${LATEST_REV}") ]]; then
-        echo -e "Updated code is available.\nThe changes can be found here: https://github.com/mailcow/mailcow-dockerized/commits/master"
-        git log --date=short --pretty=format:"%ad - %s" "$(git rev-parse --short HEAD)"..origin/master
+        echo -e "Updated code is available.\nThe changes can be found here: https://github.com/mailcow/mailcow-dockerized/commits/${BRANCH}"
+        git log --date=short --pretty=format:"%ad - %s" "$(git rev-parse --short HEAD)".."origin/${BRANCH}"
         exit 0
       else
         echo "No updates available."
@@ -199,7 +203,7 @@ while (($#)); do
   --skip-start         -   Do not start mailcow after update
   --skip-ping-check    -   Skip ICMP Check to public DNS resolvers (Use it only if you'\''ve blocked any ICMP Connections to your mailcow machine)
   --stable             -   Switch your mailcow updates to the stable (master) branch. Default unless you changed it with --nightly or --legacy.
-  --legacy             -   Switch your mailcow updates to the legacy branch. The legacy branch will only receive security updates until February 2026.
+  --legacy             -   Switch your mailcow updates to the legacy branch (mailcow '"${LEGACY_VERSION}"'). It only receives security updates until '"${LEGACY_SUPPORT_END}"'.
   -f|--force           -   Force update, do not ask questions
   -d|--dev             -   Enables Developer Mode (No Checkout of update.sh for tests)
 '
@@ -251,6 +255,9 @@ else
    fi
 fi
 
+# The installed version of mailcow without local changes
+INSTALLED_REV=$(git merge-base HEAD "origin/${CURRENT_BRANCH}" 2> /dev/null || git rev-parse HEAD)
+
 if ! [ "$NEW_BRANCH" ]; then
   echo -e "\e[33mDetecting which build your mailcow runs on...\e[0m"
   sleep 1
@@ -264,7 +271,8 @@ if ! [ "$NEW_BRANCH" ]; then
     echo -e "\e[33mTo change that run the update.sh Script one time with the --stable parameter to switch to stable builds.\e[0m"
 
   elif [ "${BRANCH}" == "legacy" ]; then
-    echo -e "\e[31mYou are receiving legacy updates. The legacy branch will only receive security updates until February 2026.\e[0m"
+    echo -e "\e[33mYou are receiving legacy updates.\e[0m"
+    legacy_info
     sleep 1
     echo -e "\e[33mTo change that run the update.sh Script one time with the --stable parameter to switch to stable builds.\e[0m"
 
@@ -274,20 +282,24 @@ if ! [ "$NEW_BRANCH" ]; then
     echo -e "\e[33mThe mailcow stack might still work but it is recommended to switch to the master branch (stable builds).\e[0m"
     echo -e "\e[33mTo change that run the update.sh Script one time with the --stable parameter to switch to stable builds.\e[0m"
   fi
-elif [ "$FORCE" ]; then
+elif [ "$FORCE" ] && [ "$NEW_BRANCH" != "$CURRENT_BRANCH" ]; then
   echo -e "\e[31mYou are running in forced mode!\e[0m"
   echo -e "\e[31mA Branch Switch can only be performed manually (monitored).\e[0m"
   echo -e "\e[31mPlease rerun the update.sh Script without the --force/-f parameter.\e[0m"
-  sleep 1
+  exit 1
 elif [ "$NEW_BRANCH" == "master" ] && [ "$CURRENT_BRANCH" != "master" ]; then
   echo -e "\e[33mYou are about to switch your mailcow updates to the stable (master) branch.\e[0m"
   sleep 1
   echo -e "\e[33mBefore you do: Please take a backup of all components to ensure that no data is lost...\e[0m"
   sleep 1
-  echo -e "\e[31mWARNING: Please see on GitHub or ask in the community if a switch to master is stable or not.
+  if [ "$CURRENT_BRANCH" == "legacy" ]; then
+    echo -e "\e[31mWARNING: A switch back to legacy isn't possible anymore once your mailcow is newer than ${LEGACY_VERSION}.\e[0m"
+  else
+    echo -e "\e[31mWARNING: Please see on GitHub or ask in the community if a switch to master is stable or not.
   In some rear cases an update back to master can destroy your mailcow configuration such as database upgrade, etc.
   Normally an upgrade back to master should be safe during each full release.
   Check GitHub for Database changes and update only if there similar to the full release!\e[0m"
+  fi
   read -r -p "Are you sure you that want to continue upgrading to the stable (master) branch? [y/N] " response
   if [[ ! "${response}" =~ ^([yY][eE][sS]|[yY])+$ ]]; then
     echo "OK. If you prepared yourself for that please run the update.sh Script with the --stable parameter again to trigger this process here."
@@ -297,15 +309,25 @@ elif [ "$NEW_BRANCH" == "master" ] && [ "$CURRENT_BRANCH" != "master" ]; then
   DIFF_DIRECTORY=update_diffs
   DIFF_FILE="${DIFF_DIRECTORY}/diff_before_upgrade_to_master_$(date +"%Y-%m-%d-%H-%M-%S")"
   mv diff_before_upgrade* "${DIFF_DIRECTORY}/" 2> /dev/null
-  if ! git diff-index --quiet HEAD; then
+  LOCAL_CHANGES=""
+  if ! git diff --quiet "${INSTALLED_REV}"; then
     echo -e "\e[32mSaving diff to ${DIFF_FILE}...\e[0m"
     mkdir -p "${DIFF_DIRECTORY}"
-    git diff "${BRANCH}" --stat > "${DIFF_FILE}"
-    git diff "${BRANCH}" >> "${DIFF_FILE}"
+    git diff --stat "${INSTALLED_REV}" > "${DIFF_FILE}"
+    git diff "${INSTALLED_REV}" >> "${DIFF_FILE}"
+    # Commit the local changes for the way back and take them along to the new branch
+    [[ -z "$(git config user.name)" ]] && git config user.name moo
+    [[ -z "$(git config user.email)" ]] && git config user.email moo@cow.moo
+    git commit -am "Before switch to ${BRANCH} on ${DATE}" > /dev/null
+    LOCAL_CHANGES=$(git commit-tree -p "${INSTALLED_REV}" -m "Local changes on ${CURRENT_BRANCH}" "HEAD^{tree}")
   fi
   echo -e "\e[32mSwitching Branch to ${BRANCH}...\e[0m"
   git fetch origin
   git checkout -f "${BRANCH}"
+  if [ "${LOCAL_CHANGES}" ]; then
+    echo -e "\e[32mApplying local changes...\e[0m"
+    git cherry-pick -n -Xtheirs "${LOCAL_CHANGES}" > /dev/null 2>&1 || git add -u
+  fi
 
 elif [ "$NEW_BRANCH" == "nightly" ] && [ "$CURRENT_BRANCH" != "nightly" ]; then
   echo -e "\e[33mYou are about to switch your mailcow Updates to the unstable (nightly) branch.\e[0m"
@@ -325,41 +347,45 @@ elif [ "$NEW_BRANCH" == "nightly" ] && [ "$CURRENT_BRANCH" != "nightly" ]; then
   if ! git diff-index --quiet HEAD; then
     echo -e "\e[32mSaving diff to ${DIFF_FILE}...\e[0m"
     mkdir -p ${DIFF_DIRECTORY}
-    git diff "${BRANCH}" --stat > "${DIFF_FILE}"
-    git diff "${BRANCH}" >> "${DIFF_FILE}"
+    git diff --stat "${INSTALLED_REV}" > "${DIFF_FILE}"
+    git diff "${INSTALLED_REV}" >> "${DIFF_FILE}"
   fi
   git fetch origin
   git checkout -f "${BRANCH}"
+elif [ "$NEW_BRANCH" == "legacy" ] && [ "$CURRENT_BRANCH" != "legacy" ] && grep -q 'MAILCOW_BRANCH="legacy"' data/web/inc/app_info.inc.php && git show-ref -q refs/heads/legacy; then
+  echo -e "\e[33mThe switch to ${CURRENT_BRANCH} was canceled before, returning to the legacy branch...\e[0m"
+  BRANCH=$NEW_BRANCH
+  git checkout -f "${BRANCH}"
 elif [ "$NEW_BRANCH" == "legacy" ] && [ "$CURRENT_BRANCH" != "legacy" ]; then
+  git fetch origin
+  # Any commit of the installed version that the legacy branch does not have
+  if ! NEWER_COMMIT=$(git rev-list --no-merges -n 1 "${INSTALLED_REV}" ^origin/legacy) || [ -n "${NEWER_COMMIT}" ]; then
+    echo -e "\e[31mYour mailcow is newer than the legacy branch (mailcow ${LEGACY_VERSION}). It is not possible to switch back.\e[0m"
+    exit 1
+  fi
   echo -e "\e[33mYou are about to switch your mailcow Updates to the legacy branch.\e[0m"
+  legacy_info
   sleep 1
   echo -e "\e[33mBefore you do: Please take a backup of all components to ensure that no Data is lost...\e[0m"
   sleep 1
-  echo -e "\e[31mWARNING: A switch to stable or nightly is possible any time.\e[0m"
+  echo -e "\e[31mWARNING: A switch to stable is possible any time. But a switch back to legacy isn't.\e[0m"
   read -r -p "Are you sure you want to continue upgrading to the legacy branch? [y/N] " response
   if [[ ! "${response}" =~ ^([yY][eE][sS]|[yY])+$ ]]; then
     echo "OK. If you prepared yourself for that please run the update.sh Script with the --legacy parameter again to trigger this process here."
     exit 0
   fi
   BRANCH=$NEW_BRANCH
-  DIFF_DIRECTORY=update_diffs
-  DIFF_FILE=${DIFF_DIRECTORY}/diff_before_upgrade_to_legacy_$(date +"%Y-%m-%d-%H-%M-%S")
-  mv diff_before_upgrade* ${DIFF_DIRECTORY}/ 2> /dev/null
-  if ! git diff-index --quiet HEAD; then
-    echo -e "\e[32mSaving diff to ${DIFF_FILE}...\e[0m"
-    mkdir -p ${DIFF_DIRECTORY}
-    git diff "${BRANCH}" --stat > "${DIFF_FILE}"
-    git diff "${BRANCH}" >> "${DIFF_FILE}"
-  fi
-  git fetch origin
-  git checkout -f "${BRANCH}"
+  # Continue from the current state, the update below merges the legacy branch and keeps local changes
+  git checkout -B "${BRANCH}"
+  git branch --set-upstream-to="origin/${BRANCH}"
 fi
 
 if [ ! "$DEV" ]; then
   echo -e "\e[32mChecking for newer update script...\e[0m"
   git fetch origin
   git checkout "origin/${BRANCH}" -- update.sh
-  if [[ "$(sha256sum update.sh | awk '{print $1}')" != "${SCRIPT_HASH}" ]]; then
+  # After a switch the new branch also has its own _modules
+  if [[ "$(sha256sum update.sh | awk '{print $1}')" != "${SCRIPT_HASH}" || "${NEW_BRANCH}" != "${CURRENT_BRANCH}" ]]; then
     chmod +x update.sh
     restart_update_script "update.sh has been updated"
   fi
@@ -518,6 +544,9 @@ if [ ${BRANCH} == "master" ]; then
   mailcow_git_version=$(git describe --tags $(git rev-list --tags --max-count=1))
 elif [ ${BRANCH} == "nightly" ]; then
   mailcow_git_version=$(git rev-parse --short $(git rev-parse @{upstream}))
+  mailcow_last_git_version=""
+elif [ ${BRANCH} == "legacy" ]; then
+  mailcow_git_version=$(git describe --tags --always origin/legacy)
   mailcow_last_git_version=""
 else
   mailcow_git_version=$(git rev-parse --short HEAD)
