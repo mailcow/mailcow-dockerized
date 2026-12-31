@@ -655,7 +655,7 @@ services:
             - olefy
 
     ofelia-mailcow:
-      image: mcuadros/ofelia:0.3.23
+      image: mcuadros/ofelia:v3.0.8
       restart: always
       # Discover scheduled jobs even when a target container is stopped at startup.
       command: >-
