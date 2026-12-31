@@ -162,6 +162,9 @@ while (($#)); do
     --skip-ping-check)
       SKIP_PING_CHECK=y
     ;;
+    --save-logs)
+      SAVE_LOGS=y
+    ;;
     --stable)
       CURRENT_BRANCH="$(cd "${SCRIPT_DIR}"; git rev-parse --abbrev-ref HEAD)"
       NEW_BRANCH="master"
@@ -192,7 +195,7 @@ while (($#)); do
       NEW_BRANCH="legacy"
     ;;
     --help|-h)
-    echo './update.sh [-c|--check, --check-tags, --ours, --gc, --nightly, --prefetch, --skip-start, --skip-ping-check, --stable, --legacy, -f|--force, -d|--dev, -h|--help]
+    echo './update.sh [-c|--check, --check-tags, --ours, --gc, --nightly, --prefetch, --skip-start, --skip-ping-check, --save-logs, --stable, --legacy, -f|--force, -d|--dev, -h|--help]
 
   -c|--check           -   Check for updates and exit (exit codes => 0: update available, 3: no updates)
   --check-tags         -   Check for newer tags and exit (exit codes => 0: newer tag available, 3: no newer tag)
@@ -202,6 +205,7 @@ while (($#)); do
   --prefetch           -   Only prefetch new images and exit (useful to prepare updates)
   --skip-start         -   Do not start mailcow after update
   --skip-ping-check    -   Skip ICMP Check to public DNS resolvers (Use it only if you'\''ve blocked any ICMP Connections to your mailcow machine)
+  --save-logs          -   Save the container logs to update_logs/ before the containers are removed (they may contain personal data)
   --stable             -   Switch your mailcow updates to the stable (master) branch. Default unless you changed it with --nightly or --legacy.
   --legacy             -   Switch your mailcow updates to the legacy branch (mailcow '"${LEGACY_VERSION}"'). It only receives security updates until '"${LEGACY_SUPPORT_END}"'.
   -f|--force           -   Force update, do not ask questions
@@ -392,6 +396,9 @@ if [ ! "$DEV" ]; then
 fi
 
 if [ ! "$FORCE" ]; then
+  if [ "$SAVE_LOGS" != "y" ]; then
+    echo -e "\e[33mThe container logs will be removed together with the containers. Use --save-logs to keep a copy.\e[0m"
+  fi
   read -r -p "Are you sure you want to update mailcow: dockerized? All containers will be stopped. [y/N] " response
   if [[ ! "${response}" =~ ^([yY][eE][sS]|[yY])+$ ]]; then
     echo "OK, exiting."
@@ -429,9 +436,17 @@ fi
 echo -e "\e[32mPrefetching images...\e[0m"
 prefetch_images
 
+MAILCOW_CONTAINERS=($($COMPOSE_COMMAND ps -a -q))
+if [ "$SAVE_LOGS" == "y" ]; then
+  echo -e "\e[32mSaving container logs...\e[0m"
+  if ! save_container_logs "update_logs/${DATE}" "${MAILCOW_CONTAINERS[@]}"; then
+    echo -e "\e[31mNot all container logs could be saved. Nothing was stopped, please check the error message above.\e[0m"
+    exit 1
+  fi
+fi
+
 echo -e "\e[32mStopping mailcow...\e[0m"
 sleep 2
-MAILCOW_CONTAINERS=($($COMPOSE_COMMAND ps -q))
 $COMPOSE_COMMAND down
 echo -e "\e[32mChecking for remaining containers...\e[0m"
 sleep 2
