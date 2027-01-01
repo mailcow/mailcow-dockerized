@@ -81,3 +81,4 @@ create_cold_standby.sh
 data/conf/postfix/postfix-tlspol
 tests/php/vendor/
 tests/php/.phpunit.cache/
+__pycache__/

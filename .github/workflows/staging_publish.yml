@@ -1,0 +1,64 @@
+name: Staging publish
+
+# Runs from master when "Staging images" finished for a push to staging or a start by hand. Copies the images of that
+# run by digest to ghcr.io/<owner>/<image>:<tag> after helper-scripts/ci/staging.py checked the run (staging_images.yml
+# on the head of staging, the image list sealed in the name of its job stack) and each image against the current
+# staging and master: staging still uses the tag with the same sources, master does not use it. No code of staging
+# runs here. See .github/MAINTENANCE.md.
+
+on:
+  workflow_run:
+    workflows: [ "Staging images" ]
+    types: [ completed ]
+    branches: [ "staging" ]
+
+permissions: {}
+
+concurrency:
+  group: staging-publish
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  publish:
+    if: >-
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.head_repository.full_name == github.repository &&
+      (github.event.workflow_run.event == 'push' || github.event.workflow_run.event == 'workflow_dispatch')
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: release
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: master
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: images
+          path: ${{ runner.temp }}/staging
+          run-id: ${{ github.event.workflow_run.id }}
+          github-token: ${{ github.token }}
+      - name: Copy the images to their tags
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REGISTRY_USER: ${{ vars.GHCR_PUSH_USER }}
+          REGISTRY_PASSWORD: ${{ secrets.GHCR_PUSH_TOKEN }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          RUN_SHA: ${{ github.event.workflow_run.head_sha }}
+          RUN_PATH: ${{ github.event.workflow_run.path }}
+        run: |
+          docker login ghcr.io -u "${REGISTRY_USER}" --password-stdin <<< "${REGISTRY_PASSWORD}"
+          python3 helper-scripts/ci/staging.py publish --master refs/remotes/origin/master \
+            --staging refs/remotes/origin/staging --run-id "${RUN_ID}" --run-sha "${RUN_SHA}" \
+            --run-path "${RUN_PATH}" --images "${RUNNER_TEMP}/staging/images.json"
+      - name: Log out
+        if: always()
+        run: docker logout ghcr.io
