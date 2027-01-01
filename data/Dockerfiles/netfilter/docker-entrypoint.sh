@@ -2,8 +2,16 @@
 
 backend=nftables
 
-nft list table ip filter &>/dev/null
-nftables_found=$?
+# The filter table may live in the ip, ip6 or inet family: Docker's
+# nftables firewall backend and IPv6-only setups have no "ip filter"
+# table, so probe all three families before deciding nftables is absent.
+nftables_found=1
+for family in ip ip6 inet; do
+  if nft list table "$family" filter >/dev/null 2>&1; then
+    nftables_found=0
+    break
+  fi
+done
 
 iptables -L -n &>/dev/null
 iptables_found=$?
