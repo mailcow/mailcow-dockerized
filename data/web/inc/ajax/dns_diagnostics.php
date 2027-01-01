@@ -323,17 +323,14 @@ if (isset($_SESSION['mailcow_cc_role']) && ($_SESSION['mailcow_cc_role'] == "adm
     $record['derived'] = false;
 
     if ($record[1] == 'TLSA') {
-      $currents = (array)dns_get_record($record[0], 52, $_, $_, TRUE);
-      foreach ($currents as &$current) {
-        $current['type'] = 'TLSA';
-        $current['cert_usage'] = hexdec(bin2hex($current['data'][0]));
-        $current['selector'] = hexdec(bin2hex($current['data'][1]));
-        $current['match_type'] = hexdec(bin2hex($current['data'][2]));
-        $current['cert_data'] = bin2hex(substr($current['data'], 3));
-        $current['data'] = $current['cert_usage'] . ' ' . $current['selector'] . ' ' . $current['match_type'] . ' ' . $current['cert_data'];
-        $tlsa_published[$record[0]][] = $current['data'];
+      // one lookup per name for the records of both keys; false if the lookup failed
+      if (!array_key_exists($record[0], $tlsa_published)) {
+        $tlsa_published[$record[0]] = dns_get_tlsa($record[0]);
       }
-      unset($current);
+      $currents = array();
+      foreach ($tlsa_published[$record[0]] ?: array() as $published) {
+        $currents[] = array('type' => 'TLSA', 'data' => $published);
+      }
     }
     else {
       $currents = (array)dns_get_record($record[0], $record_types[$record[1]]);
@@ -435,7 +432,13 @@ if (isset($_SESSION['mailcow_cc_role']) && ($_SESSION['mailcow_cc_role'] == "adm
 
   // TLSA: optional without DANE; once TLSA records exist, the one of the presented key must be among them
   foreach ($records as &$record) {
-    if (isset($record['tlsa']) && $record['tlsa'] == 'active') {
+    if (isset($record['tlsa']) && $tlsa_published[$record[0]] === false) {
+      // unknown, the lookup failed
+      $record['state'] = 'optional';
+      $record['found'] = array();
+      $record['lookup_failed'] = true;
+    }
+    elseif (isset($record['tlsa']) && $record['tlsa'] == 'active') {
       if (empty($tlsa_published[$record[0]])) {
         $record['state'] = 'optional';
       }
@@ -502,6 +505,9 @@ if (isset($_SESSION['mailcow_cc_role']) && ($_SESSION['mailcow_cc_role'] == "adm
       else {
         $badge = sprintf('<span class="dns-tag">%s%s</span>', htmlspecialchars($lang['diagnostics']['tlsa_standby']), htmlspecialchars($key));
         $lines[] = sprintf('<div class="dns-hint">%s</div>', htmlspecialchars($lang['diagnostics']['tlsa_standby_info']));
+      }
+      if (!empty($record['lookup_failed'])) {
+        $lines[] = sprintf('<div class="dns-hint text-danger">%s</div>', htmlspecialchars($lang['diagnostics']['tlsa_lookup_failed']));
       }
     }
     foreach ($record['found'] as $found) {
