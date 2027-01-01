@@ -58,10 +58,11 @@ http {
     # HTTP to HTTPS redirect
     server {
         root /web;
-        listen {{ HTTP_PORT }} default_server;
+        listen {{ HTTP_PORT }} default_server{% if NGINX_USE_PROXY_PROTOCOL %} proxy_protocol{%endif%};
         {% if ENABLE_IPV6 %}
-        listen [::]:{{ HTTP_PORT }} default_server;
+        listen [::]:{{ HTTP_PORT }} default_server{% if NGINX_USE_PROXY_PROTOCOL %} proxy_protocol{%endif%};
         {%endif%}
+        {% include "real-ip.conf.j2" %}
 
         server_name {{ MAILCOW_HOSTNAME }} autodiscover.* autoconfig.* mta-sts.* {{ ADDITIONAL_SERVER_NAMES | join(' ') }};
 
