@@ -1,83 +1,153 @@
 {% extends 'base.twig' %}
 
+{% macro review_form(hash, action, nonce, csrf, label, button_class, locale) %}
+  <form method="post" action="/qhandler/review/{{ hash }}?lang={{ locale }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf }}">
+    <input type="hidden" name="review_hash" value="{{ hash }}">
+    <input type="hidden" name="review_action" value="{{ action }}">
+    <input type="hidden" name="review_nonce" value="{{ nonce }}">
+    <button type="submit" class="{{ button_class }} w-100">{{ label }}</button>
+  </form>
+{% endmacro %}
+
 {% block content %}
-<div class="row">
-{% if quick_release or quick_delete %}
-  <div class="offset-md-2 col-md-8">
-    <div class="card">
-      <div class="card-header"><i class="bi bi-patch-exclamation-fill"></i> {{ lang.header.quarantine }}</div>
-      <div class="card-body">
-        <legend>
-          {% if quick_release %}
-            {{ lang.quarantine.release }}
-          {% else %}
-            {{ lang.quarantine.remove }}
-          {% endif %}
-        </legend>
-        <hr />
-        <p>{{ lang.quarantine.qhandler_success }}</p>
-      </div>
-    </div>
-  </div>
-{% else %}
-{% if is_action_release_delete and is_hash_present %}
-  <div class="-offset-md-2 col-md-8">
-    <div class="card">
-      <div class="card-header"><i class="bi bi-patch-exclamation-fill"></i> {{ lang.header.quarantine }}</div>
-      <div class="card-body">
-        {% if action == 'release' %}
-        <legend id="qtitle" data-hash="{{ hash }}">{{ lang.quarantine.release }}</legend><hr />
-        {% endif %}
-        {% if action == 'delete' %}
-        <legend id="qtitle" data-hash="{{ hash }}">{{ lang.quarantine.remove }}</legend><hr />
-        {% endif %}
-        <div id="qid_error" style="display:none" class="alert alert-danger"></div>
-        <div>
-          <label for="qid_detail_symbols"><h4>{{ lang.quarantine.rspamd_result }}:</h4></label>
-          <p>{{ lang.quarantine.spam_score }}: <span id="qid_detail_score"></span></p>
-          <p id="qid_detail_symbols"></p>
+{% import _self as review_forms %}
+<div class="container py-3">
+  <div class="row justify-content-center">
+    <div class="col-12 col-lg-9">
+      <section class="card" aria-labelledby="review-title">
+        <div class="card-header">
+          <h1 class="h4 mb-0" id="review-title">{{ lang.quarantine.review_title }}</h1>
         </div>
-        <div>
-          <label for="qid_detail_subj"><h4>{{ lang.quarantine.subj }}:</h4></label>
-          <p id="qid_detail_subj"></p>
-        </div>
-        <div>
-          <label for="qid_detail_hfrom"><h4>{{ lang.quarantine.sender_header }}:</h4></label>
-          <p><span class="mail-address-item" id="qid_detail_hfrom"></span></p>
-        </div>
-        <div>
-          <label for="qid_detail_efrom"><h4>{{ lang.quarantine.sender }}:</h4></label>
-          <p><span class="mail-address-item" id="qid_detail_efrom"></span></p>
-        </div>
-        <div>
-          <label for="qid_detail_recipients"><h4>{{ lang.quarantine.recipients }}:</h4></label>
-          <p id="qid_detail_recipients"></p>
-        </div>
-        <div>
-          <label for="qid_detail_fuzzy"><h4>Fuzzy Hashes:</h4></label>
-          <p id="qid_detail_fuzzy"></p>
-        </div>
-        <div id="qactions">
-          <form method="post" autofill="off">
-            <div>
-              {% if action == 'release' %}
-              <button type="submit" class="btn btn-success" name="quick_release" value="{{ hash }}">{{ lang.quarantine.confirm }}</button>
-              {% endif %}
-              {% if action == 'delete' %}
-              <button type="submit" class="btn btn-success" name="quick_delete" value="{{ hash }}">{{ lang.quarantine.confirm }}</button>
+        <div class="card-body">
+          {% if review_result and review_result.status == 'learning_not_performed' %}
+            <div class="alert alert-warning" role="status">{{ review_error }}</div>
+          {% elseif review_result and review_result.status != 'failed' %}
+            <div class="alert alert-success" role="status">
+              {% if review_result.status == 'learned_spam_deleted' %}
+                {{ lang.quarantine.review_done_spam }}
+              {% elseif review_result.status == 'released_ham' %}
+                {{ lang.quarantine.review_done_ham }}
+              {% elseif review_result.status == 'released_learning_failed' or review_result.status == 'released_learning_not_performed' %}
+                {{ lang.quarantine.review_done_ham_delivery_only }}
+              {% elseif review_result.status == 'learned_ham' %}
+                {{ lang.quarantine.review_done_ham_only }}
+              {% elseif review_result.status == 'copy_released' %}
+                {{ lang.quarantine.review_done_copy }}
+              {% elseif review_result.status == 'released' %}
+                {{ lang.quarantine.review_done_release_only }}
+              {% else %}
+                {{ lang.quarantine.review_done_delete }}
               {% endif %}
             </div>
-          </form>
+            {% if review_error %}
+              <div class="alert alert-warning" role="status">{{ review_error }}</div>
+            {% endif %}
+          {% elseif review_error %}
+            <div class="alert alert-danger" role="alert">{{ review_error }}</div>
+          {% endif %}
+
+          {% if review_details %}
+            <div class="mb-3">
+              {% if review_pending_action %}
+                <p class="alert alert-warning" role="alert">
+                  {% if review_pending_action == 'release_only' %}
+                    {{ lang.quarantine.review_confirm_release_only }}
+                  {% else %}
+                    {{ lang.quarantine.review_confirm_delete }}
+                  {% endif %}
+                </p>
+                {{ review_forms.review_form(review_hash, review_pending_action, review_nonces[review_pending_action], csrf_token, lang.quarantine.review_confirm_button, 'btn btn-primary btn-lg', mailcow_locale|default('en-gb')) }}
+              {% elseif not review_action_disabled %}
+                <div class="d-grid d-sm-flex flex-wrap gap-2" aria-label="{{ lang.quarantine.review_actions }}">
+                  {% if review_details.is_rejected %}
+                    {{ review_forms.review_form(review_hash, 'ham_release', review_nonces.ham_release, csrf_token, lang.quarantine.review_release_ham, 'btn btn-success btn-lg', mailcow_locale|default('en-gb')) }}
+                  {% else %}
+                    {{ review_forms.review_form(review_hash, 'ham_learn', review_nonces.ham_learn, csrf_token, lang.quarantine.review_learn_ham_only, 'btn btn-success btn-lg', mailcow_locale|default('en-gb')) }}
+                    {{ review_forms.review_form(review_hash, 'copy_release', review_nonces.copy_release, csrf_token, lang.quarantine.review_release_copy, 'btn btn-outline-success btn-lg', mailcow_locale|default('en-gb')) }}
+                  {% endif %}
+                  {{ review_forms.review_form(review_hash, 'spam', review_nonces.spam, csrf_token, lang.quarantine.review_learn_spam, 'btn btn-warning btn-lg', mailcow_locale|default('en-gb')) }}
+                  {{ review_forms.review_form(review_hash, 'delete', review_nonces.delete, csrf_token, lang.quarantine.review_delete, 'btn btn-outline-secondary btn-lg', mailcow_locale|default('en-gb')) }}
+                </div>
+              {% else %}
+                <p class="alert alert-danger">{{ lang.quarantine.review_error_delivered_delete }}</p>
+              {% endif %}
+            </div>
+
+            <section class="mb-3 p-3 border rounded bg-light" aria-labelledby="review-subject-label">
+              <h2 class="h6 mb-1" id="review-subject-label">{{ lang.quarantine.review_subject }}</h2>
+              <div class="text-break" style="overflow-wrap:anywhere; word-break:normal;">{{ review_details.subject }}</div>
+            </section>
+
+            {% if not review_details.is_rejected %}
+              <p class="alert alert-warning">{{ lang.quarantine.review_copy_warning }}</p>
+            {% endif %}
+
+            <dl class="row">
+              <dt class="col-sm-3">{{ lang.quarantine.review_envelope_sender }}</dt>
+              <dd class="col-sm-9 text-break">{{ review_details.sender }}</dd>
+              <dt class="col-sm-3">{{ lang.quarantine.review_filter_action }}</dt>
+              <dd class="col-sm-9">{{ review_details.action_label }}</dd>
+              <dt class="col-sm-3">{{ lang.quarantine.review_score }}</dt>
+              <dd class="col-sm-9">{{ review_details.score }}</dd>
+            </dl>
+            {% if review_score_thresholds %}
+              <p class="small">
+                {% if review_score_thresholds.source == 'mailbox' %}
+                  {{ lang.quarantine.review_score_current_mailbox|format(review_score_thresholds.low|number_format(2, '.', ''), review_score_thresholds.high|number_format(2, '.', '')) }}
+                {% else %}
+                  {{ lang.quarantine.review_score_current_server|format(review_score_thresholds.low|number_format(2, '.', ''), review_score_thresholds.high|number_format(2, '.', '')) }}
+                {% endif %}
+                {{ lang.quarantine.review_score_reference_limits }}
+              </p>
+            {% else %}
+              <p class="small">{{ lang.quarantine.review_score_reference_unavailable }}</p>
+            {% endif %}
+
+            <h2 class="h5">{{ lang.quarantine.review_evidence }}</h2>
+            <p>{{ lang.quarantine.review_evidence_explainer }}</p>
+            <div class="row">
+              <div class="col-md-6">
+                <h3 class="h6">{{ lang.quarantine.review_spam_signals }}</h3>
+                {% if review_details.positive_symbols %}
+                  <ul>
+                    {% for symbol in review_details.positive_symbols %}
+                      <li>{{ symbol.label }} <span class="text-muted">(+{{ symbol.score|number_format(2, '.', '') }})</span></li>
+                    {% endfor %}
+                  </ul>
+                {% else %}
+                  <p>{{ lang.quarantine.review_no_signals }}</p>
+                {% endif %}
+              </div>
+              <div class="col-md-6">
+                <h3 class="h6">{{ lang.quarantine.review_wanted_signals }}</h3>
+                {% if review_details.negative_symbols %}
+                  <ul>
+                    {% for symbol in review_details.negative_symbols %}
+                      <li>{{ symbol.label }} <span class="text-muted">({{ symbol.score|number_format(2, '.', '') }})</span></li>
+                    {% endfor %}
+                  </ul>
+                {% else %}
+                  <p>{{ lang.quarantine.review_no_signals }}</p>
+                {% endif %}
+              </div>
+            </div>
+            <details class="mt-3">
+              <summary>{{ lang.quarantine.review_technical_details }}</summary>
+              <ul class="mt-2">
+                {% for symbol in review_details.all_symbols %}
+                  <li><code>{{ symbol.name }}</code> — {{ symbol.score|number_format(2, '.', '') }}</li>
+                {% else %}
+                  <li>{{ lang.quarantine.review_no_signals }}</li>
+                {% endfor %}
+              </ul>
+            </details>
+          {% elseif not review_result %}
+            <p class="alert alert-danger" role="alert">{{ lang.quarantine.review_unavailable }}</p>
+          {% endif %}
         </div>
-      </div>
+      </section>
     </div>
   </div>
-{% endif %}
-{% endif %}
-</div> <!-- /row -->
-
-
-<script type='text/javascript'>
-  var lang = {{ lang_quarantine|raw }};
-</script>
+</div>
 {% endblock %}

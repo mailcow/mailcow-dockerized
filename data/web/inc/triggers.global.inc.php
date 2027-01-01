@@ -1,10 +1,12 @@
 <?php
-if (isset($_POST["quick_release"])) {
-	quarantine('quick_release', $_POST["quick_release"]);
-}
+if (!defined('MAILCOW_QHANDLER_SKIP_LEGACY_QUICK_ACTIONS')) {
+	if (isset($_POST["quick_release"])) {
+		quarantine('quick_release', $_POST["quick_release"]);
+	}
 
-if (isset($_POST["quick_delete"])) {
-	quarantine('quick_delete', $_POST["quick_delete"]);
+	if (isset($_POST["quick_delete"])) {
+		quarantine('quick_delete', $_POST["quick_delete"]);
+	}
 }
 
 if (isset($_SESSION['mailcow_cc_role']) && (isset($_SESSION['acl']['login_as']) && $_SESSION['acl']['login_as'] == "1")) {
