@@ -1,5 +1,4 @@
 import psutil
-import sys
 import os
 import re
 import time
@@ -731,7 +730,7 @@ class DockerApi:
       return data
     except Exception as e:
       self.logger.error("error - exec_cmd_container: %s" % str(e))
-      traceback.print_exc(file=sys.stdout)
+      raise
 
   # mailcow-pm in the container answers with one JSON object, anything else becomes an error
   def exec_pm(self, args, **kwargs):
