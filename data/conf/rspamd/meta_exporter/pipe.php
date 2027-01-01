@@ -48,8 +48,8 @@ if (!is_array($meta)) {
   exit;
 }
 
-$raw_data_content = file_get_contents($_FILES['message']['tmp_name']);
-$raw_data = mb_convert_encoding($raw_data_content, 'HTML-ENTITIES', "UTF-8");
+// Store the bytes as received, the message can use any charset
+$raw_data = file_get_contents($_FILES['message']['tmp_name']);
 $raw_size = (int)$_FILES['message']['size'];
 
 $qid      = $meta['qid']     ?? 'unknown';

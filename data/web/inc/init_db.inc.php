@@ -321,7 +321,7 @@ function init_db_schema()
           "fuzzy_hashes" => "JSON",
           "sender" => "VARCHAR(255) NOT NULL DEFAULT 'unknown'",
           "rcpt" => "VARCHAR(255)",
-          "msg" => "LONGTEXT",
+          "msg" => "LONGBLOB",
           "domain" => "VARCHAR(255)",
           "notified" => "TINYINT(1) NOT NULL DEFAULT '0'",
           "created" => "DATETIME(0) NOT NULL DEFAULT NOW(0)",
