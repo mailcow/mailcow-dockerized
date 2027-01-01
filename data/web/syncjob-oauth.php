@@ -41,7 +41,7 @@ if (!$context->hasAcl('syncjobs') || $context->isReadOnlyApi()
   syncjob_oauth_finish(false, array('error' => 'access_denied'));
 }
 
-$action = isset($_GET['action']) ? $_GET['action'] : ((isset($_GET['code']) || isset($_GET['error'])) ? 'callback' : '');
+$action = $_GET['action'] ?? ((isset($_GET['code']) || isset($_GET['error'])) ? 'callback' : '');
 
 if ($action == 'start') {
   $source_id = intval($_GET['source_id'] ?? 0);
