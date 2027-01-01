@@ -376,11 +376,19 @@ elif [ "$NEW_BRANCH" == "legacy" ] && [ "$CURRENT_BRANCH" != "legacy" ]; then
   fi
   BRANCH=$NEW_BRANCH
   # Continue from the current state, the update below merges the legacy branch and keeps local changes
-  git checkout -B "${BRANCH}"
-  git branch --set-upstream-to="origin/${BRANCH}"
+  if ! git checkout -B "${BRANCH}" || ! git branch --set-upstream-to="origin/${BRANCH}"; then
+    echo -e "\e[31mFailed to switch to ${BRANCH} or configure its upstream. Aborting before stopping mailcow.\e[0m"
+    exit 1
+  fi
 fi
 
 if [ ! "$DEV" ]; then
+  # The merge below uses the configured upstream. Check it even when retrying an interrupted switch.
+  if [[ "$(git rev-parse --abbrev-ref HEAD)" != "${BRANCH}" ]] ||
+     [[ "$(git rev-parse --symbolic-full-name '@{upstream}' 2>/dev/null)" != "refs/remotes/origin/${BRANCH}" ]]; then
+    echo -e "\e[31mExpected branch ${BRANCH} to track origin/${BRANCH}. Fix the Git branch configuration and rerun update.sh. Aborting before stopping mailcow.\e[0m"
+    exit 1
+  fi
   echo -e "\e[32mChecking for newer update script...\e[0m"
   git fetch origin
   git checkout "origin/${BRANCH}" -- update.sh
