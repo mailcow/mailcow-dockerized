@@ -465,6 +465,7 @@ function recursiveBase64StrToArrayBuffer(obj) {
         itemsPayload = null;
       }
 
+      var submitBtn = $(this).find('button[type="submit"]').prop('disabled', true);
       $('#changePWAlert').hide();
       $.ajax({
         type: 'POST',
@@ -485,10 +486,12 @@ function recursiveBase64StrToArrayBuffer(obj) {
               msg = lang_danger[msg];
             }
             $('#changePWAlert').show().text(msg);
+            submitBtn.prop('disabled', false);
           }
         },
         error: function() {
           $('#changePWAlert').show().text('Request failed. Please try again.');
+          submitBtn.prop('disabled', false);
         }
       });
     });

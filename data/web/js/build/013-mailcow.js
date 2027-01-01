@@ -276,7 +276,8 @@ $(document).ready(function() {
   });
 
   // disable submit after submitting form (not API driven buttons)
-  $('form').submit(function() {
+  // the password change modal submits via ajax and stays open on errors, so it must not be locked
+  $('form:not(#changePWModalForm)').submit(function() {
     if ($('form button[type="submit"]').data('submitted') == '1') {
       return false;
     } else {
