@@ -6,14 +6,39 @@ if [[ ! -z ${MAILCOW_BACKUP_LOCATION} ]]; then
   BACKUP_LOCATION="${MAILCOW_BACKUP_LOCATION}"
 fi
 
-if [[ ! ${1} =~ (backup|restore) ]]; then
+ACTION=$1
+if [[ $ACTION != backup && $ACTION != restore ]]; then
   echo "First parameter needs to be 'backup' or 'restore'"
   exit 1
 fi
 
-if [[ ${1} == "backup" && ! ${2} =~ (crypt|vmail|redis|rspamd|postfix|mysql|all|--delete-days) ]]; then
-  echo "Second parameter needs to be 'vmail', 'crypt', 'redis', 'rspamd', 'postfix', 'mysql', 'all' or '--delete-days'"
-  exit 1
+if [[ $ACTION == backup ]]; then
+  shift
+  COMPONENTS=()
+  DELETE_DAYS=
+  while (( $# )); do
+    case "${1,,}" in
+      all) COMPONENTS+=(vmail crypt redis rspamd postfix mysql) ;;
+      vmail|crypt|redis|rspamd|postfix|mysql) COMPONENTS+=("${1,,}") ;;
+      --delete-days)
+        shift
+        if [[ ! $1 =~ ^[0-9]+$ ]]; then
+          echo "Parameter of --delete-days is not a number." >&2
+          exit 1
+        fi
+        DELETE_DAYS=$1
+        ;;
+      *)
+        echo "Unknown backup component: $1" >&2
+        exit 1
+        ;;
+    esac
+    shift
+  done
+  if (( ${#COMPONENTS[@]} == 0 )); then
+    echo "Select vmail, crypt, redis, rspamd, postfix, mysql or all." >&2
+    exit 1
+  fi
 fi
 
 if [[ -z ${BACKUP_LOCATION} ]]; then
@@ -38,17 +63,17 @@ if [[ ! -d ${BACKUP_LOCATION} ]]; then
   if [[ ! ${CREATE_BACKUP_LOCATION,,} =~ ^(yes|y)$ ]]; then
     exit 1
   else
-    mkdir -p ${BACKUP_LOCATION}
-    chmod 755 ${BACKUP_LOCATION}
+    mkdir -p "${BACKUP_LOCATION}" || exit 1
+    chmod 755 "${BACKUP_LOCATION}" || exit 1
   fi
 else
-  if [[ ${1} == "backup" ]] && [[ -z $(echo $(stat -Lc %a ${BACKUP_LOCATION}) | grep -oE '[0-9][0-9][5-7]') ]]; then
+  if [[ $ACTION == backup ]] && ! stat -Lc %a "${BACKUP_LOCATION}" | grep -qE '[0-9][0-9][5-7]'; then
     echo "${BACKUP_LOCATION} is not write-able for others, that's required for a backup."
     exit 1
   fi
 fi
 
-BACKUP_LOCATION=$(echo ${BACKUP_LOCATION} | sed 's#/$##')
+BACKUP_LOCATION=${BACKUP_LOCATION%/}
 SCRIPT_DIR="$( cd "$( dirname "${BASH_SOURCE[0]}" )" && pwd )"
 COMPOSE_FILE=${SCRIPT_DIR}/../docker-compose.yml
 ENV_FILE=${SCRIPT_DIR}/../.env
@@ -63,12 +88,12 @@ elif [[ "${THREADS}" =~ ^[1-9][0-9]?$ ]] ; then
   echo "Notice: You can set the Thread count with the THREADS Variable before you run this script."
 fi
 
-if [ ! -f ${COMPOSE_FILE} ]; then
+if [ ! -f "${COMPOSE_FILE}" ]; then
   echo "Compose file not found"
   exit 1
 fi
 
-if [ ! -f ${ENV_FILE} ]; then
+if [ ! -f "${ENV_FILE}" ]; then
   echo "Environment file not found"
   exit 1
 fi
@@ -76,7 +101,7 @@ fi
 echo "Using ${BACKUP_LOCATION} as backup/restore location."
 echo
 
-source ${SCRIPT_DIR}/../mailcow.conf
+source "${SCRIPT_DIR}/../mailcow.conf" || exit 1
 
 if [[ -z ${COMPOSE_PROJECT_NAME} ]]; then
   echo "Could not determine compose project name"
@@ -130,98 +155,79 @@ function prefetch_image() {
 # Prefetch the image early in the script
 prefetch_image
 
-function backup() {
-  local FAILED=() DELETE_DAYS=
-  DATE=$(date +"%Y-%m-%d-%H-%M-%S")
-  mkdir -p "${BACKUP_LOCATION}/mailcow-${DATE}"
-  chmod 755 "${BACKUP_LOCATION}/mailcow-${DATE}"
-  cp "${SCRIPT_DIR}/../mailcow.conf" "${BACKUP_LOCATION}/mailcow-${DATE}"
-  touch "${BACKUP_LOCATION}/mailcow-${DATE}/.$ARCH"
-  for bin in docker; do
-  if [[ -z $(which ${bin}) ]]; then
-    >&2 echo -e "\e[31mCannot find ${bin} in local PATH, exiting...\e[0m"
-    exit 1
+function save_redis() {
+  local container
+  container=$(docker ps -q --filter "label=com.docker.compose.project=${CMPS_PRJ}" \
+    --filter "label=com.docker.compose.service=redis-mailcow") || return 1
+  if [[ -z $container || $container == *$'\n'* ]]; then
+    echo "Expected one running redis-mailcow container for ${CMPS_PRJ}." >&2
+    return 1
   fi
-  done
-  while (( "$#" )); do
-    case "$1" in
-    vmail|all)
-      docker run --name mailcow-backup --rm \
-        -v ${BACKUP_LOCATION}/mailcow-${DATE}:/backup:z \
-        -v $(docker volume ls -qf name=^${CMPS_PRJ}_vmail-vol-1$):/vmail:ro,z \
-        ${DEBIAN_DOCKER_IMAGE} /bin/tar --warning='no-file-ignored' --use-compress-program="zstd --rsyncable -T${THREADS}" -Pcvpf /backup/backup_vmail.tar.zst /vmail
-      [[ $? -gt 1 ]] && FAILED+=(vmail)
-      ;;&
-    crypt|all)
-      docker run --name mailcow-backup --rm \
-        -v ${BACKUP_LOCATION}/mailcow-${DATE}:/backup:z \
-        -v $(docker volume ls -qf name=^${CMPS_PRJ}_crypt-vol-1$):/crypt:ro,z \
-        ${DEBIAN_DOCKER_IMAGE} /bin/tar --warning='no-file-ignored' --use-compress-program="zstd --rsyncable -T${THREADS}" -Pcvpf /backup/backup_crypt.tar.zst /crypt
-      [[ $? -gt 1 ]] && FAILED+=(crypt)
-      ;;&
-    redis|all)
-      REDISCLI_AUTH="${REDISPASS}" docker exec -e REDISCLI_AUTH $(docker ps -qf name=redis-mailcow) redis-cli save
-      docker run --name mailcow-backup --rm \
-        -v ${BACKUP_LOCATION}/mailcow-${DATE}:/backup:z \
-        -v $(docker volume ls -qf name=^${CMPS_PRJ}_redis-vol-1$):/redis:ro,z \
-        ${DEBIAN_DOCKER_IMAGE} /bin/tar --warning='no-file-ignored' --use-compress-program="zstd --rsyncable -T${THREADS}" -Pcvpf /backup/backup_redis.tar.zst /redis
-      [[ $? -gt 1 ]] && FAILED+=(redis)
-      ;;&
-    rspamd|all)
-      docker run --name mailcow-backup --rm \
-        -v ${BACKUP_LOCATION}/mailcow-${DATE}:/backup:z \
-        -v $(docker volume ls -qf name=^${CMPS_PRJ}_rspamd-vol-1$):/rspamd:ro,z \
-        ${DEBIAN_DOCKER_IMAGE} /bin/tar --warning='no-file-ignored' --use-compress-program="zstd --rsyncable -T${THREADS}" -Pcvpf /backup/backup_rspamd.tar.zst /rspamd
-      [[ $? -gt 1 ]] && FAILED+=(rspamd)
-      ;;&
-    postfix|all)
-      docker run --name mailcow-backup --rm \
-        -v ${BACKUP_LOCATION}/mailcow-${DATE}:/backup:z \
-        -v $(docker volume ls -qf name=^${CMPS_PRJ}_postfix-vol-1$):/postfix:ro,z \
-        ${DEBIAN_DOCKER_IMAGE} /bin/tar --warning='no-file-ignored' --use-compress-program="zstd --rsyncable -T${THREADS}" -Pcvpf /backup/backup_postfix.tar.zst /postfix
-      [[ $? -gt 1 ]] && FAILED+=(postfix)
-      ;;&
-    mysql|all)
-      SQLIMAGE=$(grep -iEo '(mysql|mariadb)\:.+' ${COMPOSE_FILE})
+  # redis-cli needs -e to return a failure for server-side errors.
+  REDISCLI_AUTH="${REDISPASS}" docker exec -e REDISCLI_AUTH "$container" redis-cli -e save
+}
+
+function backup() {
+  local FAILED=() DATE BACKUP_DIR SQLIMAGE component volume
+  DATE=$(date +"%Y-%m-%d-%H-%M-%S") || return 1
+  BACKUP_DIR="${BACKUP_LOCATION}/mailcow-${DATE}"
+  mkdir "$BACKUP_DIR" || return 1
+  chmod 755 "$BACKUP_DIR" || return 1
+  cp "${SCRIPT_DIR}/../mailcow.conf" "$BACKUP_DIR" || return 1
+  touch "$BACKUP_DIR/.$ARCH" || return 1
+
+  for component in "$@"; do
+    volume="${CMPS_PRJ}_${component}-vol-1"
+    if ! docker volume inspect "$volume" >/dev/null; then
+      FAILED+=("$component")
+      continue
+    fi
+    if [[ $component == redis ]] && ! save_redis; then
+      FAILED+=(redis)
+      continue
+    fi
+    if [[ $component == mysql ]]; then
+      SQLIMAGE=$(grep -iEo '(mysql|mariadb)\:.+' "$COMPOSE_FILE")
       if [[ -z "${SQLIMAGE}" ]]; then
         echo "Could not determine SQL image version, skipping backup..."
         FAILED+=(mysql)
-        shift
         continue
       else
         echo "Using SQL image ${SQLIMAGE}, starting..."
         DBROOT="${DBROOT}" docker run --name mailcow-backup --rm \
-          --network $(docker network ls -qf name=^${CMPS_PRJ}_mailcow-network$) \
-          -v $(docker volume ls -qf name=^${CMPS_PRJ}_mysql-vol-1$):/var/lib/mysql/:ro,z \
+          --network "${CMPS_PRJ}_mailcow-network" \
+          -v "${volume}:/var/lib/mysql/:ro,z" \
           -t --entrypoint= \
           --sysctl net.ipv6.conf.all.disable_ipv6=1 \
           -e DBROOT \
-          -v ${BACKUP_LOCATION}/mailcow-${DATE}:/backup:z \
-          ${SQLIMAGE} /bin/sh -c "(umask 077 ; printf '[client]\npassword=%s\n' \"\${DBROOT}\" > /tmp/mariabackup.cnf) && \
+          -v "${BACKUP_DIR}:/backup:z" \
+          "${SQLIMAGE}" /bin/sh -c "(umask 077 ; printf '[client]\npassword=%s\n' \"\${DBROOT}\" > /tmp/mariabackup.cnf) && \
           mariabackup --defaults-extra-file=/tmp/mariabackup.cnf --host mysql --user root --backup --rsync --target-dir=/backup_mariadb && \
           mariabackup --prepare --target-dir=/backup_mariadb && \
           chown -R 999:999 /backup_mariadb && \
           /bin/tar --warning='no-file-ignored' --use-compress-program='zstd --rsyncable' -Pcvpf /backup/backup_mariadb.tar.zst /backup_mariadb"
-        [[ $? -ne 0 ]] && FAILED+=(mysql)
+        if [[ $? -ne 0 || ! -s "$BACKUP_DIR/backup_mariadb.tar.zst" ]]; then
+          FAILED+=(mysql)
+        fi
       fi
-      ;;&
-    --delete-days)
-      shift
-      if [[ "${1}" =~ ^[0-9]+$ ]]; then
-        DELETE_DAYS=${1}
-      else
-        echo "Parameter of --delete-days is not a number."
+    else
+      docker run --name mailcow-backup --rm \
+        -v "${BACKUP_DIR}:/backup:z" \
+        -v "${volume}:/${component}:ro,z" \
+        ${DEBIAN_DOCKER_IMAGE} /bin/tar --warning='no-file-ignored' --use-compress-program="zstd --rsyncable -T${THREADS}" \
+        -Pcvpf "/backup/backup_${component}.tar.zst" "/${component}"
+      # GNU tar can return 1 when files change during a live backup.
+      if [[ $? -gt 1 || ! -s "$BACKUP_DIR/backup_${component}.tar.zst" ]]; then
+        FAILED+=("$component")
       fi
-      ;;
-    esac
-    shift
+    fi
   done
   if [[ ${#FAILED[@]} -gt 0 ]]; then
     >&2 echo -e "\e[31mBackup failed: ${FAILED[*]}${DELETE_DAYS:+, old backups are kept}\e[0m"
     return 1
   fi
   if [[ -n ${DELETE_DAYS} ]]; then
-    find ${BACKUP_LOCATION}/mailcow-* -maxdepth 0 -mmin +$((${DELETE_DAYS}*60*24)) ! -name "mailcow-${DATE}" -exec rm -rvf {} \;
+    find "${BACKUP_LOCATION}"/mailcow-* -maxdepth 0 -type d -mmin +$((10#${DELETE_DAYS}*60*24)) ! -name "mailcow-${DATE}" -exec rm -rvf {} \;
   fi
 }
 
@@ -441,9 +447,9 @@ function restore() {
   docker start $(docker ps -aqf name=watchdog-mailcow)
 }
 
-if [[ ${1} == "backup" ]]; then
-  backup ${@,,}
-elif [[ ${1} == "restore" ]]; then
+if [[ $ACTION == backup ]]; then
+  backup "${COMPONENTS[@]}"
+else
   i=1
   declare -A FOLDER_SELECTION
   if [[ $(find ${BACKUP_LOCATION}/mailcow-* -maxdepth 1 -type d 2> /dev/null| wc -l) -lt 1 ]]; then
