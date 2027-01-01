@@ -150,6 +150,55 @@ jQuery(function($){
       }
     });
   }
+  function draw_mcp_clients() {
+    // just recalc width if instance already exists
+    if ($.fn.DataTable.isDataTable('#mcpclientstable') ) {
+      $('#mcpclientstable').DataTable().columns.adjust().responsive.recalc();
+      return;
+    }
+
+    $('#mcpclientstable').DataTable({
+      responsive: true,
+      processing: true,
+      serverSide: false,
+      stateSave: true,
+      pageLength: pagination_size,
+      dom: "<'row'<'col-sm-12 col-md-6'f><'col-sm-12 col-md-6'l>>" +
+           "tr" +
+           "<'row'<'col-sm-12 col-md-5'i><'col-sm-12 col-md-7'p>>",
+      language: lang_datatables,
+      order: [[5, 'desc']],
+      ajax: {
+        type: "GET",
+        url: "/api/v1/get/mcp-client/all",
+        dataSrc: function(data){
+          if (!Array.isArray(data)) return [];
+          $.each(data, function (i, item) {
+            item.chkbox = '<input type="checkbox" class="form-check-input" data-id="mcp_clients" name="multi_select" value="' + escapeHtml(item.client_id) + '" />';
+            item.name = escapeHtml(item.client_name);
+            item.id = '<code>' + escapeHtml(item.client_id) + '</code>';
+            item.hosts = $.map(item.redirect_hosts, function(host) { return '<code>' + escapeHtml(host) + '</code>'; }).join('<br>');
+            item.client_type = (item.token_endpoint_auth_method == 'none') ? lang.mcp_public_client : lang.mcp_confidential_client;
+            item.action = '<div class="btn-group">' +
+              '<a href="#" data-action="delete_selected" data-id="single-mcp-client" data-api-url="delete/mcp-client" data-item="' + encodeURIComponent(item.client_id) + '" class="btn btn-xs btn-xs-lg btn-danger"><i class="bi bi-trash"></i> ' + lang.remove + '</a>' +
+              '</div>';
+          });
+          return data;
+        }
+      },
+      columns: [
+        { title: '', data: null, searchable: false, orderable: false, defaultContent: '' },
+        { title: '', data: 'chkbox', searchable: false, orderable: false, defaultContent: '' },
+        { title: lang.mcp_client_name, data: 'name', defaultContent: '' },
+        { title: 'Client ID', data: 'id', defaultContent: '' },
+        { title: lang.mcp_redirect_hosts, data: 'hosts', defaultContent: '' },
+        { title: lang.mcp_created, data: 'created', defaultContent: '' },
+        { title: lang.mcp_client_type, data: 'client_type', defaultContent: '' },
+        { title: lang.mcp_active_users, data: 'active_users', defaultContent: '0' },
+        { title: lang.action, data: 'action', className: 'dt-sm-head-hidden dt-text-right', orderable: false, defaultContent: '' }
+      ]
+    });
+  }
   function draw_oauth2_clients() {
     // just recalc width if instance already exists
     if ($.fn.DataTable.isDataTable('#oauth2clientstable') ) {
@@ -659,7 +708,11 @@ jQuery(function($){
           '</div>';
         item.scope = "profile";
         item.grant_types = 'refresh_token password authorization_code';
-        item.chkbox = '<input type="checkbox" class="form-check-input" data-id="oauth2_clients" name="multi_select" value="' + item.id + '" />';
+        item.chkbox = '<input type="checkbox" class="form-check-input" data-id="oauth2_clients" name="multi_select" value="' + escapeHtml(item.id) + '" />';
+        // clients of the MCP server register themselves (RFC 7591), never trust their data as HTML
+        item.client_id = escapeHtml(item.client_id);
+        item.client_secret = (item.client_secret == null) ? '' : escapeHtml(item.client_secret);
+        item.redirect_uri = escapeHtml(item.redirect_uri);
       });
     } else if (table == 'apikeystable') {
       $.each(data, function (i, item) {
@@ -738,6 +791,7 @@ jQuery(function($){
   onVisible("[id^=adminstable]", () => draw_admins());
   onVisible("[id^=domainadminstable]", () => draw_domain_admins());
   onVisible("[id^=oauth2clientstable]", () => draw_oauth2_clients());
+  onVisible("[id^=mcpclientstable]", () => draw_mcp_clients());
   onVisible("[id^=apikeystable]", () => draw_api_keys());
   onVisible("[id^=forwardinghoststable]", () => draw_fwd_hosts());
   onVisible("[id^=relayhoststable]", () => draw_relayhosts());

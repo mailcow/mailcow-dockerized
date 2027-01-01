@@ -1,7 +1,9 @@
 import filecmp
 import os
 import re
+import socket
 import subprocess
+import time
 from jinja2 import Environment, FileSystemLoader
 
 def includes_conf(env, template_vars):
@@ -55,6 +57,16 @@ def acme_cert_dir(ssl_dir):
       continue
   return None
 
+def mcp_network_address():
+  # The address of this container on mcp-network, by its alias there (docker-compose.yml). Never without it: the public
+  # ports would be open to mcp-mailcow
+  while True:
+    try:
+      return socket.gethostbyname("nginx-mcp")
+    except OSError as e:
+      print(f"Waiting for the address on mcp-network... ({e})", flush=True)
+      time.sleep(1)
+
 def prepare_template_vars():
   ipv4_network = os.getenv("IPV4_NETWORK", "172.22.1")
   additional_server_names = os.getenv("ADDITIONAL_SERVER_NAMES", "")
@@ -67,9 +79,12 @@ def prepare_template_vars():
 
   template_vars = {
     'IPV4_NETWORK': ipv4_network,
+    'IPV6_NETWORK': os.getenv("IPV6_NETWORK", "fd4d:6169:6c63:6f77::/64"),
     'TRUSTED_PROXIES': [item.strip() for item in trusted_proxies.split(",") if item.strip()],
     'SKIP_RSPAMD': os.getenv("SKIP_RSPAMD", "n").lower() in ("y", "yes"),
     'SKIP_SOGO': os.getenv("SKIP_SOGO", "n").lower() in ("y", "yes"),
+    # The MCP server is opt-in: anything but n means skipped
+    'SKIP_MCP': os.getenv("SKIP_MCP", "").strip().lower() not in ("n", "no"),
     'NGINX_USE_PROXY_PROTOCOL': os.getenv("NGINX_USE_PROXY_PROTOCOL", "n").lower() in ("y", "yes"),
     'MAILCOW_HOSTNAME': os.getenv("MAILCOW_HOSTNAME", ""),
     'ADDITIONAL_SERVER_NAMES': [item.strip() for item in additional_server_names.split(",") if item.strip()],
@@ -82,6 +97,8 @@ def prepare_template_vars():
     'HTTP_REDIRECT': os.getenv("HTTP_REDIRECT", "n").lower() in ("y", "yes"),
     'NGINX_MAX_BODY_SIZE': max_body_size,
   }
+
+  template_vars['MCP_NETWORK_ADDRESS'] = None if template_vars['SKIP_MCP'] else mcp_network_address()
 
   ssl_dir = '/etc/ssl/mail/'
   acme_dir = acme_cert_dir(ssl_dir)

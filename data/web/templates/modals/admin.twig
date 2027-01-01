@@ -150,6 +150,41 @@
     </div>
   </div>
 </div><!-- add domain admin modal -->
+{% if mcp_enabled %}
+<!-- add mcp client modal -->
+<div class="modal fade" id="addMcpClientModal" tabindex="-1" role="dialog" aria-hidden="true">
+  <div class="modal-dialog modal-xl">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h3 class="modal-title">{{ lang.admin.mcp_add_client }}</h3>
+        <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+      </div>
+      <div class="modal-body">
+        <p>{{ lang.admin.mcp_add_client_info }}</p>
+        <form class="form-horizontal" data-cached-form="true" data-id="add_mcp_client" role="form" method="post">
+          <div class="row mb-2">
+            <label class="control-label col-sm-2 text-sm-end" for="mcp_client_name">{{ lang.admin.mcp_client_name }}:</label>
+            <div class="col-sm-10">
+              <input type="text" class="form-control" name="client_name" id="mcp_client_name" maxlength="255" required>
+            </div>
+          </div>
+          <div class="row mb-4">
+            <label class="control-label col-sm-2 text-sm-end" for="mcp_redirect_uris">{{ lang.admin.oauth2_redirect_uri }}:</label>
+            <div class="col-sm-10">
+              <textarea class="form-control" name="redirect_uris" id="mcp_redirect_uris" rows="2" required></textarea>
+            </div>
+          </div>
+          <div class="row mb-4">
+            <div class="offset-sm-2 col-sm-10">
+              <button class="btn btn-xs-lg d-block d-sm-inline btn-success" data-action="add_item" data-id="add_mcp_client" data-api-url='add/mcp-client' data-api-attr='{}' href="#"><i class="bi bi-plus-lg"></i> {{ lang.admin.add }}</button>
+            </div>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+</div><!-- add mcp client modal -->
+{% endif %}
 <!-- add api key modal -->
 <div class="modal fade" id="addApiKeyModal" tabindex="-1" role="dialog" aria-hidden="true">
   <div class="modal-dialog modal-xl">

@@ -17,6 +17,7 @@ jobs:
           - "clamd-mailcow"
           - "dockerapi-mailcow"
           - "dovecot-mailcow"
+          - "mcp-mailcow"
           - "netfilter-mailcow"
           - "olefy-mailcow"
           - "php-fpm-mailcow"

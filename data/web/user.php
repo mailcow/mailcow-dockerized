@@ -75,6 +75,9 @@ $template_data = [
   'number_of_app_passwords' => $number_of_app_passwords,
   'lang_datatables' => json_encode($lang['datatables']),
   'imapsync_redirect_uri' => \Mailcow\Imapsync\ImapsyncModule::fromGlobals()->oauth->redirectUri(),
+  'mcp_enabled' => \Mailcow\Mcp\McpModule::isEnabled(getenv()),
+  'mcp_allowed' => \Mailcow\Mcp\McpModule::fromGlobals()->agents->allowed(),
+  'mcp_url' => \Mailcow\Mcp\Service\MetadataService::issuerFromEnv(getenv()) . '/mcp',
 ];
 
 $js_minifier->add('/web/js/site/imapsync.js');

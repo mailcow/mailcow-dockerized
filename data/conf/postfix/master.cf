@@ -52,6 +52,19 @@ submission inet n       -       n       -       -       smtpd
   -o cleanup_service_name=smtp_sender_cleanup
   -o syslog_name=postfix/sogo
 
+# used by mcp-mailcow, which reaches it through nginx (stream block in nginx.conf.j2): every client logs in, and no
+# network is trusted, not even the address of nginx. The SASL service name tells mailcowauth.php that the login
+# came in here: it accepts MCP mail logins only, and no passwords.
+592 inet n      -       n       -       -       smtpd
+  -o mynetworks=
+  -o smtpd_sasl_service=mcp-smtp
+  -o smtpd_client_restrictions=permit_sasl_authenticated,reject
+  -o smtpd_tls_security_level=encrypt
+  -o smtpd_tls_mandatory_protocols=$submission_smtpd_tls_mandatory_protocols
+  -o tls_preempt_cipherlist=yes
+  -o cleanup_service_name=smtp_sender_cleanup
+  -o syslog_name=postfix/mcp
+
 # used to reinject quarantine mails
 590 inet n      -       n       -       -       smtpd
   -o smtpd_helo_restrictions=

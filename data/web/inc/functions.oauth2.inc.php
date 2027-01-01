@@ -84,6 +84,12 @@ function oauth2($_action, $_type, $_data = null) {
               return false;
             }
             if (isset($_data['revoke_tokens'])) {
+              // A client of the MCP server: the permissions and mail logins of its agents end too
+              $stmt = $pdo->prepare("SELECT `client_id` FROM `mcp_clients` JOIN `oauth_clients` USING (`client_id`) WHERE `id` = :id");
+              $stmt->execute(array(':id' => $id));
+              if ($mcp_client = $stmt->fetchColumn()) {
+                \Mailcow\Mcp\McpModule::fromGlobals()->agents->disconnectAll($mcp_client);
+              }
               $stmt = $pdo->prepare("DELETE FROM `oauth_access_tokens`
                 WHERE `client_id` IN (
                   SELECT `client_id` FROM `oauth_clients` WHERE `id` = :id
@@ -107,7 +113,8 @@ function oauth2($_action, $_type, $_data = null) {
             }
             if (isset($_data['renew_secret'])) {
               $client_secret = bin2hex(random_bytes(12));
-              $stmt = $pdo->prepare("UPDATE `oauth_clients` SET `client_secret` = :client_secret WHERE  `id` = :id");
+              // Public clients (MCP agents) have no secret and could not log in with one
+              $stmt = $pdo->prepare("UPDATE `oauth_clients` SET `client_secret` = :client_secret WHERE  `id` = :id AND `client_secret` IS NOT NULL");
               $stmt->execute(array(
                 ':client_secret' => $client_secret,
                 ':id' => $id
@@ -154,6 +161,13 @@ function oauth2($_action, $_type, $_data = null) {
                 'log' => array(__FUNCTION__, $_action, $_type, $_data),
                 'msg' => 'access_denied'
               );
+              continue;
+            }
+            // A client of the MCP server: the mail logins of its agents end with it
+            $stmt = $pdo->prepare("SELECT `client_id` FROM `mcp_clients` JOIN `oauth_clients` USING (`client_id`) WHERE `id` = :id");
+            $stmt->execute(array(':id' => $id));
+            if ($mcp_client = $stmt->fetchColumn()) {
+              \Mailcow\Mcp\McpModule::fromGlobals()->agents->disconnectAll($mcp_client, true);
               continue;
             }
             $stmt = $pdo->prepare("DELETE FROM `oauth_clients`
