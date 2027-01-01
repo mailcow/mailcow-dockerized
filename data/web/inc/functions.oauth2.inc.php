@@ -50,13 +50,15 @@ function oauth2($_action, $_type, $_data = null) {
             );
             return false;
           }
-          $stmt = $pdo->prepare("INSERT INTO `oauth_clients` (`client_id`, `client_secret`, `redirect_uri`, `scope`)
-            VALUES (:client_id, :client_secret, :redirect_uri, :scope)");
+          $allow_mailbox_login = (isset($_data['allow_mailbox_login']) && intval($_data['allow_mailbox_login']) === 1) ? 1 : 0;
+          $stmt = $pdo->prepare("INSERT INTO `oauth_clients` (`client_id`, `client_secret`, `redirect_uri`, `scope`, `allow_mailbox_login`)
+            VALUES (:client_id, :client_secret, :redirect_uri, :scope, :allow_mailbox_login)");
           $stmt->execute(array(
             ':client_id' => $client_id,
             ':client_secret' => $client_secret,
             ':redirect_uri' => $redirect_uri,
-            ':scope' => $scope
+            ':scope' => $scope,
+            ':allow_mailbox_login' => $allow_mailbox_login
           ));
           $_SESSION['return'][] = array(
             'type' => 'success',
@@ -127,12 +129,16 @@ function oauth2($_action, $_type, $_data = null) {
               );
               continue;
             }
+            // an unchecked checkbox is absent from the form post, so absence means off
+            $allow_mailbox_login = (isset($_data['allow_mailbox_login']) && intval($_data['allow_mailbox_login']) === 1) ? 1 : 0;
             $stmt = $pdo->prepare("UPDATE `oauth_clients` SET
-              `redirect_uri` = :redirect_uri
+              `redirect_uri` = :redirect_uri,
+              `allow_mailbox_login` = :allow_mailbox_login
                 WHERE `id` = :id");
             $stmt->execute(array(
               ':id' => $id,
-              ':redirect_uri' => $redirect_uri
+              ':redirect_uri' => $redirect_uri,
+              ':allow_mailbox_login' => $allow_mailbox_login
             ));
             $_SESSION['return'][] = array(
               'type' => 'success',

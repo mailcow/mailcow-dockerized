@@ -44,6 +44,10 @@ class TokenLoginTest extends TestCase
             `active` INTEGER NOT NULL DEFAULT 1, `attributes` TEXT)");
         $this->pdo->exec("CREATE TABLE `domain_token_issuer` (`domain` TEXT PRIMARY KEY, `issuer` TEXT NOT NULL,
             `audiences` TEXT NOT NULL DEFAULT '[]', `claim` TEXT NOT NULL DEFAULT 'email')");
+        // mailcow's own OAuth2 provider: opaque access tokens and the clients that hold them
+        $this->pdo->exec("CREATE TABLE `oauth_clients` (`client_id` TEXT PRIMARY KEY, `allow_mailbox_login` INTEGER NOT NULL DEFAULT 0)");
+        $this->pdo->exec("CREATE TABLE `oauth_access_tokens` (`access_token` TEXT PRIMARY KEY, `client_id` TEXT,
+            `user_id` TEXT, `scope` TEXT, `expires` TEXT)");
         $this->redis = new class {
             public array $hashes = [];
             public function hGet($key, $field) { return $this->hashes[$key][$field] ?? false; }
@@ -114,6 +118,75 @@ class TokenLoginTest extends TestCase
         $isDenied = false;
         $this->assertSame($result, token_login($user, $this->token($claims), $service, $isDenied));
         $this->assertSame($denied, $isDenied);
+    }
+
+    // mailcow's own OAuth2 provider: an opaque 40-hex access token checked against oauth_access_tokens.
+    // [user, client allows mail, scope, seconds until expiry, mailbox override, result, denied]
+    public static function nativeLogins(): array
+    {
+        $off = array_fill_keys(self::PROTOCOLS, '0');
+        return [
+            'imap' => ['user@example.org', 1, 'profile', 300, [], 'user', false],
+            'profile among other scopes' => ['user@example.org', 1, 'openid profile email', 300, [], 'user', false],
+            // denied: valid token, login not allowed
+            'protocol off' => ['user@example.org', 1, 'profile', 300, ['attributes' => $off], false, true],
+            'mailbox inactive' => ['user@example.org', 1, 'profile', 300, ['active' => 0], false, true],
+            'shared mailbox' => ['user@example.org', 1, 'profile', 300, ['attributes' => ['shared' => '1']], false, true],
+            // failed: counted by netfilter
+            'client not allowed to sign in to mail' => ['user@example.org', 0, 'profile', 300, [], false, false],
+            'token without the profile scope' => ['user@example.org', 1, 'openid email', 300, [], false, false],
+            'expired' => ['user@example.org', 1, 'profile', -120, [], false, false],
+            'resource mailbox' => ['user@example.org', 1, 'profile', 300, ['kind' => 'location'], false, false],
+        ];
+    }
+
+    #[DataProvider('nativeLogins')]
+    public function testNativeLogin(string $user, int $allow, string $scope, int $ttl, array $mailbox, string|false $result, bool $denied): void
+    {
+        if ($mailbox) {
+            $this->addMailbox('user@example.org', $mailbox);
+        }
+        $this->addClient('webmail0001', $allow);
+        $token = $this->nativeToken('webmail0001', $user, $scope, time() + $ttl);
+
+        $isDenied = false;
+        $this->assertSame($result, token_login($user, $token, 'imap', $isDenied));
+        $this->assertSame($denied, $isDenied);
+    }
+
+    // mailcow is a single issuer: a token only ever signs in the mailbox it was issued to
+    public function testNativeTokenNamingAnotherMailboxFails(): void
+    {
+        $this->addClient('webmail0001', 1);
+        $token = $this->nativeToken('webmail0001', 'someone@example.org');
+        $this->assertFalse(token_login('user@example.org', $token, 'imap'));
+    }
+
+    public function testUnknownNativeTokenFails(): void
+    {
+        $this->addClient('webmail0001', 1);
+        $this->assertFalse(token_login('user@example.org', bin2hex(random_bytes(20)), 'imap'));
+    }
+
+    // a token whose client has been deleted (no oauth_clients row) does not sign in
+    public function testNativeTokenWithoutItsClientFails(): void
+    {
+        $token = $this->nativeToken('gone', 'user@example.org');
+        $this->assertFalse(token_login('user@example.org', $token, 'imap'));
+    }
+
+    private function addClient(string $clientId, int $allowMailboxLogin): void
+    {
+        $this->pdo->prepare("INSERT OR REPLACE INTO `oauth_clients` (`client_id`, `allow_mailbox_login`) VALUES (?, ?)")
+            ->execute([$clientId, $allowMailboxLogin]);
+    }
+
+    private function nativeToken(string $clientId, string $user, string $scope = 'profile', ?int $expires = null): string
+    {
+        $token = bin2hex(random_bytes(20)); // 40 hex, like mailcow's own tokens
+        $this->pdo->prepare("INSERT INTO `oauth_access_tokens` (`access_token`, `client_id`, `user_id`, `scope`, `expires`) VALUES (?, ?, ?, ?, ?)")
+            ->execute([$token, $clientId, $user, $scope, date('Y-m-d H:i:s', $expires ?? time() + 300)]);
+        return $token;
     }
 
     public function testTokenSignedWithAnotherKeyFails(): void

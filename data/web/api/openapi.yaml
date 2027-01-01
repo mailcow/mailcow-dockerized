@@ -5053,10 +5053,17 @@ paths:
                 redirect_uri:
                   type: string
                   description: Redirect (callback) URL of the client application
+                allow_mailbox_login:
+                  type: [boolean, integer, string]
+                  description: >-
+                    1 = this client's access tokens may sign in to IMAP, POP3, SMTP and ManageSieve
+                    (SASL OAUTHBEARER/XOAUTH2); 0 = web/SOGo sign-in only. Off by default.
+                  default: 0
               required:
                 - redirect_uri
             example:
               redirect_uri: https://app.example.org/oauth/callback
+              allow_mailbox_login: "0"
       responses:
         "200":
           $ref: "#/components/responses/WriteResult"
@@ -10183,8 +10190,9 @@ paths:
       summary: Edit OAuth2 clients
       description: >-
         Per client, `revoke_tokens` deletes its tokens, else `renew_secret`
-        sets a new secret, else `redirect_uri` is changed. The first two act
-        whenever present, even with value 0.
+        sets a new secret, else `redirect_uri` and `allow_mailbox_login` are
+        changed. The first two act whenever present, even with value 0. On the
+        change path a missing `allow_mailbox_login` means off.
 
 
         Messages: `object_modified`; error `Redirect/Callback URL cannot be
@@ -10212,6 +10220,11 @@ paths:
                     redirect_uri:
                       type: string
                       description: New redirect URL; empty or missing keeps the current one
+                    allow_mailbox_login:
+                      type: [boolean, integer, string]
+                      description: >-
+                        On the change path (no `revoke_tokens`/`renew_secret`): 1 lets this client's
+                        access tokens sign in to IMAP/POP3/SMTP/ManageSieve, missing or 0 turns it off.
                     revoke_tokens:
                       type: [integer, string, boolean]
                       description: Present = delete the access and refresh tokens of the client

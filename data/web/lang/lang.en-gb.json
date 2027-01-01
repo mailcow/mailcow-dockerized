@@ -887,6 +887,8 @@
         "quota_mb": "Quota (MiB)",
         "quota_warning_bcc": "Quota warning BCC",
         "quota_warning_bcc_info": "Warnings will be sent as separate copies to the following recipients. The subject will be suffixed by the corresponding username in brackets, for example: <code>Quota warning (user@example.com)</code>.",
+        "oauth2_allow_mailbox_login": "Mailbox sign-in",
+        "oauth2_allow_mailbox_login_info": "Let this client's access tokens sign in to IMAP, POP3, SMTP and ManageSieve (SASL OAUTHBEARER/XOAUTH2). Leave off unless the client is a trusted mail application: allowing it gives every profile-scoped token it holds, including ones issued earlier, access to mail.",
         "ratelimit": "Rate limit",
         "redirect_uri": "Redirect/Callback URL",
         "relay_all": "Relay all recipients",

@@ -1587,7 +1587,9 @@ function init_db_schema()
           "redirect_uri" => "VARCHAR(2000)",
           "grant_types" => "VARCHAR(80)",
           "scope" => "VARCHAR(4000)",
-          "user_id" => "VARCHAR(80)"
+          "user_id" => "VARCHAR(80)",
+          // when 1, this client's access tokens may sign in to IMAP/POP3/SMTP/Sieve (OAUTHBEARER, XOAUTH2)
+          "allow_mailbox_login" => "TINYINT(1) NOT NULL DEFAULT 0"
         ),
         "keys" => array(
           "primary" => array(

@@ -517,22 +517,44 @@ function apppass_login($user, $pass, $extra = null, &$denied = false){
   return false;
 }
 // Token sign-in (SASL OAUTHBEARER and XOAUTH2) for IMAP, POP3, Sieve and SMTP.
-// A domain can trust one token issuer, an OIDC identity provider (domain_token_issuer). A mailbox of
-// that domain then signs in with an access token from it instead of a password: the token is checked
-// against the issuer's signing keys, must name the mailbox and, if audiences are set, be meant for
-// one of them. The issuer is per domain, so the IdP of one domain can never sign in to another
-// domain's mailboxes, whatever addresses it puts in its tokens.
+// The password slot carries an access token, which is one of two kinds, told apart by shape and each
+// checked by its own verifier:
+//   - a JWT from the OIDC issuer the mailbox's domain trusts (domain_token_issuer), or
+//   - an opaque token from mailcow's own OAuth2 provider (oauth_access_tokens).
+// A verified token must name this mailbox; both kinds then pass the same checks as a password login.
 // Returns "user" on success. $denied is set when the token is valid, but the mailbox does not allow
 // the login, which is not a failed login for netfilter.
 function token_login($user, $token, $service, &$denied = false){
-  global $pdo;
-
   $user = strtolower(trim((string)$user));
   if (!filter_var($user, FILTER_VALIDATE_EMAIL) || !is_string($token) || $token === '') {
     return false;
   }
-  $domain = substr($user, strrpos($user, '@') + 1);
 
+  if (substr_count($token, '.') === 2) {
+    // a JSON Web Token: header.payload.signature
+    $verified = token_verify_oidc($user, $token);
+  }
+  elseif (preg_match('/^[A-Fa-f0-9]{40}$/', $token)) {
+    // an opaque mailcow OAuth2 access token
+    $verified = token_verify_mailcow($user, $token);
+  }
+  else {
+    // not a token shape we issue sign-ins for
+    return false;
+  }
+  if (!$verified) {
+    return false;
+  }
+
+  return token_mailbox_access($user, $service, $denied);
+}
+// A JWT from the OpenID Connect issuer the mailbox's domain trusts. The issuer is per domain, so the
+// IdP of one domain can never sign in to another domain's mailboxes, whatever addresses its tokens
+// carry. Returns true when the token is valid and names $user, false otherwise.
+function token_verify_oidc($user, $token){
+  global $pdo;
+
+  $domain = substr($user, strrpos($user, '@') + 1);
   $stmt = $pdo->prepare("SELECT `issuer`, `audiences`, `claim` FROM `domain_token_issuer` WHERE `domain` = :domain");
   $stmt->execute(array(':domain' => $domain));
   $trust = $stmt->fetch(PDO::FETCH_ASSOC);
@@ -564,8 +586,42 @@ function token_login($user, $token, $service, &$denied = false){
   if ($trust['claim'] == 'email' && ($claims['email_verified'] ?? true) === false) {
     return false;
   }
+  return true;
+}
+// An opaque access token from mailcow's own OAuth2 provider (a row in oauth_access_tokens). mailcow
+// is the single issuer, so there is no per-domain trust here: the gate is that the token's client is
+// allowed to sign in to mail at all (oauth_clients.allow_mailbox_login), the token is a live
+// profile-scoped token, and it names $user. Returns true or false. Off for every client by default.
+function token_verify_mailcow($user, $token){
+  global $pdo;
 
-  // the same checks as a password login: active mailbox and domain, no shared mailbox, protocol allowed
+  $stmt = $pdo->prepare("SELECT `t`.`user_id`, `t`.`scope`, `t`.`expires`, `c`.`allow_mailbox_login`
+    FROM `oauth_access_tokens` `t`
+    INNER JOIN `oauth_clients` `c` ON `c`.`client_id` = `t`.`client_id`
+    WHERE `t`.`access_token` = :token");
+  $stmt->execute(array(':token' => $token));
+  $row = $stmt->fetch(PDO::FETCH_ASSOC);
+  if (!$row || intval($row['allow_mailbox_login']) !== 1) {
+    // unknown token, or a client that may not sign in to mail
+    return false;
+  }
+  // a token without an expiry, or past it, does not sign in
+  if (empty($row['expires']) || strtotime((string)$row['expires']) <= time()) {
+    return false;
+  }
+  $scopes = preg_split('/\s+/', trim((string)$row['scope']), -1, PREG_SPLIT_NO_EMPTY);
+  if (!in_array('profile', $scopes, true)) {
+    return false;
+  }
+  return is_string($row['user_id']) && strtolower(trim($row['user_id'])) === $user;
+}
+// The mailbox checks a token login shares with a password login: the mailbox and its domain are
+// active, it is not a shared mailbox, and it allows this protocol. Returns "user" when the login is
+// allowed. $denied is set when the mailbox exists but does not allow the login, which is not a failed
+// login for netfilter.
+function token_mailbox_access($user, $service, &$denied = false){
+  global $pdo;
+
   $stmt = $pdo->prepare("SELECT `mailbox`.`active`, `mailbox`.`attributes`, `domain`.`active` AS `d_active`
     FROM `mailbox`
     INNER JOIN `domain` ON `mailbox`.`domain` = `domain`.`domain`
