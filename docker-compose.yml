@@ -636,7 +636,7 @@ services:
             - dockerapi
 
     olefy-mailcow:
-      image: ghcr.io/mailcow/olefy:1.17
+      image: ghcr.io/mailcow/olefy:1.17a
       restart: always
       environment:
         - TZ=${TZ}
