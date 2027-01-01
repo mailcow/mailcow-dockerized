@@ -11,7 +11,7 @@ class MailboxSettingsRoutesTest extends ApiTestCase
 {
     public function testTimeLimitedAliases(): void
     {
-        $body = ['username' => 'john@example.org', 'domain' => 'example.org', 'validity' => 720];
+        $body = ['username' => 'john@example.org', 'domain' => 'example.org', 'name' => 'shop-order', 'validity' => 720];
         $this->assertCalled($this->post('add/time_limited_alias', $body), 'mailbox', ['add', 'time_limited_alias', $body]);
 
         $edit = $this->post('edit/time_limited_alias', ['items' => ['kahd.osuwe@example.org'], 'attr' => ['validity' => 24]]);

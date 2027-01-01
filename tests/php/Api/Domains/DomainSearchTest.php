@@ -50,6 +50,23 @@ class DomainSearchTest extends ApiTestCase
         $this->assertSame(['draw' => 3, 'recordsTotal' => 12, 'recordsFiltered' => 2, 'data' => [['domain_name' => 'example.org']]], $result->json());
     }
 
+    public function testTheSpamAliasDomainFlagsReachTheTable(): void
+    {
+        $result = $this->post('search/domain', self::REQUEST, ['script' => [
+            self::answer('SSP::simple', [], self::PAGE),
+            self::answer('mailbox', ['get', 'domain_details', 'example.org'], ['domain_name' => 'example.org', 'spam_domain' => true, 'own_spam_domain_disabled' => true]),
+            self::answer('mailbox', ['get', 'domain_details', 'example.com'], ['domain_name' => 'example.com', 'spam_domain' => false, 'own_spam_domain_disabled' => false]),
+        ]]);
+
+        $this->assertSame([
+            'draw' => 3, 'recordsTotal' => 12, 'recordsFiltered' => 2,
+            'data' => [
+                ['domain_name' => 'example.org', 'spam_domain' => true, 'own_spam_domain_disabled' => true],
+                ['domain_name' => 'example.com', 'spam_domain' => false, 'own_spam_domain_disabled' => false],
+            ],
+        ], $result->json());
+    }
+
     public function testAnEmptyPageIsAnsweredAsItIs(): void
     {
         $page = ['draw' => 1, 'recordsTotal' => 12, 'recordsFiltered' => 0, 'data' => []];
