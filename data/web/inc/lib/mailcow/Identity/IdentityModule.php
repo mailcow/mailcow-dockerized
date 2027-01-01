@@ -8,6 +8,7 @@ use Closure;
 use LdapRecord\Connection;
 use Mailcow\Core\ApiResponse;
 use Mailcow\Core\Context;
+use Mailcow\Dovecot\DovecotModule;
 use Mailcow\Identity\Controller\IdentityApiController;
 use Mailcow\Identity\Directory\Directory;
 use Mailcow\Identity\Directory\KeycloakDirectory;
@@ -58,7 +59,7 @@ class IdentityModule
         $directory = fn(): ?Directory => self::directory($config, $ldap);
         return new self($config,
             new SyncService($config, $directory, $repo, $runs, new SyncPlanner(), $groups->idp, $groups->templates, new LegacyAccounts(),
-                SogoModule::create()->sogo),
+                SogoModule::create()->sogo, DovecotModule::create()->dovecot),
             new LinkService($repo), $status, new IdentityApiController($status, new ApiResponse()));
     }
 

@@ -1116,6 +1116,8 @@ function edit_user_account($_data) {
       ':password_hashed' => $password_hashed,
       ':username' => $username
     ));
+    // Dovecot would accept the old password until auth_cache_ttl is over
+    \Mailcow\Dovecot\DovecotModule::create()->dovecot->flushAuthCache(array($username));
     $_SESSION['pending_pw_update'] = false;
 
     update_sogo_static_view();
@@ -3387,6 +3389,8 @@ function reset_password($action, $data = null) {
         ':password_hashed' => $password_hashed,
         ':username' => $username
       ));
+      // Dovecot would accept the old password until auth_cache_ttl is over
+      \Mailcow\Dovecot\DovecotModule::create()->dovecot->flushAuthCache(array($username));
 
       // perform cleanup
       $stmt = $pdo->prepare("DELETE FROM `reset_password` WHERE `username` = :username;");

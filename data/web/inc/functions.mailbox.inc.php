@@ -3180,6 +3180,10 @@ function mailbox($_action, $_type, $_data = null, $_extra = null) {
               );
               return false;
             }
+            // Dovecot would accept the old state until auth_cache_ttl is over
+            if (!empty($password) || $active != $is_now['active']) {
+              \Mailcow\Dovecot\DovecotModule::create()->dovecot->flushAuthCache(array($username));
+            }
             // save delimiter_action
             if (isset($_data['tagged_mail_handler'])) {
               mailbox('edit', 'delimiter_action', array(

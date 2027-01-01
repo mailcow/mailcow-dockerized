@@ -6,6 +6,7 @@ namespace Mailcow\Identity\Service;
 
 use Closure;
 use Mailcow\Core\UserError;
+use Mailcow\Dovecot\Service\DovecotService;
 use Mailcow\Identity\Directory\Directory;
 use Mailcow\Identity\Directory\DirectoryException;
 use Mailcow\Identity\Legacy\LegacyAccounts;
@@ -41,7 +42,8 @@ class SyncService
         private IdpSyncService $groups,
         private TemplateService $templates,
         private LegacyAccounts $legacy,
-        private SogoService $sogo
+        private SogoService $sogo,
+        private DovecotService $dovecot
     ) {
     }
 
@@ -142,7 +144,9 @@ class SyncService
         foreach ($plan->release as $username) {
             $this->repo->setIdpDisabled($username, $provider, false);
         }
-        $this->sogo->refreshStaticView(array_merge($plan->deactivate, $plan->restore));
+        $toggled = array_merge($plan->deactivate, $plan->restore);
+        $this->dovecot->flushAuthCache($toggled);
+        $this->sogo->refreshStaticView($toggled);
         $changed = [];
         $errors = array_merge($errors, $this->applyGroups($plan, $changed));
         [$updateErrors, $updated] = $this->applyUpdates($plan, $changed);
