@@ -129,6 +129,30 @@ prefetch_images() {
   done < <(git show "origin/${BRANCH}:docker-compose.yml" | grep "image:" | awk '{ gsub("image:","", $3); print $2 }')
 }
 
+# Save the logs of the given containers, "docker compose down" removes them for good
+# $1: target directory, $2...: container ids
+save_container_logs() {
+  local log_dir="$1" container name failed=0
+  shift
+
+  # Logs may contain mail addresses and IPs, only root may read them
+  if ! (umask 077 && mkdir -p "${log_dir}"); then
+    return 1
+  fi
+
+  for container in "$@"; do
+    name="$(docker inspect --format '{{ .Name }}' "${container}")"
+    name="${name#/}"
+    if ! (umask 077 && set -o pipefail && docker logs --timestamps "${container}" 2>&1 | gzip > "${log_dir}/${name:-$container}.log.gz"); then
+      echo -e "\e[31mCould not save the logs of ${name:-$container}\e[0m"
+      failed=1
+    fi
+  done
+
+  echo "Container logs: ${log_dir}"
+  return "${failed}"
+}
+
 docker_garbage() {
   SCRIPT_DIR="$( cd "$( dirname "${BASH_SOURCE[0]}" )/../.." && pwd )"
   IMGS_TO_DELETE=()
