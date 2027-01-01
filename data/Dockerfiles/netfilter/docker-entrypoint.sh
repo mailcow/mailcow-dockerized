@@ -2,7 +2,9 @@
 
 backend=nftables
 
-nft list table ip filter &>/dev/null
+# nftables may keep its filter table in the ip, ip6 or inet family (e.g. an
+# inet table covers both IPv4 and IPv6). Any of them means nftables is in use.
+nft list table ip filter &>/dev/null || nft list table ip6 filter &>/dev/null || nft list table inet filter &>/dev/null
 nftables_found=$?
 
 iptables -L -n &>/dev/null
