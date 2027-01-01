@@ -81,3 +81,16 @@ table tbody tr td input[type="checkbox"] {
 .dkim-label {
   margin: 0 0 8px !important;
 }
+@media (max-width: 767px) {
+  #tracking-results thead {
+    display: none;
+  }
+  #tracking-results tbody tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+  }
+  #tracking-results tbody td {
+    padding: .25rem .5rem;
+    border: 0;
+  }
+}

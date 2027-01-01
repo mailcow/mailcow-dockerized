@@ -1922,6 +1922,58 @@ components:
         user_id:
           type: [string, "null"]
           description: Not used
+    MessageTrackingRow:
+      type: object
+      description: One queue lifecycle per envelope recipient, or one rejection without a queue ID.
+      properties:
+        time:
+          type: integer
+          description: Unix time of the latest observed Postfix event or matched Dovecot action
+        status:
+          type: string
+          enum: [sent, delivered, deferred, bounced, expired, discarded, greylisted, temporary, rejected, incomplete]
+        id:
+          type: [string, "null"]
+          description: Local queue ID
+        message_id: {type: [string, "null"]}
+        sender: {type: [string, "null"]}
+        recipient: {type: [string, "null"]}
+        original:
+          type: [string, "null"]
+          description: Original recipient before address rewriting
+        size:
+          type: [integer, "null"]
+          description: Message size in bytes
+        delivery:
+          type: object
+          description: Initial action for a unique LMTP session and matching recipient within 60 seconds.
+            Omitted for conflicting Message-IDs or multiple actions. A discard rule can be conditional.
+          properties:
+            action:
+              type: string
+              enum: [inbox, junk, other_folder, redirected, sieve_discard]
+            time: {type: integer}
+        events:
+          type: array
+          items:
+            type: object
+            properties:
+              time: {type: integer}
+              type: {type: string}
+              id: {type: [string, "null"]}
+              possible_match:
+                type: boolean
+                description: Earlier greylisting under a different queue ID, inferred from Message-ID and envelope addresses
+              transport: {type: string}
+              delay:
+                type: number
+                description: Postfix delay in seconds
+              dsn: {type: [string, "null"]}
+              smtp: {type: [string, "null"]}
+              reason:
+                type: [string, "null"]
+                enum: [blocklist, reverse_dns, relay_denied, unknown_user, null]
+              remote_id: {type: [string, "null"]}
     SyslogLogEntry:
       type: object
       description: A log line of a container
@@ -9354,6 +9406,51 @@ paths:
           $ref: "#/components/responses/NetfilterLogs"
         "401":
           $ref: "#/components/responses/Unauthorized"
+  /api/v1/get/message-tracking/{count}:
+    get:
+      summary: Track recent deliveries from Postfix and Dovecot by recipient
+      description: >
+        Admin only. Reads up to count entries from Postfix on demand and the same limit
+        from Dovecot only for Postfix results with an LMTP session token. Results can be incomplete
+        and reflect the last observed status, not the live queue. Sent means the next hop
+        accepted the message. No raw diagnostic text or message content is returned.
+      operationId: getMessageTracking
+      tags: [Logs]
+      parameters:
+        - name: count
+          in: path
+          required: true
+          schema:
+            type: integer
+            enum: [1000, 2500, 5000, 10000]
+      responses:
+        "200":
+          description: Postfix and optional Dovecot windows (Unix time) and newest results first
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  start: {type: [integer, "null"]}
+                  end: {type: [integer, "null"]}
+                  lines: {type: integer}
+                  dovecot:
+                    type: object
+                    description: Dovecot window. Zero lines when skipped or unavailable.
+                    properties:
+                      start: {type: [integer, "null"]}
+                      end: {type: [integer, "null"]}
+                      lines: {type: integer}
+                  rows:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/MessageTrackingRow"
+        "400":
+          description: Unsupported log window
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Administrator access required
   /api/v1/get/logs/postfix/{count}:
     get:
       summary: Get Postfix logs (count or range)

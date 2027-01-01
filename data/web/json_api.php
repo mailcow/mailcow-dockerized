@@ -393,6 +393,11 @@ if (isset($_GET['query'])) {
         exit();
       }
       switch ($category) {
+        case "message-tracking":
+          header('Cache-Control: private, no-store');
+          $snapshot = \Mailcow\MessageTracking\MessageTrackingModule::fromGlobals()->api->get($object, $extra);
+          echo json_encode($snapshot, JSON_INVALID_UTF8_SUBSTITUTE);
+          return;
         // fido2
         case "fido2-registration":
           header('Content-Type: application/json');
