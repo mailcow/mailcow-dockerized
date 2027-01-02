@@ -252,9 +252,16 @@ get_container_ip() {
 
 # One-time check
 if grep -qi "$(echo ${IPV6_NETWORK} | cut -d: -f1-3)" <<< "$(ip a s)"; then
-  if [[ -z "$(get_ipv6)" ]]; then
-    notify_error "ipv6-config" "enable_ipv6 is true in docker-compose.yml, but an IPv6 link could not be established. Please verify your IPv6 connection."
-  fi
+  (
+    # IPv6 connectivity can take a while to come up after a reboot
+    if [[ -z "$(get_ipv6)" ]]; then
+      for ipv6_retry in 1 2 3; do
+        sleep 60
+        [[ -n "$(get_ipv6)" ]] && exit 0
+      done
+      notify_error "ipv6-config" "enable_ipv6 is true in docker-compose.yml, but an IPv6 link could not be established. Please verify your IPv6 connection."
+    fi
+  ) &
 fi
 
 external_checks() {
